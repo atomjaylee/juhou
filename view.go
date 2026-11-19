@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
@@ -10,7 +11,11 @@ import (
 
 type card struct {
 	catalog.Item
-	Platform, Logo string
+	Platforms []platformEntry
+}
+
+type platformEntry struct {
+	ID, Name, Logo, Page, Date string
 }
 
 type dateGroup struct {
@@ -36,15 +41,78 @@ type pageView struct {
 	Sources []sourceStatus
 }
 
-func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
-	v := pageView{Movies: movies}
-	var dated []datedCard
-	for i, src := range sources {
-		if movies && src.id != "iqiyi" {
+type listing struct {
+	catalog.Item
+	platform platformEntry
+	checked  time.Time
+}
+
+// The official listings for 四渡 identify the same film by plot and official trailers.
+var confirmedMatches = map[string]string{
+	"iqiyi/4879274042147200":           "四渡",
+	"youku-movie/ceda4323c0f44a5f883f": "四渡",
+	"mango/823515":                     "四渡",
+}
+
+func sameWork(a, b listing) bool {
+	if a.platform.ID == b.platform.ID || a.Movie != b.Movie || a.Title != b.Title {
+		return false
+	}
+	if match := confirmedMatches[a.platform.ID+"/"+a.ID]; match != "" && match == confirmedMatches[b.platform.ID+"/"+b.ID] {
+		return true
+	}
+	shared := map[string]bool{}
+	for _, actor := range a.Cast {
+		if actor != "" && slices.Contains(b.Cast, actor) {
+			shared[actor] = true
+		}
+	}
+	return len(shared) >= 2
+}
+
+func mergeListings(rows []listing) [][]listing {
+	type platformTitle struct{ platform, title string }
+	counts := map[platformTitle]int{}
+	for _, row := range rows {
+		counts[platformTitle{row.platform.ID, row.Title}]++
+	}
+	var groups [][]listing
+	for _, row := range rows {
+		if counts[platformTitle{row.platform.ID, row.Title}] != 1 {
+			groups = append(groups, []listing{row})
 			continue
 		}
-		snap := snapshots[i]
-		logo := "/logos/" + src.id + ".png"
+		match := -1
+		for i, group := range groups {
+			if slices.ContainsFunc(group, func(member listing) bool {
+				return counts[platformTitle{member.platform.ID, member.Title}] != 1 || !sameWork(member, row)
+			}) {
+				continue
+			}
+			if match != -1 { // Multiple candidates: leave this one separate.
+				match = -1
+				break
+			}
+			match = i
+		}
+		if match == -1 {
+			groups = append(groups, []listing{row})
+		} else {
+			groups[match] = append(groups[match], row)
+		}
+	}
+	return groups
+}
+
+func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
+	v := pageView{Movies: movies}
+	var rows []listing
+	for i, snap := range snapshots {
+		src := sources[i]
+		if (movies && !src.movies) || (!movies && !src.drama) {
+			continue
+		}
+		logo := "/logos/" + strings.TrimSuffix(src.id, "-movie") + ".png"
 		status := sourceStatus{Name: src.name, Logo: logo, URL: src.url, Status: snap.Status}
 		reference := now
 		if snap.LastSuccess != nil {
@@ -53,16 +121,28 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 		}
 		v.Sources = append(v.Sources, status)
 		for _, item := range snap.Items {
-			if item.Movie != movies {
-				continue
+			if item.Movie == movies {
+				rows = append(rows, listing{item, platformEntry{src.id, src.name, logo, item.Page, item.Date}, reference})
 			}
-			c := card{Item: item, Platform: src.name, Logo: logo}
-			day, label, minute := catalog.TimelineDate(item.Date, reference)
-			if day.IsZero() {
-				v.Waiting = append(v.Waiting, c)
-			} else {
-				dated = append(dated, datedCard{c, day, label, minute})
+		}
+	}
+	var dated []datedCard
+	for _, group := range mergeListings(rows) {
+		c := datedCard{card: card{Item: group[0].Item}}
+		for _, row := range group {
+			c.Platforms = append(c.Platforms, row.platform)
+			if c.Poster == "" && row.Poster != "" {
+				c.Poster, c.Fallback = row.Poster, row.Fallback
 			}
+			day, label, minute := catalog.TimelineDate(row.Date, row.checked)
+			if !day.IsZero() && (c.day.IsZero() || day.Before(c.day) || (day.Equal(c.day) && minute < c.minute)) {
+				c.day, c.label, c.minute = day, label, minute
+			}
+		}
+		if c.day.IsZero() {
+			v.Waiting = append(v.Waiting, c.card)
+		} else {
+			dated = append(dated, c)
 		}
 	}
 	slices.SortStableFunc(dated, func(a, b datedCard) int {
@@ -78,7 +158,6 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 			previous = c.day
 		}
 		group := &v.Dated[len(v.Dated)-1]
-		// A year supplied by the source takes precedence over a yearless label.
 		if len(c.label) > len(group.Label) && c.label == c.day.Format("2006年1月2日") {
 			group.Label = c.label
 		}

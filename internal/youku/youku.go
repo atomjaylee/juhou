@@ -9,18 +9,22 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 )
 
 const Source = "https://www.youku.com/ku/webtv"
+const MovieSource = "https://www.youku.com/ku/webmovie"
 const maxResponse = 3 << 20
 
-var upcomingList = regexp.MustCompile(`"title"\s*:\s*"即将上线"\s*,\s*"moduleIndex"\s*:\s*\d+\s*,\s*"itemList"\s*:\s*`)
+var upcomingList = regexp.MustCompile(`"title"\s*:\s*"即将上线"\s*,\s*"moduleIndex"\s*:\s*\d+(?:\.\d+)?\s*,\s*"itemList"\s*:\s*`)
+var upcomingMovies = regexp.MustCompile(`"title"\s*:\s*"新片·即将上线"\s*,\s*"moduleIndex"\s*:\s*\d+(?:\.\d+)?\s*,\s*"itemList"\s*:\s*`)
+var relative = regexp.MustCompile(`^(今天|明天|后天)\s*((?:[01]?\d|2[0-3]):[0-5]\d)\s*(?:上线|开播)$`)
 var showID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 
-func Fetch(ctx context.Context, client *http.Client) ([]catalog.Item, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, Source, nil)
+func Fetch(ctx context.Context, client *http.Client, endpoint string, now time.Time) ([]catalog.Item, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -32,10 +36,10 @@ func Fetch(ctx context.Context, client *http.Client) ([]catalog.Item, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("Youku HTTP status %d", resp.StatusCode)
 	}
-	return Parse(resp.Body)
+	return Parse(resp.Body, endpoint == MovieSource, now)
 }
 
-func Parse(r io.Reader) ([]catalog.Item, error) {
+func Parse(r io.Reader, movie bool, now time.Time) ([]catalog.Item, error) {
 	body, err := io.ReadAll(io.LimitReader(r, maxResponse+1))
 	if err != nil {
 		return nil, err
@@ -48,18 +52,23 @@ func Parse(r io.Reader) ([]catalog.Item, error) {
 		return nil, fmt.Errorf("Youku initial data not found")
 	}
 	state, _, _ = bytes.Cut(state, []byte("</script>"))
-	matches := upcomingList.FindAllIndex(state, 2)
+	pageURL, pattern := Source, upcomingList
+	if movie {
+		pageURL, pattern = MovieSource, upcomingMovies
+	}
+	matches := pattern.FindAllIndex(state, 2)
 	if len(matches) != 1 {
 		return nil, fmt.Errorf("Youku upcoming list missing or ambiguous")
 	}
 	// Other fields in the page state can contain JavaScript's undefined.
 	// Decode only the target list, without executing any page code.
 	var rows []struct {
-		Title    string `json:"title"`
-		Subtitle string `json:"subtitle"`
-		Image    string `json:"img"`
-		ShowID   string `json:"action_value"`
-		Action   string `json:"action_type"`
+		Title    string                     `json:"title"`
+		Subtitle string                     `json:"subtitle"`
+		Image    string                     `json:"img"`
+		ShowID   string                     `json:"action_value"`
+		Action   string                     `json:"action_type"`
+		Track    struct{ ServerTime int64 } `json:"trackInfo"`
 		Reserve  struct {
 			ID string `json:"id"`
 		} `json:"reserve"`
@@ -79,7 +88,7 @@ func Parse(r io.Reader) ([]catalog.Item, error) {
 			return nil, fmt.Errorf("invalid or duplicate Youku show")
 		}
 		seen[id] = true
-		page := Source
+		page := pageURL
 		if row.Action == "JUMP_TO_SHOW" && showID.MatchString(row.ShowID) {
 			page = "https://v.youku.com/video?s=" + row.ShowID
 		}
@@ -88,11 +97,26 @@ func Parse(r io.Reader) ([]catalog.Item, error) {
 			image = "https://" + path
 		}
 		raw := strings.TrimSpace(row.Subtitle)
-		items = append(items, catalog.Item{ID: id, Title: title, Date: catalog.DateLabel(raw), RawDate: raw,
-			Page: page, Poster: catalog.TrustedURL(image, "ykimg.com")})
+		items = append(items, catalog.Item{ID: id, Title: title, Date: dateLabel(raw, row.Track.ServerTime, now), RawDate: raw,
+			Page: page, Poster: catalog.TrustedURL(image, "ykimg.com"), Movie: movie})
 	}
 	if len(items) == 0 {
 		return nil, fmt.Errorf("Youku upcoming list is empty")
 	}
 	return items, nil
+}
+
+func dateLabel(raw string, serverMillis int64, now time.Time) string {
+	m := relative.FindStringSubmatch(raw)
+	if m == nil {
+		return catalog.DateLabel(raw)
+	}
+	provided := time.UnixMilli(serverMillis).In(catalog.Beijing)
+	current := now.In(catalog.Beijing)
+	age := now.Sub(provided)
+	if age < -5*time.Minute || age > 6*time.Hour || provided.Format(time.DateOnly) != current.Format(time.DateOnly) {
+		return ""
+	}
+	offset := map[string]int{"今天": 0, "明天": 1, "后天": 2}[m[1]]
+	return provided.AddDate(0, 0, offset).Format("2006年1月2日") + " " + m[2]
 }

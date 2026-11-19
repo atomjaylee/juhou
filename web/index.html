@@ -15,7 +15,7 @@
       <div class="jump"><a href="#scheduled">时间线</a><a href="#waiting">待定档 <small>{{len .Waiting}}</small></a></div>
     </nav>
     <section class="shelf" id="scheduled" aria-labelledby="scheduled-title">
-      <div class="section-title"><h1 id="scheduled-title">{{if .Movies}}电影排期{{else}}即将开播{{end}}</h1><span>{{if .Movies}}仅爱奇艺待播排期，不代表院线上映或正片已上线{{else}}平台已公布日期{{end}}</span></div>
+      <div class="section-title"><h1 id="scheduled-title">{{if .Movies}}电影排期{{else}}即将开播{{end}}</h1><span>{{if .Movies}}平台待播排期，不代表院线上映或正片已上线{{else}}平台已公布日期{{end}}</span></div>
       {{if .Dated}}<ol class="timeline">{{range .Dated}}<li class="day"><h2>{{.Label}}</h2><ul class="grid">{{range .Cards}}{{template "card" .}}{{end}}</ul></li>{{end}}</ol>{{else}}<p class="empty">暂未核实到明确档期。</p>{{end}}
     </section>
     <section class="shelf" id="waiting" aria-labelledby="waiting-title">
@@ -31,11 +31,15 @@
 </html>
 {{define "card"}}
 <li class="card">
-  {{if .Page}}<a class="poster" href="{{.Page}}" target="_blank" rel="noopener" aria-label="在{{.Platform}}查看《{{.Title}}》">{{else}}<div class="poster">{{end}}
+  {{if .Page}}<a class="poster" href="{{.Page}}" target="_blank" rel="noopener" aria-label="查看《{{.Title}}》">{{else}}<div class="poster">{{end}}
     <span class="placeholder" aria-hidden="true">{{.Title}}</span>
     {{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async">{{end}}
   {{if .Page}}</a>{{else}}</div>{{end}}
   <h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
-  <p class="meta"><img class="platform-logo" src="{{.Logo}}" alt="{{.Platform}}"> {{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}</p>
+  <div class="meta">
+    <span class="logo-stack">{{range .Platforms}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener" title="{{.Name}} · {{if .Date}}{{.Date}}{{else}}待定档{{end}}">{{end}}<img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}">{{if .Page}}</a>{{end}}{{end}}</span>
+    {{if eq (len .Platforms) 1}}{{with index .Platforms 0}}{{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}{{end}}{{end}}
+  </div>
+  {{if gt (len .Platforms) 1}}<ul class="platform-dates" aria-label="各平台档期">{{range .Platforms}}<li><img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}"> {{if .Date}}{{.Date}}{{else}}待定档{{end}}</li>{{end}}</ul>{{end}}
 </li>
 {{end}}

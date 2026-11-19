@@ -7,6 +7,21 @@ import (
 	"github.com/atomjaylee/juhou/internal/catalog"
 )
 
+func TestCrossPlatformCards(t *testing.T) {
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, catalog.Beijing)
+	snaps := make([]snapshot, len(sources))
+	snaps[0].Items = []catalog.Item{{ID: "a", Title: "同一部剧", Date: "11月25日", Cast: []string{"演员甲", "演员乙"}}, {ID: "b", Title: "同名剧"}}
+	snaps[2].Items = []catalog.Item{{ID: "c", Title: "同一部剧", Date: "11月23日", Cast: []string{"演员乙", "演员甲"}}, {ID: "d", Title: "同名剧"}}
+	v := buildView(snaps, false, now)
+	if len(v.Dated) != 1 || v.Dated[0].Label != "11月23日" || len(v.Dated[0].Cards) != 1 || len(v.Waiting) != 2 {
+		t.Fatalf("unexpected merged timeline: %+v", v)
+	}
+	platforms := v.Dated[0].Cards[0].Platforms
+	if len(platforms) != 2 || platforms[0].Date != "11月25日" || platforms[1].Date != "11月23日" || platforms[1].Logo != "/logos/tencent.png" {
+		t.Fatalf("platform dates not preserved: %+v", platforms)
+	}
+}
+
 func TestTimelineGroupsAndSeparatesMovies(t *testing.T) {
 	now := time.Date(2026, 12, 31, 12, 0, 0, 0, catalog.Beijing)
 	snaps := []snapshot{{Items: []catalog.Item{

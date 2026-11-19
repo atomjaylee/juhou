@@ -19,6 +19,8 @@ import (
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
+	"github.com/atomjaylee/juhou/internal/mango"
+	"github.com/atomjaylee/juhou/internal/tencent"
 	"github.com/atomjaylee/juhou/internal/youku"
 	_ "modernc.org/sqlite"
 )
@@ -31,16 +33,25 @@ const refreshInterval = 10 * time.Minute
 
 type source struct {
 	id, name, url string
-	interval      time.Duration
+	drama, movies bool
 	fetch         func(context.Context, *http.Client, time.Time) ([]catalog.Item, error)
 }
 
 var sources = []source{
-	{"iqiyi", "爱奇艺", iqiyi.Source, refreshInterval, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
+	{"iqiyi", "爱奇艺", iqiyi.Source, true, true, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
 		return iqiyi.Fetch(ctx, c)
 	}},
-	{"youku", "优酷", youku.Source, refreshInterval, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
-		return youku.Fetch(ctx, c)
+	{"youku", "优酷", youku.Source, true, false, func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
+		return youku.Fetch(ctx, c, youku.Source, now)
+	}},
+	{"tencent", "腾讯视频", tencent.Source, true, false, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
+		return tencent.Fetch(ctx, c)
+	}},
+	{"mango", "芒果TV", mango.Source, true, true, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
+		return mango.Fetch(ctx, c)
+	}},
+	{"youku-movie", "优酷", youku.MovieSource, false, true, func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
+		return youku.Fetch(ctx, c, youku.MovieSource, now)
 	}},
 }
 
@@ -130,7 +141,7 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 		}
 		s.LastSuccess = &t
 		s.Status = "ok"
-		if now.Sub(t) > 2*src.interval {
+		if now.Sub(t) > 2*refreshInterval {
 			s.Status = "stale"
 		}
 	}
@@ -143,7 +154,7 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 func handler(db *sql.DB, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(assets, "web")
-	for _, path := range []string{"/style.css", "/posters.js", "/logos/iqiyi.png", "/logos/youku.png"} {
+	for _, path := range []string{"/style.css", "/posters.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png"} {
 		mux.Handle("GET "+path, http.FileServer(http.FS(static)))
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -167,10 +178,13 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 		if id == "" {
 			id = "iqiyi"
 		}
+		movies := r.URL.Query().Get("kind") == "movie"
+		if movies && id == "youku" {
+			id = "youku-movie"
+		}
 		for _, src := range sources {
-			if id == src.id {
+			if id == src.id && ((movies && src.movies) || (!movies && src.drama)) {
 				if s, ok := load(w, r, src, now()); ok {
-					movies := r.URL.Query().Get("kind") == "movie"
 					items := s.Items[:0]
 					for _, item := range s.Items {
 						if item.Movie == movies {
@@ -219,19 +233,28 @@ func main() {
 	defer stop()
 	client := &http.Client{Timeout: 15 * time.Second}
 	done := make(chan struct{}, len(sources))
+	active := make(chan struct{}, 2)
 	for _, src := range sources {
 		go func() {
 			defer func() { done <- struct{}{} }()
-			delay := src.interval
+			delay := refreshInterval
 			for ctx.Err() == nil {
 				err := refresh(ctx, db, src, func(ctx context.Context) ([]catalog.Item, error) {
-					return src.fetch(ctx, client, time.Now())
+					select {
+					case active <- struct{}{}:
+						defer func() { <-active }()
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+					fetchCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
+					defer cancel()
+					return src.fetch(fetchCtx, client, time.Now())
 				}, time.Now)
 				if err != nil && ctx.Err() == nil {
 					log.Printf("refresh %s: %v", src.id, err)
 					delay = min(2*delay, 2*time.Hour)
 				} else {
-					delay = src.interval
+					delay = refreshInterval
 				}
 				select {
 				case <-ctx.Done():

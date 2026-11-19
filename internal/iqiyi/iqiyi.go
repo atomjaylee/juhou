@@ -136,8 +136,20 @@ func parsePayload(script string) ([]Item, error) {
 		}
 		seen[id.Literal] = true
 		raw := text(field("publishText"))
+		var cast []string
+		if stars, ok := property(row, "star").(*ast.ArrayLiteral); ok {
+			for _, star := range stars.Value {
+				name := property(star, "name")
+				if id, ok := name.(*ast.Identifier); ok {
+					name = bindings[id.Name.String()]
+				}
+				if actor := text(name); actor != "" {
+					cast = append(cast, actor)
+				}
+			}
+		}
 		poster := catalog.TrustedURL(text(field("thumbnail")), "iqiyipic.com")
-		items = append(items, Item{ID: id.Literal, Title: title, Date: catalog.DateLabel(raw), RawDate: raw, Movie: movie,
+		items = append(items, Item{ID: id.Literal, Title: title, Date: catalog.DateLabel(raw), RawDate: raw, Movie: movie, Cast: cast,
 			Page: catalog.TrustedURL(text(field("pageUrl")), "iqiyi.com"), Poster: posterSize.ReplaceAllString(poster, "_480_640.jpg"), Fallback: poster})
 	}
 	if len(items) == 0 {
