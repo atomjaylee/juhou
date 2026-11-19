@@ -13,7 +13,6 @@
   <main class="wrap">
     <nav class="toolbar" aria-label="浏览剧单">
       <div class="jump"><a href="#scheduled">即将开播 <small>{{len .Dated}}</small></a><a href="#waiting">待播剧集 <small>{{len .Waiting}}</small></a></div>
-      <div class="platforms" aria-label="平台">{{range .Platforms}}<a href="{{.URL}}" {{if .Active}}aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div>
     </nav>
     <section class="shelf" id="scheduled" aria-labelledby="scheduled-title">
       <div class="section-title"><h1 id="scheduled-title">即将开播</h1><span>平台已公布日期</span></div>
@@ -24,7 +23,7 @@
       {{if .Waiting}}<ul class="grid">{{range .Waiting}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">暂无可展示的待播剧集。</p>{{end}}
     </section>
     <footer class="foot">
-      <div class="sources">{{range .Sources}}<a class="{{.Status}}" href="{{.URL}}" target="_blank" rel="noopener"><span class="dot" aria-hidden="true"></span>{{.Name}} <small>{{if eq .Status "ok"}}核对于 {{.Updated}}{{else if .Updated}}来源暂未更新 · 上次核对 {{.Updated}}{{else if eq .Status "stale"}}暂无法核对{{else}}待抓取{{end}}</small></a>{{end}}</div>
+      <div class="sources">{{range .Sources}}<a class="{{.Status}}" href="{{.URL}}" target="_blank" rel="noopener"><span class="dot" aria-hidden="true"></span><img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}"> <small>{{if eq .Status "ok"}}核对于 {{.Updated}}{{else if .Updated}}来源暂未更新 · 上次核对 {{.Updated}}{{else if eq .Status "stale"}}暂无法核对{{else}}待抓取{{end}}</small></a>{{end}}</div>
       <p>核对时间为北京时间。平台公布的排期，不代表正片已经上线。</p>
     </footer>
   </main>
@@ -37,6 +36,6 @@
     {{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async">{{end}}
   {{if .Page}}</a>{{else}}</div>{{end}}
   <h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
-  <p class="meta"><span>{{.Platform}}</span> {{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}</p>
+  <p class="meta"><img class="platform-logo" src="{{.Logo}}" alt="{{.Platform}}"> {{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}</p>
 </li>
 {{end}}

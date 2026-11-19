@@ -143,7 +143,7 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 func handler(db *sql.DB, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(assets, "web")
-	for _, path := range []string{"/style.css", "/posters.js"} {
+	for _, path := range []string{"/style.css", "/posters.js", "/logos/iqiyi.png", "/logos/youku.png"} {
 		mux.Handle("GET "+path, http.FileServer(http.FS(static)))
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +188,7 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 			}
 			snapshots = append(snapshots, s)
 		}
-		view := buildView(snapshots, r.URL.Query().Get("platform"))
+		view := buildView(snapshots)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {
 			log.Printf("render homepage: %v", err)

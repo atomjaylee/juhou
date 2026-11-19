@@ -101,7 +101,7 @@ func TestLegacySnapshotAndIndependentSources(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/?platform=youku", nil))
 	body := w.Body.String()
 	scheduled, waiting, title := strings.Index(body, `id="scheduled"`), strings.Index(body, `id="waiting"`), strings.Index(body, "优酷档期样本")
-	if w.Code != 200 || scheduled < 0 || title <= scheduled || waiting <= title || strings.Contains(body, "旧剧单") || strings.Contains(body, "TVmaze") {
+	if w.Code != 200 || scheduled < 0 || title <= scheduled || waiting <= title || !strings.Contains(body, "旧剧单") || !strings.Contains(body, `/logos/iqiyi.png" alt="爱奇艺"`) || !strings.Contains(body, `/logos/youku.png" alt="优酷"`) || strings.Contains(body, "全部平台") || strings.Contains(body, "TVmaze") {
 		t.Fatalf("unexpected domestic lineup, status=%d", w.Code)
 	}
 	removed := httptest.NewRecorder()
