@@ -48,7 +48,9 @@ func TestCalendarRecordsNewFullEpisodesAndRetainsHistory(t *testing.T) {
 	if !strings.Contains(history, "会员 · 第 9 集") || !strings.Contains(history, "SVIP · 第 10 集") || !strings.Contains(history, "已核实正片") || strings.Contains(history, "163.com") || strings.Contains(history, "第 6 集") || strings.Contains(history, "第 12 集") {
 		t.Fatal("confirmed episodes or original membership tiers not retained")
 	}
-	if strings.Contains(page("2026-11-20"), "第 11 集") {
-		t.Fatal("a gap in checks must not create a fake release day")
+	today := page("2026-11-20")
+	beforeProgress, progress, ok := strings.Cut(today, "各剧最新正片")
+	if !ok || strings.Contains(beforeProgress, "第 11 集") || !strings.Contains(progress, "已到第 11 集") {
+		t.Fatal("undated episode should only appear in official progress")
 	}
 }

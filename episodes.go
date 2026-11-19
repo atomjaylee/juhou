@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -10,7 +11,9 @@ import (
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
+	"github.com/atomjaylee/juhou/internal/mango"
 	"github.com/atomjaylee/juhou/internal/tencent"
+	"github.com/atomjaylee/juhou/internal/youku"
 )
 
 const tencentEpisodesURL = "https://v.qq.com/x/cover/mzc002006266llu/x41025f9wo7.html"
@@ -18,20 +21,51 @@ const iqiyiEpisodesURL = "https://www.iqiyi.com/v_1nj820ys5vg.html"
 
 var updateSource = source{"tencent-episodes", "腾讯视频", tencentEpisodesURL, false, false, fetchEpisodes}
 var iqiyiUpdateSource = source{"iqiyi-episodes", "爱奇艺", iqiyiEpisodesURL, false, false, fetchIqiyiEpisodes}
-var episodeSources = []source{updateSource, iqiyiUpdateSource}
+
+const mangoEpisodesURL = "https://www.mgtv.com/b/860383/24797483.html"
+const youkuEpisodesURL = "https://v.youku.com/v_show/id_XNjU4NDA0NjMwNA==.html"
+
+var episodeSources = []source{
+	updateSource, iqiyiUpdateSource,
+	{"mango-episodes", "芒果TV", mangoEpisodesURL, false, false, fetchMangoEpisodes},
+	{"youku-episodes", "优酷", youkuEpisodesURL, false, false, fetchYoukuEpisodes},
+}
 
 func fetchEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
-	const cid = "mzc002006266llu"
-	episodes, err := tencent.Episodes(ctx, client, cid, "x41025f9wo7")
-	if err != nil {
-		return nil, err
-	}
-	return []catalog.Item{{ID: cid, Title: "多喜一家人", Page: tencentEpisodesURL,
-		Poster: "https://pic5.iqiyipic.com/image/20260716/7b/12/a_101217618_m_601_260_360.webp", Episodes: episodes}}, nil
+	return fetchTracked(ctx, client, tencent.Episodes, []trackedDrama{
+		{"mzc002006266llu", "x41025f9wo7", "多喜一家人", tencentEpisodesURL, "https://pic5.iqiyipic.com/image/20260716/7b/12/a_101217618_m_601_260_360.webp"},
+		{"mzc002007ircemz", "h4102rct868", "玫瑰战争", "https://v.qq.com/x/cover/mzc002007ircemz/h4102rct868.html", "https://pic2.iqiyipic.com/image/20261109/db/b1/a_101784155_m_601_260_360.webp"},
+		{"mzc00200zsqz54y", "v4102cvlyfo", "走马上任", "https://v.qq.com/x/cover/mzc00200zsqz54y/v4102cvlyfo.html", "https://pic8.iqiyipic.com/image/20260530/57/6b/a_100844902_m_601_260_360.webp"},
+	})
 }
 
 func fetchIqiyiEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
 	return iqiyi.DramaEpisodes(ctx, client, "5033289882239001", "折月亮")
+}
+
+func fetchMangoEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
+	return fetchTracked(ctx, client, mango.Episodes, []trackedDrama{
+		{"860383", "24797483", "宝珠", mangoEpisodesURL, "https://0img.hitv.com/preview/sp_images/2026/11/16/202611160905200594784.jpg"},
+		{"817372", "24769759", "今天是太阳雨", "https://www.mgtv.com/h/817372.html", "https://2img.hitv.com/preview/sp_images/2025/12/09/202512091024118835026.jpg"},
+	})
+}
+
+func fetchYoukuEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
+	return youku.DramaEpisodes(ctx, client, "aedc393daa324207acea", "谷雨", youkuEpisodesURL, "https://pic1.iqiyipic.com/image/20260517/66/b3/a_100826406_m_601_260_360.webp")
+}
+
+type trackedDrama struct{ id, video, title, page, poster string }
+
+func fetchTracked(ctx context.Context, client *http.Client, fetch func(context.Context, *http.Client, string, string) ([]catalog.Episode, error), tracks []trackedDrama) ([]catalog.Item, error) {
+	var items []catalog.Item
+	for _, t := range tracks {
+		episodes, err := fetch(ctx, client, t.id, t.video)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", t.title, err)
+		}
+		items = append(items, catalog.Item{ID: t.id, Title: t.title, Page: t.page, Poster: t.poster, Episodes: episodes})
+	}
+	return items, nil
 }
 
 // Preserve known days. Only infer a day for newly observed episodes if the
@@ -57,7 +91,10 @@ func recordEpisodeDays(current []catalog.Item, prior snapshot, now time.Time) {
 					ep.Day = previous.Day
 				}
 				if ep.Day != "" && ep.Day == previous.Day {
-					ep.Access = previous.Access
+					ep.AccessOnDay = previous.AccessOnDay
+					if ep.AccessOnDay == nil {
+						ep.AccessOnDay = &previous.Access
+					}
 				}
 			} else if ep.Day == "" && recent && maxPrevious > 0 && ep.Number > maxPrevious {
 				ep.Day = today
@@ -68,6 +105,7 @@ func recordEpisodeDays(current []catalog.Item, prior snapshot, now time.Time) {
 		// Older episodes can leave the current shelf; don't mistake a later
 		// return to the shelf for a new episode or erase their calendar record.
 		for _, ep := range old {
+			ep.Archived = true
 			item.Episodes = append(item.Episodes, ep)
 		}
 	}
@@ -94,6 +132,7 @@ func episodeLabel(numbers []int) string {
 func buildUpdates(snapshots []snapshot, now time.Time, requested string) pageView {
 	var statuses []sourceStatus
 	groups := map[string][]card{}
+	var latest []card
 	for i, snap := range snapshots {
 		src := episodeSources[i]
 		logo := "/logos/" + strings.TrimSuffix(src.id, "-episodes") + ".png"
@@ -103,18 +142,45 @@ func buildUpdates(snapshots []snapshot, now time.Time, requested string) pageVie
 		}
 		statuses = append(statuses, status)
 		for _, item := range snap.Items {
+			base := card{Item: item, Platforms: []platformEntry{{ID: src.id, Name: src.name, Logo: logo, Page: item.Page}}}
+			progress := base
+			for _, access := range []string{"", "会员", "SVIP", "付费条件见平台"} {
+				n := 0
+				for _, ep := range item.Episodes {
+					if !ep.Archived && ep.Access == access {
+						n = max(n, ep.Number)
+					}
+				}
+				if n > 0 {
+					label := "已到第 " + strconv.Itoa(n) + " 集"
+					if access != "" {
+						label = access + " · " + label
+					}
+					progress.UpdateLabels = append(progress.UpdateLabels, label)
+				}
+			}
+			if len(progress.UpdateLabels) > 0 {
+				if snap.Status == "stale" {
+					progress.UpdateState = "上次核对"
+				}
+				latest = append(latest, progress)
+			}
 			byDay := map[string][]catalog.Episode{}
 			for _, ep := range item.Episodes {
 				if ep.Day != "" {
+					if ep.AccessOnDay != nil {
+						ep.Access = *ep.AccessOnDay
+					}
 					byDay[ep.Day] = append(byDay[ep.Day], ep)
 				}
 			}
 			for day, episodes := range byDay {
 				state := "已核实正片"
-				if src.id == iqiyiUpdateSource.id {
+				if src.id == iqiyiUpdateSource.id || src.id == "youku-episodes" {
 					state = "平台标注发布日期"
 				}
-				c := card{Item: item, Platforms: []platformEntry{{ID: src.id, Name: src.name, Logo: logo, Page: item.Page}}, UpdateState: state}
+				c := base
+				c.UpdateState = state
 				for _, access := range []string{"", "会员", "SVIP", "付费条件见平台"} {
 					var nums []int
 					for _, ep := range episodes {
@@ -141,5 +207,10 @@ func buildUpdates(snapshots []snapshot, now time.Time, requested string) pageVie
 		}
 	}
 	slices.SortFunc(dates, func(a, b dateGroup) int { return a.Day.Compare(b.Day) })
-	return pageView{Calendar: calendarFor(dates, now, requested), Sources: statuses}
+	calendar := calendarFor(dates, now, requested)
+	view := pageView{Calendar: calendar, Sources: statuses}
+	if calendar.Selected.Today {
+		view.LatestEpisodes = latest
+	}
+	return view
 }

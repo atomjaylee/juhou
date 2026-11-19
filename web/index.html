@@ -27,7 +27,8 @@
         <nav class="calendar-strip" aria-label="选择日期">{{range $calendar.Days}}<a href="{{.URL}}" {{if .Current}}aria-current="date"{{end}} aria-label="{{.Label}} {{.Weekday}}{{if .Today}} 今天{{end}}，{{len .Cards}} 部"><span>{{if .Today}}今天{{else}}{{.Weekday}}{{end}}</span><strong>{{.Number}}</strong><small {{if .Cards}}class="has-premiere"{{end}}>{{if .Cards}}{{len .Cards}} 部{{else}}—{{end}}</small></a>{{end}}</nav>
       </div>
       <div class="calendar-day"><h2>{{$calendar.Selected.Label}} <small>{{$calendar.Selected.Weekday}}</small></h2><span>{{len $calendar.Selected.Cards}} 部更新</span></div>
-      {{if $calendar.Selected.Cards}}<ul class="grid drama-grid">{{range $calendar.Selected.Cards}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">这一天暂没有核实到分集更新。当前只跟踪《多喜一家人》和《折月亮》，不代表其他剧没有更新。</p>{{end}}
+      {{if $calendar.Selected.Cards}}<ul class="grid drama-grid">{{range $calendar.Selected.Cards}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">这一天暂没有核实到分集更新，不代表其他剧没有更新。</p>{{end}}
+      {{if .LatestEpisodes}}<section class="shelf latest-episodes" aria-labelledby="latest-title"><div class="section-title"><h2 id="latest-title">各剧最新正片</h2><span>平台当前选集进度，不等于今天更新</span></div><ul class="grid drama-grid">{{range .LatestEpisodes}}{{template "card" .}}{{end}}</ul></section>{{end}}
       {{if $calendar.OtherPremieres}}<section class="week-summary" aria-labelledby="week-summary-title"><h2 id="week-summary-title">这周其他更新</h2><ul>{{range $calendar.OtherPremieres}}<li><a href="{{.URL}}"><strong>{{.Label}} <small>{{.Weekday}}</small></strong><span>{{range .Cards}}<span>{{.Title}}</span> {{end}}</span><span aria-hidden="true">›</span></a></li>{{end}}</ul></section>{{end}}
     </section>
     {{else}}

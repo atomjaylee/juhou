@@ -120,7 +120,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 		return errors.Join(err, saveErr)
 	}
 	checked := now()
-	if src.id == updateSource.id || src.id == iqiyiUpdateSource.id {
+	if strings.HasSuffix(src.id, "-episodes") {
 		prior, err := readSnapshot(ctx, db, src, checked)
 		if err != nil {
 			return err

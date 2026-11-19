@@ -29,9 +29,11 @@ type Item struct {
 }
 
 type Episode struct {
-	Number int
-	Access string
-	Day    string
+	Number      int
+	Access      string
+	Day         string
+	AccessOnDay *string `json:",omitempty"`
+	Archived    bool    `json:",omitempty"`
 }
 
 func NonLongDrama(category string) bool {

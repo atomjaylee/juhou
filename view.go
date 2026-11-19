@@ -59,6 +59,7 @@ type pageView struct {
 	Waiting, Showing []card
 	Sources          []sourceStatus
 	Calendar         *dramaCalendar
+	LatestEpisodes   []card
 }
 
 type listing struct {
