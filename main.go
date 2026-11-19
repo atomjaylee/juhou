@@ -170,6 +170,14 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 		for _, src := range sources {
 			if id == src.id {
 				if s, ok := load(w, r, src, now()); ok {
+					movies := r.URL.Query().Get("kind") == "movie"
+					items := s.Items[:0]
+					for _, item := range s.Items {
+						if item.Movie == movies {
+							items = append(items, item)
+						}
+					}
+					s.Items = items
 					w.Header().Set("Content-Type", "application/json; charset=utf-8")
 					_ = json.NewEncoder(w).Encode(s)
 				}
@@ -188,7 +196,7 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 			}
 			snapshots = append(snapshots, s)
 		}
-		view := buildView(snapshots)
+		view := buildView(snapshots, r.URL.Query().Get("tab") == "movies", instant)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {
 			log.Printf("render homepage: %v", err)

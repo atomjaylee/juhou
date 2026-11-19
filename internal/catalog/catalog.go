@@ -18,6 +18,7 @@ type Item struct {
 	Page     string `json:"page_url,omitempty"`
 	Poster   string `json:"poster_url,omitempty"`
 	Fallback string `json:"poster_fallback_url,omitempty"`
+	Movie    bool   `json:"movie,omitempty"`
 }
 
 func TrustedURL(raw, domain string) string {
@@ -43,6 +44,35 @@ func DateLabel(raw string) string {
 		return ""
 	}
 	return strings.TrimSpace(m[1] + m[3] + "月" + m[4] + "日 " + m[5])
+}
+
+// TimelineDate uses the nearest calendar year only to sort month/day labels.
+// The original precision is retained in the visible heading and on the card.
+func TimelineDate(label string, reference time.Time) (day time.Time, heading string, minute int) {
+	date, parts := parseDate(label)
+	if date.IsZero() {
+		return time.Time{}, "", 0
+	}
+	day = date
+	if parts[2] == "" {
+		ref := reference.In(Beijing)
+		best := time.Duration(1<<63 - 1)
+		for year := ref.Year() - 2; year <= ref.Year()+2; year++ {
+			candidate := time.Date(year, date.Month(), date.Day(), 0, 0, 0, 0, Beijing)
+			if candidate.Month() != date.Month() {
+				continue
+			}
+			distance := ref.Sub(candidate).Abs()
+			if distance < best {
+				day, best = candidate, distance
+			}
+		}
+	}
+	minute = 24 * 60
+	if clock, err := time.Parse("15:04", parts[5]); err == nil {
+		minute = clock.Hour()*60 + clock.Minute()
+	}
+	return day, parts[1] + day.Format("1月2日"), minute
 }
 
 func parseDate(raw string) (time.Time, []string) {

@@ -115,12 +115,13 @@ func parsePayload(script string) ([]Item, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid allVideos channel")
 		}
-		if channel.Literal != "2" {
+		movie := channel.Literal == "1"
+		if !movie && channel.Literal != "2" {
 			continue
 		}
 		online, ok := field("isOnline").(*ast.BooleanLiteral)
 		if !ok {
-			return nil, fmt.Errorf("invalid drama online flag")
+			return nil, fmt.Errorf("invalid title online flag")
 		}
 		if online.Value {
 			continue
@@ -128,19 +129,19 @@ func parsePayload(script string) ([]Item, error) {
 		id, ok := field("id").(*ast.NumberLiteral)
 		title := text(field("name"))
 		if !ok || title == "" {
-			return nil, fmt.Errorf("invalid upcoming drama identity")
+			return nil, fmt.Errorf("invalid upcoming title identity")
 		}
 		if _, err := strconv.ParseUint(id.Literal, 10, 64); err != nil || id.Literal == "0" || seen[id.Literal] {
-			return nil, fmt.Errorf("invalid or duplicate upcoming drama ID")
+			return nil, fmt.Errorf("invalid or duplicate upcoming title ID")
 		}
 		seen[id.Literal] = true
 		raw := text(field("publishText"))
 		poster := catalog.TrustedURL(text(field("thumbnail")), "iqiyipic.com")
-		items = append(items, Item{ID: id.Literal, Title: title, Date: catalog.DateLabel(raw), RawDate: raw,
+		items = append(items, Item{ID: id.Literal, Title: title, Date: catalog.DateLabel(raw), RawDate: raw, Movie: movie,
 			Page: catalog.TrustedURL(text(field("pageUrl")), "iqiyi.com"), Poster: posterSize.ReplaceAllString(poster, "_480_640.jpg"), Fallback: poster})
 	}
 	if len(items) == 0 {
-		return nil, fmt.Errorf("no upcoming dramas in source snapshot")
+		return nil, fmt.Errorf("no upcoming titles in source snapshot")
 	}
 	return items, nil
 }
