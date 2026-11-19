@@ -35,10 +35,10 @@ type sourceStatus struct {
 }
 
 type pageView struct {
-	Movies  bool
-	Dated   []dateGroup
-	Waiting []card
-	Sources []sourceStatus
+	Movies, Theater  bool
+	Dated            []dateGroup
+	Waiting, Showing []card
+	Sources          []sourceStatus
 }
 
 type listing struct {
@@ -121,9 +121,10 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 		}
 		v.Sources = append(v.Sources, status)
 		for _, item := range snap.Items {
-			if item.Movie == movies {
-				rows = append(rows, listing{item, platformEntry{src.id, src.name, logo, item.Page, item.Date}, reference})
+			if item.Movie != movies || (movies && !futureSchedule(item.Date, reference, now)) {
+				continue
 			}
+			rows = append(rows, listing{item, platformEntry{src.id, src.name, logo, item.Page, item.Date}, reference})
 		}
 	}
 	var dated []datedCard
@@ -162,6 +163,30 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 			group.Label = c.label
 		}
 		group.Cards = append(group.Cards, c.card)
+	}
+	return v
+}
+
+func futureSchedule(label string, reference, now time.Time) bool {
+	day, _, minute := catalog.TimelineDate(label, reference)
+	if day.IsZero() {
+		return false
+	}
+	return now.Before(day.Add(time.Duration(minute) * time.Minute))
+}
+
+func buildTheater(snap snapshot, now time.Time) pageView {
+	const logo = "/logos/maoyan.png"
+	status := sourceStatus{Name: theaterSource.name, Logo: logo, URL: "https://m.maoyan.com/", Status: snap.Status}
+	if snap.LastSuccess != nil {
+		status.Updated = snap.LastSuccess.In(catalog.Beijing).Format("01月02日 15:04")
+	}
+	v := pageView{Movies: true, Theater: true, Sources: []sourceStatus{status}}
+	day := now.In(catalog.Beijing).Format(time.DateOnly)
+	for _, item := range snap.Items {
+		if item.ScreeningDay == day {
+			v.Showing = append(v.Showing, card{Item: item, Platforms: []platformEntry{{theaterSource.id, theaterSource.name, logo, item.Page, item.Date}}})
+		}
 	}
 	return v
 }

@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
 	"github.com/atomjaylee/juhou/internal/mango"
+	"github.com/atomjaylee/juhou/internal/maoyan"
 	"github.com/atomjaylee/juhou/internal/tencent"
 	"github.com/atomjaylee/juhou/internal/youku"
 	_ "modernc.org/sqlite"
@@ -36,6 +38,8 @@ type source struct {
 	drama, movies bool
 	fetch         func(context.Context, *http.Client, time.Time) ([]catalog.Item, error)
 }
+
+var theaterSource = source{"maoyan", "猫眼", maoyan.Source, false, false, maoyan.Fetch}
 
 var sources = []source{
 	{"iqiyi", "爱奇艺", iqiyi.Source, true, true, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
@@ -105,7 +109,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err == nil && len(items) == 0 {
+	if err == nil && len(items) == 0 && src.id != theaterSource.id {
 		err = errors.New("empty source snapshot")
 	}
 	if err != nil {
@@ -164,7 +168,7 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 func handler(db *sql.DB, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(assets, "web")
-	for _, path := range []string{"/style.css", "/posters.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png"} {
+	for _, path := range []string{"/style.css", "/posters.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png"} {
 		mux.Handle("GET "+path, http.FileServer(http.FS(static)))
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -212,15 +216,25 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		instant := now()
-		var snapshots []snapshot
-		for _, src := range sources {
-			s, ok := load(w, r, src, instant)
+		var view pageView
+		movies := r.URL.Query().Get("tab") == "movies"
+		if movies && r.URL.Query().Get("section") != "streaming" {
+			s, ok := load(w, r, theaterSource, instant)
 			if !ok {
 				return
 			}
-			snapshots = append(snapshots, s)
+			view = buildTheater(s, instant)
+		} else {
+			var snapshots []snapshot
+			for _, src := range sources {
+				s, ok := load(w, r, src, instant)
+				if !ok {
+					return
+				}
+				snapshots = append(snapshots, s)
+			}
+			view = buildView(snapshots, movies, instant)
 		}
-		view := buildView(snapshots, r.URL.Query().Get("tab") == "movies", instant)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {
 			log.Printf("render homepage: %v", err)
@@ -242,9 +256,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 15 * time.Second}
-	done := make(chan struct{}, len(sources))
+	feeds := append(slices.Clone(sources), theaterSource)
+	done := make(chan struct{}, len(feeds))
 	active := make(chan struct{}, 2)
-	for _, src := range sources {
+	for _, src := range feeds {
 		go func() {
 			defer func() { done <- struct{}{} }()
 			delay := refreshInterval
@@ -290,7 +305,7 @@ func main() {
 	if err := srv.Shutdown(shutdown); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
-	for range sources {
+	for range feeds {
 		<-done
 	}
 }

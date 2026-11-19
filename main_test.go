@@ -75,12 +75,12 @@ func TestHideShortAndAnimatedDramaFromSavedLineup(t *testing.T) {
 		{ID: "2688559109420501", Title: "类型待核实样本"},
 		{ID: "short", Title: "明确标记的短剧", ExcludedDrama: true},
 		{ID: "long", Title: "真人长剧样本"},
-		{ID: "movie", Title: "电影照常显示", Movie: true},
+		{ID: "movie", Title: "电影照常显示", Movie: true, Date: "2099年11月20日"},
 	}
 	if err := refresh(context.Background(), db, sources[0], func(context.Context) ([]iqiyi.Item, error) { return items, nil }, time.Now); err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{"/": "真人长剧样本", "/upcoming": "真人长剧样本", "/?tab=movies": "电影照常显示"} {
+	for path, want := range map[string]string{"/": "真人长剧样本", "/upcoming": "真人长剧样本", "/?tab=movies&section=streaming": "电影照常显示"} {
 		w := httptest.NewRecorder()
 		handler(db, time.Now).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		body := w.Body.String()

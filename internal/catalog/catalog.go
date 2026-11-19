@@ -21,6 +21,8 @@ type Item struct {
 	Movie         bool     `json:"movie,omitempty"`
 	Cast          []string `json:"cast,omitempty"`
 	ExcludedDrama bool     `json:"excluded_drama,omitempty"`
+	ShowInfo      string   `json:"show_info,omitempty"`
+	ScreeningDay  string   `json:"screening_day,omitempty"`
 }
 
 func NonLongDrama(category string) bool {

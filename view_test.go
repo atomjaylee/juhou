@@ -28,6 +28,9 @@ func TestTimelineGroupsAndSeparatesMovies(t *testing.T) {
 		{Title: "跨年新剧", Date: "1月1日"},
 		{Title: "未定剧集"},
 		{Title: "电影样本", Movie: true, Date: "12月31日"},
+		{Title: "未定电影", Movie: true},
+		{Title: "已经到点的电影", Movie: true, Date: "12月31日 09:00"},
+		{Title: "过期电影", Movie: true, Date: "12月30日"},
 		{Title: "晚场", Date: "12月31日 20:00"},
 	}}, {Items: []catalog.Item{
 		{Title: "同日早场", Date: "2026年12月31日 9:00"},
@@ -44,5 +47,16 @@ func TestTimelineGroupsAndSeparatesMovies(t *testing.T) {
 	movies := buildView(snaps, true, now)
 	if len(movies.Dated) != 1 || len(movies.Dated[0].Cards) != 1 || movies.Dated[0].Cards[0].Title != "电影样本" || len(movies.Waiting) != 0 || len(movies.Sources) != 1 {
 		t.Fatalf("unexpected movie groups: %+v", movies)
+	}
+}
+
+func TestTheaterDoesNotShowYesterday(t *testing.T) {
+	now := time.Date(2026, 11, 19, 19, 0, 0, 0, catalog.Beijing)
+	v := buildTheater(snapshot{Items: []catalog.Item{
+		{Title: "昨天热映", ScreeningDay: "2026-11-18"},
+		{Title: "今天热映", ScreeningDay: "2026-11-19"},
+	}}, now)
+	if !v.Theater || len(v.Showing) != 1 || v.Showing[0].Title != "今天热映" {
+		t.Fatalf("wrong screenings: %+v", v)
 	}
 }
