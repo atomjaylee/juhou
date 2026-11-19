@@ -13,10 +13,10 @@ import (
 
 type card struct {
 	catalog.Item
-	Platforms                 []platformEntry
-	TMDBURL                   string
-	UpdateLabels              []string
-	UpdateState, UpdateSource string
+	Platforms    []platformEntry
+	TMDBURL      string
+	UpdateLabels []string
+	UpdateState  string
 }
 
 func (c *card) useArtwork(a tmdb.Artwork) {

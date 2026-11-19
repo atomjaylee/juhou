@@ -120,7 +120,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 		return errors.Join(err, saveErr)
 	}
 	checked := now()
-	if src.id == updateSource.id {
+	if src.id == updateSource.id || src.id == iqiyiUpdateSource.id {
 		prior, err := readSnapshot(ctx, db, src, checked)
 		if err != nil {
 			return err
@@ -229,11 +229,15 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 		var view pageView
 		movies := r.URL.Query().Get("tab") == "movies"
 		if !movies {
-			s, ok := load(w, r, updateSource, instant)
-			if !ok {
-				return
+			var snapshots []snapshot
+			for _, src := range episodeSources {
+				s, ok := load(w, r, src, instant)
+				if !ok {
+					return
+				}
+				snapshots = append(snapshots, s)
 			}
-			view = buildUpdates(s, instant, r.URL.Query().Get("date"))
+			view = buildUpdates(snapshots, instant, r.URL.Query().Get("date"))
 		} else if r.URL.Query().Get("section") != "streaming" {
 			s, ok := load(w, r, theaterSource, instant)
 			if !ok {
@@ -273,7 +277,7 @@ func main() {
 	defer stop()
 	client := &http.Client{Timeout: 15 * time.Second}
 	artwork := tmdb.Client{Token: strings.TrimSpace(os.Getenv("TMDB_READ_TOKEN")), HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	feeds := append(slices.Clone(sources), theaterSource, updateSource)
+	feeds := append(append(slices.Clone(sources), theaterSource), episodeSources...)
 	done := make(chan struct{}, len(feeds))
 	active := make(chan struct{}, 2)
 	for _, src := range feeds {

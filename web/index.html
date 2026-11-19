@@ -21,13 +21,13 @@
     {{else if .Calendar}}
     {{$calendar := .Calendar}}
     <section class="drama-calendar" aria-labelledby="calendar-title">
-      <div class="calendar-header"><div><p class="calendar-kicker">剧候 / 分集更新</p><h1 id="calendar-title">剧集日历</h1><p>北京时间 · 按天看正片更新；排期参考和已核实正片分开标记</p></div><a class="today-link" href="/">回到今天</a></div>
+      <div class="calendar-header"><div><p class="calendar-kicker">剧候 / 分集更新</p><h1 id="calendar-title">剧集日历</h1><p>北京时间 · 只显示平台正片更新，不收录预告或媒体排期</p></div><a class="today-link" href="/">回到今天</a></div>
       <div class="week-panel">
         <nav class="week-bar" aria-label="切换周">{{if $calendar.PreviousURL}}<a href="{{$calendar.PreviousURL}}" aria-label="上一周">‹</a>{{else}}<span aria-hidden="true">‹</span>{{end}}<strong>{{$calendar.WeekLabel}}</strong>{{if $calendar.NextURL}}<a href="{{$calendar.NextURL}}" aria-label="下一周">›</a>{{else}}<span aria-hidden="true">›</span>{{end}}</nav>
         <nav class="calendar-strip" aria-label="选择日期">{{range $calendar.Days}}<a href="{{.URL}}" {{if .Current}}aria-current="date"{{end}} aria-label="{{.Label}} {{.Weekday}}{{if .Today}} 今天{{end}}，{{len .Cards}} 部"><span>{{if .Today}}今天{{else}}{{.Weekday}}{{end}}</span><strong>{{.Number}}</strong><small {{if .Cards}}class="has-premiere"{{end}}>{{if .Cards}}{{len .Cards}} 部{{else}}—{{end}}</small></a>{{end}}</nav>
       </div>
       <div class="calendar-day"><h2>{{$calendar.Selected.Label}} <small>{{$calendar.Selected.Weekday}}</small></h2><span>{{len $calendar.Selected.Cards}} 部更新</span></div>
-      {{if $calendar.Selected.Cards}}<ul class="grid drama-grid">{{range $calendar.Selected.Cards}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">这一天暂没有分集更新记录。当前自动跟踪《多喜一家人》，不代表其他剧没有更新。</p>{{end}}
+      {{if $calendar.Selected.Cards}}<ul class="grid drama-grid">{{range $calendar.Selected.Cards}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">这一天暂没有核实到分集更新。当前只跟踪《多喜一家人》和《折月亮》，不代表其他剧没有更新。</p>{{end}}
       {{if $calendar.OtherPremieres}}<section class="week-summary" aria-labelledby="week-summary-title"><h2 id="week-summary-title">这周其他更新</h2><ul>{{range $calendar.OtherPremieres}}<li><a href="{{.URL}}"><strong>{{.Label}} <small>{{.Weekday}}</small></strong><span>{{range .Cards}}<span>{{.Title}}</span> {{end}}</span><span aria-hidden="true">›</span></a></li>{{end}}</ul></section>{{end}}
     </section>
     {{else}}
@@ -49,14 +49,13 @@
   {{if .Page}}<a class="poster" href="{{.Page}}" target="_blank" rel="noopener" aria-label="查看《{{.Title}}》">{{else}}<div class="poster">{{end}}
     <span class="placeholder" aria-hidden="true">{{.Title}}</span>
     {{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async">{{end}}
-    {{if .UpdateState}}<span class="premiere-badge {{if not .UpdateSource}}aired{{end}}">{{.UpdateState}}</span>{{end}}
+    {{if .UpdateState}}<span class="premiere-badge aired">{{.UpdateState}}</span>{{end}}
   {{if .Page}}</a>{{else}}</div>{{end}}
   <h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
   <div class="meta">
     <span class="logo-stack">{{range .Platforms}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener" title="{{.Name}} · {{if .Date}}{{.Date}}{{else}}待定档{{end}}">{{end}}<img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}">{{if .Page}}</a>{{end}}{{end}}</span>
     {{if .UpdateLabels}}<div>{{range .UpdateLabels}}<strong class="episode-label">{{.}}</strong>{{end}}</div>{{else if eq (len .Platforms) 1}}{{with index .Platforms 0}}{{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}{{end}}{{end}}
   </div>
-  {{if .UpdateSource}}<p class="platform-dates"><a href="{{.UpdateSource}}" target="_blank" rel="noopener">查看排期参考 ↗</a></p>{{end}}
   {{if .ShowInfo}}<p class="platform-dates">{{.ShowInfo}}</p>{{end}}
   {{if .TMDBURL}}<p class="platform-dates"><a href="{{.TMDBURL}}" target="_blank" rel="noopener" aria-label="在 TMDB 查看《{{.Title}}》">TMDB ↗</a></p>{{end}}
   {{if gt (len .Platforms) 1}}<ul class="platform-dates" aria-label="各平台档期">{{range .Platforms}}<li><img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}"> {{if .Date}}{{.Date}}{{else}}待定档{{end}}</li>{{end}}</ul>{{end}}

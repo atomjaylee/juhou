@@ -14,6 +14,7 @@ import (
 
 type episodeCard struct {
 	Type     string
+	Params   map[string]string
 	Children map[string]struct {
 		Cards []struct{ Params map[string]string }
 	} `json:"children_list"`
@@ -36,7 +37,7 @@ func readEpisodes(cards []episodeCard, cid string) ([]catalog.Episode, error) {
 	var episodes []catalog.Episode
 	seen := map[int]bool{}
 	for _, card := range cards {
-		if card.Type != "pc_web_episode_list" {
+		if card.Type != "pc_web_episode_list" || card.Params["is_all_data"] != "true" {
 			continue
 		}
 		for _, group := range card.Children {
