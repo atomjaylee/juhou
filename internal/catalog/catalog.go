@@ -10,21 +10,14 @@ import (
 
 var Beijing = time.FixedZone("北京时间", 8*60*60)
 
-const DayLayout = "2006-01-02"
-
 type Item struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Date        string `json:"scheduled_display,omitempty"`
-	RawDate     string `json:"schedule_source_text,omitempty"`
-	Page        string `json:"page_url,omitempty"`
-	Poster      string `json:"poster_url,omitempty"`
-	Fallback    string `json:"poster_fallback_url,omitempty"`
-	ScheduledOn string `json:"scheduled_on,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	Channel     string `json:"channel,omitempty"`
-	Region      string `json:"region,omitempty"`
-	Episode     string `json:"episode,omitempty"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Date     string `json:"scheduled_display,omitempty"`
+	RawDate  string `json:"schedule_source_text,omitempty"`
+	Page     string `json:"page_url,omitempty"`
+	Poster   string `json:"poster_url,omitempty"`
+	Fallback string `json:"poster_fallback_url,omitempty"`
 }
 
 func TrustedURL(raw, domain string) string {
@@ -50,13 +43,6 @@ func DateLabel(raw string) string {
 		return ""
 	}
 	return strings.TrimSpace(m[1] + m[3] + "月" + m[4] + "日 " + m[5])
-}
-
-// A month/day without a year can match nearby calendar tabs, but we don't
-// publish a derived absolute date or move an old listing into next year.
-func MatchesDay(label string, day time.Time) bool {
-	d, m := parseDate(label)
-	return !d.IsZero() && d.Month() == day.Month() && d.Day() == day.Day() && (m[2] == "" || d.Year() == day.Year())
 }
 
 func parseDate(raw string) (time.Time, []string) {

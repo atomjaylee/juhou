@@ -89,7 +89,7 @@ func Parse(r io.Reader) ([]catalog.Item, error) {
 		}
 		raw := strings.TrimSpace(row.Subtitle)
 		items = append(items, catalog.Item{ID: id, Title: title, Date: catalog.DateLabel(raw), RawDate: raw,
-			Page: page, Poster: catalog.TrustedURL(image, "ykimg.com"), Kind: "drama"})
+			Page: page, Poster: catalog.TrustedURL(image, "ykimg.com")})
 	}
 	if len(items) == 0 {
 		return nil, fmt.Errorf("Youku upcoming list is empty")

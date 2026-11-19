@@ -12,8 +12,3 @@ for (const img of document.querySelectorAll('.poster img')) {
   img.addEventListener('error', () => replaceBrokenPoster(img));
   if (img.complete && img.naturalWidth === 0) replaceBrokenPoster(img);
 }
-
-const activeDate = document.querySelector('.dates [aria-current="date"]');
-if (activeDate && activeDate.offsetLeft + activeDate.offsetWidth > innerWidth) {
-  activeDate.scrollIntoView({block: 'nearest', inline: 'center'});
-}

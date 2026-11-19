@@ -19,7 +19,6 @@ import (
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
-	"github.com/atomjaylee/juhou/internal/tvmaze"
 	"github.com/atomjaylee/juhou/internal/youku"
 	_ "modernc.org/sqlite"
 )
@@ -43,7 +42,6 @@ var sources = []source{
 	{"youku", "优酷", youku.Source, refreshInterval, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
 		return youku.Fetch(ctx, c)
 	}},
-	{"tvmaze", "TVmaze", tvmaze.Source, time.Hour, tvmaze.Fetch},
 }
 
 type snapshot struct {
@@ -190,7 +188,7 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 			}
 			snapshots = append(snapshots, s)
 		}
-		view := buildView(snapshots, instant, r.URL.Query())
+		view := buildView(snapshots, r.URL.Query().Get("platform"))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {
 			log.Printf("render homepage: %v", err)

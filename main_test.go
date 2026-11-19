@@ -53,7 +53,7 @@ func TestSnapshotSurvivesFailureAndRestart(t *testing.T) {
 	if err := json.Unmarshal(api.Body.Bytes(), &data); err != nil || api.Code != 200 || data.Status != "stale" || len(data.Items) != 2 || data.LastSuccess == nil || !data.LastSuccess.Equal(clock()) {
 		t.Fatalf("snapshot lost or changed: %d %s (%v)", api.Code, api.Body, err)
 	}
-	page := request("/?view=waiting")
+	page := request("/")
 	for _, want := range []string{"来源暂未更新", "档期样本", "&lt;script&gt;待播&lt;/script&gt;"} {
 		if page.Code != 200 || !strings.Contains(page.Body.String(), want) {
 			t.Fatalf("homepage missing %q, status %d", want, page.Code)
@@ -86,19 +86,27 @@ func TestLegacySnapshotAndIndependentSources(t *testing.T) {
 	if err := refresh(ctx, db, sources[1], func(context.Context) ([]iqiyi.Item, error) { return nil, errors.New("Youku offline") }, clock); err == nil {
 		t.Fatal("expected Youku refresh failure")
 	}
-	for i, want := range []string{"ok", "stale", "pending"} {
+	for i, want := range []string{"ok", "stale"} {
 		snap, err := readSnapshot(ctx, db, sources[i], clock())
 		if err != nil || snap.Status != want || (i == 0 && (len(snap.Items) != 1 || snap.Items[0].ID != "legacy")) {
 			t.Fatalf("%s: %+v (%v), want %s", sources[i].id, snap, err, want)
 		}
 	}
-	items := []iqiyi.Item{{ID: "green", Title: "样本动画", ScheduledOn: "2026-11-20", Kind: "animation", Date: "09:00", Episode: "S01E02"}}
-	if err := refresh(ctx, db, sources[2], func(context.Context) ([]iqiyi.Item, error) { return items, nil }, clock); err != nil {
+	items := []iqiyi.Item{{ID: "green", Title: "优酷档期样本", Date: "11月20日"}}
+	if err := refresh(ctx, db, sources[1], func(context.Context) ([]iqiyi.Item, error) { return items, nil }, clock); err != nil {
 		t.Fatal(err)
 	}
+	h := handler(db, clock)
 	w := httptest.NewRecorder()
-	handler(db, clock).ServeHTTP(w, httptest.NewRequest("GET", "/?date=2026-11-20&filter=animation", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "样本动画") || !strings.Contains(w.Body.String(), "计划播出") || strings.Contains(w.Body.String(), "旧剧单") {
-		t.Fatalf("unexpected calendar, status=%d", w.Code)
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/?platform=youku", nil))
+	body := w.Body.String()
+	scheduled, waiting, title := strings.Index(body, `id="scheduled"`), strings.Index(body, `id="waiting"`), strings.Index(body, "优酷档期样本")
+	if w.Code != 200 || scheduled < 0 || title <= scheduled || waiting <= title || strings.Contains(body, "旧剧单") || strings.Contains(body, "TVmaze") {
+		t.Fatalf("unexpected domestic lineup, status=%d", w.Code)
+	}
+	removed := httptest.NewRecorder()
+	h.ServeHTTP(removed, httptest.NewRequest("GET", "/upcoming?source=tvmaze", nil))
+	if removed.Code != http.StatusNotFound {
+		t.Fatalf("retired source is still exposed: %d", removed.Code)
 	}
 }
