@@ -158,7 +158,7 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 }
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8080", "HTTP listen address")
+	addr := flag.String("addr", "127.0.0.1:18081", "HTTP listen address")
 	path := flag.String("db", "juhou.db", "SQLite database path")
 	flag.Parse()
 
