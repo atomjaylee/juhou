@@ -6,12 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
+	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/dop251/goja/ast"
 	"github.com/dop251/goja/parser"
 	"golang.org/x/net/html"
@@ -20,14 +19,7 @@ import (
 const Source = "https://www.iqiyi.com/newOnlinePCW"
 const maxResponse = 2 << 20
 
-type Item struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Date    string `json:"scheduled_display,omitempty"`
-	RawDate string `json:"schedule_source_text,omitempty"`
-	Page    string `json:"page_url,omitempty"`
-	Poster  string `json:"poster_url,omitempty"`
-}
+type Item = catalog.Item
 
 func Fetch(ctx context.Context, client *http.Client) ([]Item, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, Source, nil)
@@ -143,8 +135,9 @@ func parsePayload(script string) ([]Item, error) {
 		}
 		seen[id.Literal] = true
 		raw := text(field("publishText"))
-		items = append(items, Item{id.Literal, title, dateLabel(raw), raw,
-			trustedURL(text(field("pageUrl")), "iqiyi.com"), trustedURL(text(field("thumbnail")), "iqiyipic.com")})
+		poster := catalog.TrustedURL(text(field("thumbnail")), "iqiyipic.com")
+		items = append(items, Item{ID: id.Literal, Title: title, Date: catalog.DateLabel(raw), RawDate: raw,
+			Page: catalog.TrustedURL(text(field("pageUrl")), "iqiyi.com"), Poster: posterSize.ReplaceAllString(poster, "_480_640.jpg"), Fallback: poster})
 	}
 	if len(items) == 0 {
 		return nil, fmt.Errorf("no upcoming dramas in source snapshot")
@@ -170,37 +163,4 @@ func text(expr ast.Expression) string {
 	return ""
 }
 
-func trustedURL(raw, domain string) string {
-	if strings.HasPrefix(raw, "//") {
-		raw = "https:" + raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
-		return ""
-	}
-	h := strings.ToLower(u.Hostname())
-	if h != domain && !strings.HasSuffix(h, "."+domain) {
-		return ""
-	}
-	return u.String()
-}
-
-var schedule = regexp.MustCompile(`^((\d{4})年)?(\d{1,2})月(\d{1,2})日(?:\s*((?:[01]?\d|2[0-3]):[0-5]\d))?(?:\s*(?:上线|开播))?$`)
-
-func dateLabel(raw string) string {
-	m := schedule.FindStringSubmatch(raw)
-	if m == nil {
-		return ""
-	}
-	year := 2000 // Allow Feb 29 when the source does not specify a year.
-	if m[2] != "" {
-		year, _ = strconv.Atoi(m[2])
-	}
-	month, _ := strconv.Atoi(m[3])
-	day, _ := strconv.Atoi(m[4])
-	d := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
-	if year == 0 || int(d.Month()) != month || d.Day() != day {
-		return ""
-	}
-	return strings.TrimSpace(m[1] + m[3] + "月" + m[4] + "日 " + m[5])
-}
+var posterSize = regexp.MustCompile(`_(?:141_188|120_160)\.jpg$`)

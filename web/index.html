@@ -4,41 +4,53 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>剧候 · 开播之前</title>
+  <title>剧候 · 追剧日历</title>
   <link rel="stylesheet" href="/style.css">
+  <script defer src="/posters.js"></script>
 </head>
 <body>
-  <header class="mast wrap">
-    <a class="brand" href="/" aria-label="剧候首页"><span aria-hidden="true">◈</span> 剧候</a>
-    <nav aria-label="分区"><a href="#scheduled">即将开播</a><a href="#waiting">待播剧集</a></nav>
-    <span class="edition">待播观察</span>
-  </header>
+  <header class="top"><div class="wrap mast">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">剧</span><span>剧候<small>JUHOU</small></span></a>
+    <nav class="main-nav" aria-label="首页分区"><a href="/" {{if eq .Mode "calendar"}}aria-current="page"{{end}}>追剧日历</a><a href="/?view=waiting" {{if eq .Mode "waiting"}}aria-current="page"{{end}}>国剧待播</a></nav>
+    <form class="search" action="/" method="get" role="search">
+      {{if eq .Mode "waiting"}}<input type="hidden" name="view" value="waiting">{{else}}<input type="hidden" name="date" value="{{.Date}}">{{end}}
+      {{if ne .Filter "all"}}<input type="hidden" name="filter" value="{{.Filter}}">{{end}}
+      <label class="visually-hidden" for="q">搜剧名</label><input id="q" name="q" type="search" maxlength="100" placeholder="搜剧名" value="{{.Query}}"><button aria-label="搜索" type="submit"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
+    </form>
+  </div></header>
   <main class="wrap">
-    <section class="hero" aria-labelledby="headline">
-      <p class="eyebrow">01 / 爱奇艺剧集</p>
-      <h1 id="headline">好戏 <em>将至。</em></h1>
-      <p class="lede">把值得期待的新剧，提前收进你的追剧视野。</p>
-      <div class="source {{.Status}}"><span class="dot" aria-hidden="true"></span>
-        <span>{{if eq .Status "ok"}}最近核对：{{.Updated}}（北京时间）{{else if .Updated}}来源暂未更新 · 上次核对：{{.Updated}}（北京时间）{{else if eq .Status "stale"}}暂时无法核对来源{{else}}正在等待首次抓取{{end}}</span>
-        <a href="{{.Source}}" target="_blank" rel="noopener">官方来源 ↗</a>
+    <div class="intro">
+      <div><div class="kicker"><span></span> {{if eq .Mode "calendar"}}北京时间 · 未来 7 天{{else}}官方待播 · 爱奇艺 / 优酷{{end}}</div>
+      <h1>{{if eq .Mode "calendar"}}追剧日历{{else}}国剧待播{{end}}</h1>
+      <p>{{if eq .Mode "calendar"}}剧集与动画排期 · 含平台待播和 TVmaze 网络播出计划{{else}}{{.Subheading}}{{end}}</p></div>
+      <nav class="filters" aria-label="筛选">{{range .Filters}}<a href="{{.URL}}" {{if .Active}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+    </div>
+    {{if .Dates}}<nav class="dates" aria-label="选择日期">{{range .Dates}}<a href="{{.URL}}" {{if .Active}}aria-current="date"{{end}}><strong>{{.Label}}</strong><small>{{.Weekday}} · {{.Count}} 项</small></a>{{end}}</nav>{{end}}
+    <section aria-labelledby="results">
+      <div class="results-head">
+        {{if .Previous}}<a class="arrow" href="{{.Previous}}" aria-label="前一天">‹</a>{{else if .Dates}}<span class="arrow disabled" aria-hidden="true">‹</span>{{end}}
+        <div><h2 id="results">{{if eq .Mode "waiting"}}平台片单{{else}}{{.Heading}}{{end}}</h2><p>{{if eq .Mode "calendar"}}{{.Subheading}} · {{end}}{{len .Cards}} 项{{if .Query}} · 搜索「{{.Query}}」{{end}}</p></div>
+        {{if .Next}}<a class="arrow" href="{{.Next}}" aria-label="后一天">›</a>{{else if .Dates}}<span class="arrow disabled" aria-hidden="true">›</span>{{end}}
       </div>
+      {{if .Cards}}<ul class="grid">{{range .Cards}}{{template "card" .}}{{end}}</ul>{{else}}<div class="empty"><strong>暂无符合条件的排期</strong><p>试试其他日期或筛选条件。若来源暂未更新，可查看下方的来源状态。</p></div>{{end}}
     </section>
-    <section id="scheduled" class="shelf" aria-labelledby="scheduled-title">
-      <div class="section-title"><h2 id="scheduled-title">即将开播</h2><span>爱奇艺公布的档期 · {{len .Dated}} 部</span></div>
-      {{if .Dated}}<ul class="grid">{{range .Dated}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">暂无核实到明确档期的剧集。</p>{{end}}
-    </section>
-    <section id="waiting" class="shelf" aria-labelledby="waiting-title">
-      <div class="section-title"><h2 id="waiting-title">待播剧集</h2><span>暂无可靠开播日期 · {{len .Waiting}} 部</span></div>
-      {{if .Waiting}}<ul class="grid">{{range .Waiting}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">暂无可展示的待播剧集。</p>{{end}}
-    </section>
+    <footer class="foot">
+      <div class="sources">{{range .Sources}}<a class="{{.Status}}" href="{{.URL}}" target="_blank" rel="noopener"><span class="dot" aria-hidden="true"></span>{{.Name}} <small>{{if eq .Status "ok"}}{{.Updated}}{{else if .Updated}}来源暂未更新 · {{.Updated}}{{else if eq .Status "stale"}}暂无法核对{{else}}待抓取{{end}}</small></a>{{end}}</div>
+      <p>第三方计划不代表正片已上线；无准确时间的排期沿用来源地区日期。TVmaze 排期数据按 <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA</a> 提供。</p>
+    </footer>
   </main>
-  <footer class="wrap foot">剧候 · 当前仅覆盖爱奇艺待播页。排期不代表正片已上线。</footer>
 </body>
 </html>
 {{define "card"}}
-<li class="card">
-  <div class="poster"><span aria-hidden="true">剧候</span>{{if .Poster}}<img src="{{.Poster}}" alt="" loading="lazy" decoding="async">{{end}}</div>
-  <h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}} <small aria-label="打开爱奇艺">↗</small></a>{{else}}{{.Title}}{{end}}</h3>
-  <p class="meta">{{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}} <span>爱奇艺</span></p>
+<li class="card {{.SourceID}}">
+  {{if .Page}}<a class="poster" href="{{.Page}}" target="_blank" rel="noopener" aria-label="查看 {{.Title}} 的来源">{{else}}<div class="poster">{{end}}
+    <span class="placeholder" aria-hidden="true">{{.Title}}</span>
+    {{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async">{{else if .Fallback}}<img src="{{.Fallback}}" alt="" loading="lazy" decoding="async">{{end}}
+    <span class="badge">{{.Badge}}</span>
+  {{if .Page}}</a>{{else}}</div>{{end}}
+  <h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
+  <p class="meta">{{if eq .Kind "animation"}}动画{{else}}剧集{{end}} · {{if .Channel}}{{.Channel}}{{if .Region}} · {{.Region}}{{end}}{{else}}{{.SourceName}}{{end}}</p>
+  {{if .Episode}}<p class="episode">{{.Episode}}</p>{{end}}
+  {{if .Date}}<p class="time">{{.Date}}</p>{{else if and .RawDate (ne .RawDate "敬请期待") (ne .RawDate "即将上线")}}<p class="time tentative">原文：{{.RawDate}} · 待核对</p>{{end}}
 </li>
 {{end}}

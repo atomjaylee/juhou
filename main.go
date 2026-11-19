@@ -17,22 +17,40 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
+	"github.com/atomjaylee/juhou/internal/tvmaze"
+	"github.com/atomjaylee/juhou/internal/youku"
 	_ "modernc.org/sqlite"
 )
 
 //go:embed web
 var assets embed.FS
 var home = template.Must(template.ParseFS(assets, "web/index.html"))
-var shanghai = time.FixedZone("北京时间", 8*60*60)
 
 const refreshInterval = 10 * time.Minute
 
+type source struct {
+	id, name, url string
+	interval      time.Duration
+	fetch         func(context.Context, *http.Client, time.Time) ([]catalog.Item, error)
+}
+
+var sources = []source{
+	{"iqiyi", "爱奇艺", iqiyi.Source, refreshInterval, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
+		return iqiyi.Fetch(ctx, c)
+	}},
+	{"youku", "优酷", youku.Source, refreshInterval, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
+		return youku.Fetch(ctx, c)
+	}},
+	{"tvmaze", "TVmaze", tvmaze.Source, time.Hour, tvmaze.Fetch},
+}
+
 type snapshot struct {
-	Source      string       `json:"source"`
-	LastSuccess *time.Time   `json:"last_success,omitempty"`
-	Status      string       `json:"status"`
-	Items       []iqiyi.Item `json:"items"`
+	Source      string         `json:"source"`
+	LastSuccess *time.Time     `json:"last_success,omitempty"`
+	Status      string         `json:"status"`
+	Items       []catalog.Item `json:"items"`
 }
 
 func openDB(path string) (*sql.DB, error) {
@@ -41,18 +59,39 @@ func openDB(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS iqiyi_snapshot (
-		id INTEGER PRIMARY KEY CHECK (id = 1),
-		last_success TEXT, payload TEXT NOT NULL DEFAULT '[]',
-		failed INTEGER NOT NULL DEFAULT 0
-	)`); err != nil {
+	if err := setupDB(db); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
 }
 
-func refresh(ctx context.Context, db *sql.DB, fetch func(context.Context) ([]iqiyi.Item, error), now func() time.Time) error {
+func setupDB(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS source_snapshot (
+		id TEXT PRIMARY KEY NOT NULL, last_success TEXT,
+		payload TEXT NOT NULL DEFAULT '[]', failed INTEGER NOT NULL DEFAULT 0
+	)`); err != nil {
+		return err
+	}
+	var legacy bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'iqiyi_snapshot')`).Scan(&legacy); err != nil {
+		return err
+	}
+	if legacy {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO source_snapshot (id, last_success, payload, failed)
+			SELECT 'iqiyi', last_success, payload, failed FROM iqiyi_snapshot WHERE id = 1`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Context) ([]catalog.Item, error), now func() time.Time) error {
 	items, err := fetch(ctx)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -61,25 +100,25 @@ func refresh(ctx context.Context, db *sql.DB, fetch func(context.Context) ([]iqi
 		err = errors.New("empty source snapshot")
 	}
 	if err != nil {
-		_, saveErr := db.ExecContext(ctx, `INSERT INTO iqiyi_snapshot (id, failed) VALUES (1, 1)
-			ON CONFLICT(id) DO UPDATE SET failed = 1`)
+		_, saveErr := db.ExecContext(ctx, `INSERT INTO source_snapshot (id, failed) VALUES (?, 1)
+			ON CONFLICT(id) DO UPDATE SET failed = 1`, src.id)
 		return errors.Join(err, saveErr)
 	}
 	payload, err := json.Marshal(items)
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO iqiyi_snapshot (id, last_success, payload, failed) VALUES (1, ?, ?, 0)
-		ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = 0`, now().UTC().Format(time.RFC3339), string(payload))
+	_, err = db.ExecContext(ctx, `INSERT INTO source_snapshot (id, last_success, payload, failed) VALUES (?, ?, ?, 0)
+		ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = 0`, src.id, now().UTC().Format(time.RFC3339), string(payload))
 	return err
 }
 
-func readSnapshot(ctx context.Context, db *sql.DB, now time.Time) (snapshot, error) {
-	s := snapshot{Source: iqiyi.Source, Status: "pending", Items: []iqiyi.Item{}}
+func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (snapshot, error) {
+	s := snapshot{Source: src.url, Status: "pending", Items: []catalog.Item{}}
 	var last sql.NullString
 	var payload string
 	var failed bool
-	err := db.QueryRowContext(ctx, `SELECT last_success, payload, failed FROM iqiyi_snapshot WHERE id = 1`).Scan(&last, &payload, &failed)
+	err := db.QueryRowContext(ctx, `SELECT last_success, payload, failed FROM source_snapshot WHERE id = ?`, src.id).Scan(&last, &payload, &failed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, nil
 	}
@@ -93,7 +132,7 @@ func readSnapshot(ctx context.Context, db *sql.DB, now time.Time) (snapshot, err
 		}
 		s.LastSuccess = &t
 		s.Status = "ok"
-		if now.Sub(t) > 2*refreshInterval {
+		if now.Sub(t) > 2*src.interval {
 			s.Status = "stale"
 		}
 	}
@@ -106,17 +145,19 @@ func readSnapshot(ctx context.Context, db *sql.DB, now time.Time) (snapshot, err
 func handler(db *sql.DB, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(assets, "web")
-	mux.Handle("GET /style.css", http.FileServer(http.FS(static)))
+	for _, path := range []string{"/style.css", "/posters.js"} {
+		mux.Handle("GET "+path, http.FileServer(http.FS(static)))
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		if err := db.QueryRowContext(r.Context(), `SELECT count(*) FROM iqiyi_snapshot`).Scan(new(int)); err != nil {
+		if err := db.QueryRowContext(r.Context(), `SELECT count(*) FROM source_snapshot`).Scan(new(int)); err != nil {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		fmt.Fprintln(w, "ok")
 	})
-	load := func(w http.ResponseWriter, r *http.Request) (snapshot, bool) {
+	load := func(w http.ResponseWriter, r *http.Request, src source, instant time.Time) (snapshot, bool) {
 		w.Header().Set("Cache-Control", "no-store")
-		s, err := readSnapshot(r.Context(), db, now())
+		s, err := readSnapshot(r.Context(), db, src, instant)
 		if err != nil {
 			log.Printf("read snapshot: %v", err)
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
@@ -124,31 +165,32 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 		return s, err == nil
 	}
 	mux.HandleFunc("GET /upcoming", func(w http.ResponseWriter, r *http.Request) {
-		if s, ok := load(w, r); ok {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			_ = json.NewEncoder(w).Encode(s)
+		id := r.URL.Query().Get("source")
+		if id == "" {
+			id = "iqiyi"
 		}
-	})
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		s, ok := load(w, r)
-		if !ok {
-			return
-		}
-		view := struct {
-			snapshot
-			Updated        string
-			Dated, Waiting []iqiyi.Item
-		}{snapshot: s}
-		if s.LastSuccess != nil {
-			view.Updated = s.LastSuccess.In(shanghai).Format("01月02日 15:04")
-		}
-		for _, item := range s.Items {
-			if item.Date == "" {
-				view.Waiting = append(view.Waiting, item)
-			} else {
-				view.Dated = append(view.Dated, item)
+		for _, src := range sources {
+			if id == src.id {
+				if s, ok := load(w, r, src, now()); ok {
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					_ = json.NewEncoder(w).Encode(s)
+				}
+				return
 			}
 		}
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		instant := now()
+		var snapshots []snapshot
+		for _, src := range sources {
+			s, ok := load(w, r, src, instant)
+			if !ok {
+				return
+			}
+			snapshots = append(snapshots, s)
+		}
+		view := buildView(snapshots, instant, r.URL.Query())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {
 			log.Printf("render homepage: %v", err)
@@ -170,27 +212,29 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 15 * time.Second}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		delay := refreshInterval
-		for ctx.Err() == nil {
-			err := refresh(ctx, db, func(ctx context.Context) ([]iqiyi.Item, error) {
-				return iqiyi.Fetch(ctx, client)
-			}, time.Now)
-			if err != nil && ctx.Err() == nil {
-				log.Printf("refresh iQiyi: %v", err)
-				delay = min(2*delay, time.Hour)
-			} else {
-				delay = refreshInterval
+	done := make(chan struct{}, len(sources))
+	for _, src := range sources {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			delay := src.interval
+			for ctx.Err() == nil {
+				err := refresh(ctx, db, src, func(ctx context.Context) ([]catalog.Item, error) {
+					return src.fetch(ctx, client, time.Now())
+				}, time.Now)
+				if err != nil && ctx.Err() == nil {
+					log.Printf("refresh %s: %v", src.id, err)
+					delay = min(2*delay, 2*time.Hour)
+				} else {
+					delay = src.interval
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(delay):
+				}
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(delay):
-			}
-		}
-	}()
+		}()
+	}
 
 	srv := &http.Server{Addr: *addr, Handler: handler(db, time.Now), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	serveErr := make(chan error, 1)
@@ -207,5 +251,7 @@ func main() {
 	if err := srv.Shutdown(shutdown); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
-	<-done
+	for range sources {
+		<-done
+	}
 }

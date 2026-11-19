@@ -3,12 +3,14 @@ package iqiyi
 import (
 	"strings"
 	"testing"
+
+	"github.com/atomjaylee/juhou/internal/catalog"
 )
 
 // Minimal fixture preserving the Nuxt wrapper and fields observed on newOnlinePCW.
 const sample = `<script>window.__NUXT__=(function(a,b,c,d){return {layout:"default",data:[{allVideos:[
 {name:"四渡",cid:1,isOnline:b,id:4879274042147200,publishText:"11月20日上线"},
-{name:"待播样本",cid:a,isOnline:b,id:8536348139153801,publishText:c,pageUrl:"\u002F\u002Fwww.iqiyi.com\u002Fa_test.html",thumbnail:"//pic3.iqiyipic.com/a.jpg",star:[{name:"甲"}]},
+{name:"待播样本",cid:a,isOnline:b,id:8536348139153801,publishText:c,pageUrl:"\u002F\u002Fwww.iqiyi.com\u002Fa_test.html",thumbnail:"//pic3.iqiyipic.com/a_141_188.jpg",star:[{name:"甲"}]},
 {name:"未定样本",cid:a,isOnline:false,id:12,publishText:d,thumbnail:"https://example.com/a.jpg"},
 {name:"已播样本",cid:a,isOnline:true,id:13,publishText:c}
 ]}]}}(2,false,"11月23日上线","明天12:00"));</script>`
@@ -18,7 +20,7 @@ func TestParse(t *testing.T) {
 	if err != nil || len(items) != 2 {
 		t.Fatalf("items=%+v, err=%v", items, err)
 	}
-	if got := items[0]; got.ID != "8536348139153801" || got.Date != "11月23日" || got.Page != "https://www.iqiyi.com/a_test.html" || got.Poster != "https://pic3.iqiyipic.com/a.jpg" {
+	if got := items[0]; got.ID != "8536348139153801" || got.Date != "11月23日" || got.Page != "https://www.iqiyi.com/a_test.html" || got.Poster != "https://pic3.iqiyipic.com/a_480_640.jpg" || got.Fallback != "https://pic3.iqiyipic.com/a_141_188.jpg" {
 		t.Fatalf("unexpected dated item: %+v", got)
 	}
 	if got := items[1]; got.Date != "" || got.RawDate != "明天12:00" || got.Poster != "" {
@@ -45,7 +47,7 @@ func TestDateLabel(t *testing.T) {
 		"2月30日上线":          "", "2027年2月29日上线": "", "2月29日上线": "2月29日",
 		"12月1日24:00上线": "", "敬请期待": "", "明天12:00": "",
 	} {
-		if got := dateLabel(input); got != want {
+		if got := catalog.DateLabel(input); got != want {
 			t.Errorf("dateLabel(%q) = %q, want %q", input, got, want)
 		}
 	}

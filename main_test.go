@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -23,14 +24,14 @@ func TestSnapshotSurvivesFailureAndRestart(t *testing.T) {
 	ctx := context.Background()
 	clock := func() time.Time { return time.Date(2026, 11, 19, 7, 0, 0, 0, time.UTC) }
 	items := []iqiyi.Item{{ID: "1", Title: "档期样本", Date: "11月20日"}, {ID: "2", Title: "<script>待播</script>"}}
-	if err := refresh(ctx, db, func(context.Context) ([]iqiyi.Item, error) { return items, nil }, clock); err != nil {
+	if err := refresh(ctx, db, sources[0], func(context.Context) ([]iqiyi.Item, error) { return items, nil }, clock); err != nil {
 		t.Fatal(err)
 	}
-	latest, err := readSnapshot(ctx, db, clock().Add(3*refreshInterval))
+	latest, err := readSnapshot(ctx, db, sources[0], clock().Add(3*refreshInterval))
 	if err != nil || latest.Status != "stale" {
 		t.Fatalf("expired snapshot not marked stale: %+v, %v", latest, err)
 	}
-	if err := refresh(ctx, db, func(context.Context) ([]iqiyi.Item, error) { return nil, errors.New("offline") }, clock); err == nil {
+	if err := refresh(ctx, db, sources[0], func(context.Context) ([]iqiyi.Item, error) { return nil, errors.New("offline") }, clock); err == nil {
 		t.Fatal("expected refresh to fail")
 	}
 	if err := db.Close(); err != nil {
@@ -52,7 +53,7 @@ func TestSnapshotSurvivesFailureAndRestart(t *testing.T) {
 	if err := json.Unmarshal(api.Body.Bytes(), &data); err != nil || api.Code != 200 || data.Status != "stale" || len(data.Items) != 2 || data.LastSuccess == nil || !data.LastSuccess.Equal(clock()) {
 		t.Fatalf("snapshot lost or changed: %d %s (%v)", api.Code, api.Body, err)
 	}
-	page := request("/")
+	page := request("/?view=waiting")
 	for _, want := range []string{"来源暂未更新", "档期样本", "&lt;script&gt;待播&lt;/script&gt;"} {
 		if page.Code != 200 || !strings.Contains(page.Body.String(), want) {
 			t.Fatalf("homepage missing %q, status %d", want, page.Code)
@@ -60,5 +61,44 @@ func TestSnapshotSurvivesFailureAndRestart(t *testing.T) {
 	}
 	if w := request("/healthz"); w.Code != 200 {
 		t.Fatalf("health check failed: %d", w.Code)
+	}
+}
+
+func TestLegacySnapshotAndIndependentSources(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = legacy.Exec(`CREATE TABLE iqiyi_snapshot (id INTEGER PRIMARY KEY, last_success TEXT, payload TEXT, failed INTEGER);
+		INSERT INTO iqiyi_snapshot VALUES (1, '2026-11-19T07:00:00Z', '[{"id":"legacy","title":"旧剧单"}]', 0);`)
+	legacy.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	clock := func() time.Time { return time.Date(2026, 11, 19, 7, 0, 0, 0, time.UTC) }
+	if err := refresh(ctx, db, sources[1], func(context.Context) ([]iqiyi.Item, error) { return nil, errors.New("Youku offline") }, clock); err == nil {
+		t.Fatal("expected Youku refresh failure")
+	}
+	for i, want := range []string{"ok", "stale", "pending"} {
+		snap, err := readSnapshot(ctx, db, sources[i], clock())
+		if err != nil || snap.Status != want || (i == 0 && (len(snap.Items) != 1 || snap.Items[0].ID != "legacy")) {
+			t.Fatalf("%s: %+v (%v), want %s", sources[i].id, snap, err, want)
+		}
+	}
+	items := []iqiyi.Item{{ID: "green", Title: "样本动画", ScheduledOn: "2026-11-20", Kind: "animation", Date: "09:00", Episode: "S01E02"}}
+	if err := refresh(ctx, db, sources[2], func(context.Context) ([]iqiyi.Item, error) { return items, nil }, clock); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	handler(db, clock).ServeHTTP(w, httptest.NewRequest("GET", "/?date=2026-11-20&filter=animation", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "样本动画") || !strings.Contains(w.Body.String(), "计划播出") || strings.Contains(w.Body.String(), "旧剧单") {
+		t.Fatalf("unexpected calendar, status=%d", w.Code)
 	}
 }
