@@ -54,13 +54,8 @@ func TestSnapshotSurvivesFailureAndRestart(t *testing.T) {
 		t.Fatalf("snapshot lost or changed: %d %s (%v)", api.Code, api.Body, err)
 	}
 	page := request("/?date=2026-11-20")
-	for _, want := range []string{"来源暂未更新", "档期样本", "新剧首播"} {
-		if page.Code != 200 || !strings.Contains(page.Body.String(), want) {
-			t.Fatalf("homepage missing %q, status %d", want, page.Code)
-		}
-	}
-	if strings.Contains(page.Body.String(), "待播剧集") || strings.Contains(page.Body.String(), "&lt;script&gt;待播&lt;/script&gt;") {
-		t.Fatal("undated lineup is still visible")
+	if page.Code != 200 || strings.Contains(page.Body.String(), "档期样本") || strings.Contains(page.Body.String(), "新剧首播") {
+		t.Fatal("premiere feed leaked into episode calendar")
 	}
 	if w := request("/healthz"); w.Code != 200 {
 		t.Fatalf("health check failed: %d", w.Code)
@@ -84,7 +79,7 @@ func TestHideShortAndAnimatedDramaFromSavedLineup(t *testing.T) {
 	if err := refresh(context.Background(), db, sources[0], func(context.Context) ([]iqiyi.Item, error) { return items, nil }, clock); err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{"/?date=2026-11-20": "真人长剧样本", "/upcoming": "真人长剧样本", "/?tab=movies&section=streaming": "电影照常显示"} {
+	for path, want := range map[string]string{"/upcoming": "真人长剧样本", "/?tab=movies&section=streaming": "电影照常显示"} {
 		w := httptest.NewRecorder()
 		handler(db, clock).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		body := w.Body.String()
@@ -122,18 +117,7 @@ func TestLegacySnapshotAndIndependentSources(t *testing.T) {
 			t.Fatalf("%s: %+v (%v), want %s", sources[i].id, snap, err, want)
 		}
 	}
-	items := []iqiyi.Item{{ID: "green", Title: "优酷档期样本", Date: "11月20日"}}
-	if err := refresh(ctx, db, sources[1], func(context.Context) ([]iqiyi.Item, error) { return items, nil }, clock); err != nil {
-		t.Fatal(err)
-	}
 	h := handler(db, clock)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/?date=2026-11-20", nil))
-	body := w.Body.String()
-	scheduled, title := strings.Index(body, `id="calendar-title"`), strings.Index(body, "优酷档期样本")
-	if w.Code != 200 || scheduled < 0 || title <= scheduled || strings.Contains(body, "旧剧单") || !strings.Contains(body, `/logos/iqiyi.png" alt="爱奇艺"`) || !strings.Contains(body, `/logos/youku.png" alt="优酷"`) || strings.Contains(body, "全部平台") || strings.Contains(body, "TVmaze") {
-		t.Fatalf("unexpected domestic lineup, status=%d", w.Code)
-	}
 	removed := httptest.NewRecorder()
 	h.ServeHTTP(removed, httptest.NewRequest("GET", "/upcoming?source=tvmaze", nil))
 	if removed.Code != http.StatusNotFound {

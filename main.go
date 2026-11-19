@@ -119,12 +119,20 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 			ON CONFLICT(id) DO UPDATE SET failed = 1`, src.id)
 		return errors.Join(err, saveErr)
 	}
+	checked := now()
+	if src.id == updateSource.id {
+		prior, err := readSnapshot(ctx, db, src, checked)
+		if err != nil {
+			return err
+		}
+		recordEpisodeDays(items, prior, checked)
+	}
 	payload, err := json.Marshal(items)
 	if err != nil {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO source_snapshot (id, last_success, payload, failed) VALUES (?, ?, ?, 0)
-		ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = 0`, src.id, now().UTC().Format(time.RFC3339), string(payload))
+		ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = 0`, src.id, checked.UTC().Format(time.RFC3339), string(payload))
 	return err
 }
 
@@ -220,7 +228,13 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 		instant := now()
 		var view pageView
 		movies := r.URL.Query().Get("tab") == "movies"
-		if movies && r.URL.Query().Get("section") != "streaming" {
+		if !movies {
+			s, ok := load(w, r, updateSource, instant)
+			if !ok {
+				return
+			}
+			view = buildUpdates(s, instant, r.URL.Query().Get("date"))
+		} else if r.URL.Query().Get("section") != "streaming" {
 			s, ok := load(w, r, theaterSource, instant)
 			if !ok {
 				return
@@ -235,10 +249,7 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 				}
 				snapshots = append(snapshots, s)
 			}
-			view = buildView(snapshots, movies, instant)
-			if !movies {
-				view.Calendar = calendarFor(view.Dated, instant, r.URL.Query().Get("date"))
-			}
+			view = buildView(snapshots, true, instant)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {
@@ -262,7 +273,7 @@ func main() {
 	defer stop()
 	client := &http.Client{Timeout: 15 * time.Second}
 	artwork := tmdb.Client{Token: strings.TrimSpace(os.Getenv("TMDB_READ_TOKEN")), HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	feeds := append(slices.Clone(sources), theaterSource)
+	feeds := append(slices.Clone(sources), theaterSource, updateSource)
 	done := make(chan struct{}, len(feeds))
 	active := make(chan struct{}, 2)
 	for _, src := range feeds {

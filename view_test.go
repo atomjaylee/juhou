@@ -56,36 +56,20 @@ func TestDramaCalendarKeepsEmptyDaysAndLaterPremieres(t *testing.T) {
 		return time.Date(2027, month, day, 0, 0, 0, 0, catalog.Beijing)
 	}
 	groups := []dateGroup{
-		{Day: date(time.January, 1), Cards: []card{{Item: catalog.Item{Title: "跨年首播"}, Premiere: true}}},
-		{Day: date(time.January, 14), Cards: []card{{Item: catalog.Item{Title: "两周后首播"}, Premiere: true}}},
+		{Day: date(time.January, 1), Cards: []card{{Item: catalog.Item{Title: "跨年更新"}, UpdateState: "已核实正片"}}},
+		{Day: date(time.January, 14), Cards: []card{{Item: catalog.Item{Title: "两周后更新"}, UpdateState: "已核实正片"}}},
 	}
 	first := calendarFor(groups, now, "")
 	if len(first.Days) != 7 || first.Days[0].URL != "/?date=2026-12-28" || first.Days[6].URL != "/?date=2027-01-03" || !first.Selected.Today || len(first.Selected.Cards) != 0 || first.PreviousURL != "/?date=2026-12-21" || first.NextURL != "/?date=2027-01-04" || len(first.OtherPremieres) != 1 || first.OtherPremieres[0].URL != "/?date=2027-01-01" {
 		t.Fatalf("unexpected default date strip: %+v", first)
 	}
 	for _, key := range []string{"2027-01-01", "2027-01-14"} {
-		if got := calendarFor(groups, now, key).Selected; len(got.Cards) != 1 || !got.Cards[0].Premiere || got.URL != "/?date="+key {
+		if got := calendarFor(groups, now, key).Selected; len(got.Cards) != 1 || got.Cards[0].UpdateState == "" || got.URL != "/?date="+key {
 			t.Fatalf("date %s not selectable: %+v", key, got)
 		}
 	}
 	if got := calendarFor(groups, now, "2026-12-20").Selected; !got.Today {
 		t.Fatalf("date outside lookback was selected: %+v", got)
-	}
-}
-
-func TestVerifiedPremieresAreBrowsableEvenBeforeLastWeek(t *testing.T) {
-	now := time.Date(2026, 11, 19, 17, 0, 0, 0, catalog.Beijing)
-	view := buildView(nil, false, now)
-	for _, record := range premiereHistory {
-		day, _, _ := catalog.TimelineDate(record.item.Date, now)
-		result := calendarFor(view.Dated, now, day.Format(time.DateOnly))
-		found := false
-		for _, card := range result.Selected.Cards {
-			found = found || (card.ID == record.item.ID && card.Premiere && card.Aired)
-		}
-		if !found {
-			t.Errorf("missing verified premiere %s on %s", record.item.Title, day)
-		}
 	}
 }
 

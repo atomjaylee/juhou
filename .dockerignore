@@ -4,7 +4,7 @@
 !go.sum
 !main.go
 !view.go
-!history.go
+!episodes.go
 !internal/
 !internal/**
 !web/

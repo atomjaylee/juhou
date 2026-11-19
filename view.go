@@ -13,10 +13,10 @@ import (
 
 type card struct {
 	catalog.Item
-	Platforms []platformEntry
-	TMDBURL   string
-	Premiere  bool
-	Aired     bool
+	Platforms                 []platformEntry
+	TMDBURL                   string
+	UpdateLabels              []string
+	UpdateState, UpdateSource string
 }
 
 func (c *card) useArtwork(a tmdb.Artwork) {
@@ -65,7 +65,6 @@ type listing struct {
 	catalog.Item
 	platform platformEntry
 	checked  time.Time
-	aired    bool
 }
 
 // The official listings for 四渡 identify the same film by plot and official trailers.
@@ -148,22 +147,6 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 			rows = append(rows, listing{Item: item, platform: platformEntry{src.id, src.name, logo, item.Page, item.Date}, checked: reference})
 		}
 	}
-	if !movies {
-		for _, record := range premiereHistory {
-			if futureSchedule(record.item.Date, now, now) {
-				continue
-			}
-			for _, src := range sources {
-				if src.id != record.platform {
-					continue
-				}
-				item := record.item
-				rows = slices.DeleteFunc(rows, func(row listing) bool { return row.platform.ID == src.id && row.ID == item.ID })
-				rows = append(rows, listing{Item: item, platform: platformEntry{src.id, src.name, "/logos/" + src.id + ".png", item.Page, item.Date}, checked: now, aired: true})
-				break
-			}
-		}
-	}
 	var dated []datedCard
 	for _, group := range mergeListings(rows) {
 		c := datedCard{card: card{Item: group[0].Item}}
@@ -177,15 +160,12 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 			c.useArtwork(tmdb.ForItem(row.platform.ID, row.Item))
 			day, label, minute := catalog.TimelineDate(row.Date, row.checked)
 			if !day.IsZero() && (c.day.IsZero() || day.Before(c.day) || (day.Equal(c.day) && minute < c.minute)) {
-				c.day, c.label, c.minute, c.Aired = day, label, minute, row.aired
-			} else if day.Equal(c.day) && minute == c.minute && row.aired {
-				c.Aired = true
+				c.day, c.label, c.minute = day, label, minute
 			}
 		}
 		if c.day.IsZero() {
 			v.Waiting = append(v.Waiting, c.card)
 		} else {
-			c.Premiere = !movies
 			dated = append(dated, c)
 		}
 	}
