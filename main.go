@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/atomjaylee/juhou/internal/mango"
 	"github.com/atomjaylee/juhou/internal/maoyan"
 	"github.com/atomjaylee/juhou/internal/tencent"
+	"github.com/atomjaylee/juhou/internal/tmdb"
 	"github.com/atomjaylee/juhou/internal/youku"
 	_ "modernc.org/sqlite"
 )
@@ -256,6 +258,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 15 * time.Second}
+	artwork := tmdb.Client{Token: strings.TrimSpace(os.Getenv("TMDB_READ_TOKEN")), HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	feeds := append(slices.Clone(sources), theaterSource)
 	done := make(chan struct{}, len(feeds))
 	active := make(chan struct{}, 2)
@@ -272,8 +275,14 @@ func main() {
 						return nil, ctx.Err()
 					}
 					fetchCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
-					defer cancel()
-					return src.fetch(fetchCtx, client, time.Now())
+					items, err := src.fetch(fetchCtx, client, time.Now())
+					cancel()
+					if err == nil && (src.movies || src.id == theaterSource.id) {
+						artCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+						artwork.Enrich(artCtx, src.id, items, time.Now())
+						cancel()
+					}
+					return items, err
 				}, time.Now)
 				if err != nil && ctx.Err() == nil {
 					log.Printf("refresh %s: %v", src.id, err)

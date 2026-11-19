@@ -11,18 +11,20 @@ import (
 var Beijing = time.FixedZone("北京时间", 8*60*60)
 
 type Item struct {
-	ID            string   `json:"id"`
-	Title         string   `json:"title"`
-	Date          string   `json:"scheduled_display,omitempty"`
-	RawDate       string   `json:"schedule_source_text,omitempty"`
-	Page          string   `json:"page_url,omitempty"`
-	Poster        string   `json:"poster_url,omitempty"`
-	Fallback      string   `json:"poster_fallback_url,omitempty"`
-	Movie         bool     `json:"movie,omitempty"`
-	Cast          []string `json:"cast,omitempty"`
-	ExcludedDrama bool     `json:"excluded_drama,omitempty"`
-	ShowInfo      string   `json:"show_info,omitempty"`
-	ScreeningDay  string   `json:"screening_day,omitempty"`
+	ID             string   `json:"id"`
+	Title          string   `json:"title"`
+	Date           string   `json:"scheduled_display,omitempty"`
+	RawDate        string   `json:"schedule_source_text,omitempty"`
+	Page           string   `json:"page_url,omitempty"`
+	Poster         string   `json:"poster_url,omitempty"`
+	Fallback       string   `json:"poster_fallback_url,omitempty"`
+	Movie          bool     `json:"movie,omitempty"`
+	Cast           []string `json:"cast,omitempty"`
+	ExcludedDrama  bool     `json:"excluded_drama,omitempty"`
+	ShowInfo       string   `json:"show_info,omitempty"`
+	ScreeningDay   string   `json:"screening_day,omitempty"`
+	TMDBID         int64    `json:"tmdb_id,omitempty"`
+	TMDBPosterPath string   `json:"tmdb_poster_path,omitempty"`
 }
 
 func NonLongDrama(category string) bool {

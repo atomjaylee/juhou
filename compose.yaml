@@ -3,6 +3,8 @@ services:
     build: .
     ports:
       - "127.0.0.1:18081:8080"
+    environment:
+      TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
     volumes:
       - juhou-data:/data
     restart: unless-stopped

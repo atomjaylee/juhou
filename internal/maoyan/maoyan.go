@@ -49,6 +49,7 @@ func Parse(r io.Reader, date time.Time) ([]catalog.Item, error) {
 			Poster         string `json:"img"`
 			Release        string `json:"rt"`
 			ShowInfo       string
+			Star           string
 			GlobalReleased bool
 			PreShow        bool
 			ShowState      int `json:"showst"`
@@ -78,7 +79,7 @@ func Parse(r io.Reader, date time.Time) ([]catalog.Item, error) {
 		seen[row.ID] = true
 		id := strconv.FormatInt(row.ID, 10)
 		items = append(items, catalog.Item{ID: id, Title: strings.TrimSpace(row.Title), Movie: true,
-			Date: release.Format("2006年1月2日"), RawDate: row.Release, ShowInfo: row.ShowInfo, ScreeningDay: day,
+			Date: release.Format("2006年1月2日"), RawDate: row.Release, ShowInfo: row.ShowInfo, ScreeningDay: day, Cast: strings.Split(row.Star, ","),
 			Page: "https://m.maoyan.com/movie/" + id, Poster: catalog.TrustedURL(row.Poster, "pipi.cn")})
 	}
 	return items, nil

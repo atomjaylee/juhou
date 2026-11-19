@@ -3,15 +3,31 @@ package main
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
 type card struct {
 	catalog.Item
 	Platforms []platformEntry
+	TMDBURL   string
+}
+
+func (c *card) useArtwork(a tmdb.Artwork) {
+	if c.TMDBURL != "" {
+		return
+	}
+	if poster := a.URL(); poster != "" {
+		if c.Poster != "" {
+			c.Fallback = c.Poster
+		}
+		c.Poster = poster
+		c.TMDBURL = "https://www.themoviedb.org/movie/" + strconv.FormatInt(a.ID, 10)
+	}
 }
 
 type platformEntry struct {
@@ -134,7 +150,10 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 			c.Platforms = append(c.Platforms, row.platform)
 			if c.Poster == "" && row.Poster != "" {
 				c.Poster, c.Fallback = row.Poster, row.Fallback
+			} else if c.TMDBURL != "" && c.Fallback == "" {
+				c.Fallback = row.Poster
 			}
+			c.useArtwork(tmdb.ForItem(row.platform.ID, row.Item))
 			day, label, minute := catalog.TimelineDate(row.Date, row.checked)
 			if !day.IsZero() && (c.day.IsZero() || day.Before(c.day) || (day.Equal(c.day) && minute < c.minute)) {
 				c.day, c.label, c.minute = day, label, minute
@@ -185,7 +204,9 @@ func buildTheater(snap snapshot, now time.Time) pageView {
 	day := now.In(catalog.Beijing).Format(time.DateOnly)
 	for _, item := range snap.Items {
 		if item.ScreeningDay == day {
-			v.Showing = append(v.Showing, card{Item: item, Platforms: []platformEntry{{theaterSource.id, theaterSource.name, logo, item.Page, item.Date}}})
+			c := card{Item: item, Platforms: []platformEntry{{theaterSource.id, theaterSource.name, logo, item.Page, item.Date}}}
+			c.useArtwork(tmdb.ForItem(theaterSource.id, item))
+			v.Showing = append(v.Showing, c)
 		}
 	}
 	return v
