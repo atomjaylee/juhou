@@ -21,6 +21,13 @@ func TestParseUpcoming(t *testing.T) {
 	if _, err := Parse(strings.NewReader(strings.Replace(html, "即将上线", "其他", 1)), false, time.Now()); err == nil {
 		t.Fatal("accepted missing module")
 	}
+	for _, metadata := range []string{`"shortShow":true,`, `"tags":[{"text":{"title":"漫剧"}}],`} {
+		marked := strings.Replace(html, `"title":"样本剧"`, metadata+`"title":"样本剧"`, 1)
+		items, err := Parse(strings.NewReader(marked), false, time.Now())
+		if err != nil || len(items) != 1 || !items[0].ExcludedDrama {
+			t.Fatalf("format flag not retained: %+v %v", items, err)
+		}
+	}
 	movieHTML := strings.Replace(strings.Replace(html, "即将上线", "新片·即将上线", 1), `"moduleIndex":2`, `"moduleIndex":2.1`, 1)
 	movies, err := Parse(strings.NewReader(movieHTML), true, time.Now())
 	if err != nil || len(movies) != 1 || !movies[0].Movie {

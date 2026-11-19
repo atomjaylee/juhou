@@ -64,6 +64,32 @@ func TestSnapshotSurvivesFailureAndRestart(t *testing.T) {
 	}
 }
 
+func TestHideShortAndAnimatedDramaFromSavedLineup(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "filter.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	items := []iqiyi.Item{
+		{ID: "5695878872450501", Title: "超能足球", Date: "11月20日"},
+		{ID: "2688559109420501", Title: "类型待核实样本"},
+		{ID: "short", Title: "明确标记的短剧", ExcludedDrama: true},
+		{ID: "long", Title: "真人长剧样本"},
+		{ID: "movie", Title: "电影照常显示", Movie: true},
+	}
+	if err := refresh(context.Background(), db, sources[0], func(context.Context) ([]iqiyi.Item, error) { return items, nil }, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"/": "真人长剧样本", "/upcoming": "真人长剧样本", "/?tab=movies": "电影照常显示"} {
+		w := httptest.NewRecorder()
+		handler(db, time.Now).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		body := w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, want) || strings.Contains(body, "超能足球") || strings.Contains(body, "类型待核实样本") || strings.Contains(body, "明确标记的短剧") {
+			t.Fatalf("unexpected filtered lineup for %s (status %d)", path, w.Code)
+		}
+	}
+}
+
 func TestLegacySnapshotAndIndependentSources(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	legacy, err := sql.Open("sqlite", path)

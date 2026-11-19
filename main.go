@@ -148,7 +148,17 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 	if failed {
 		s.Status = "stale"
 	}
-	return s, json.Unmarshal([]byte(payload), &s.Items)
+	if err := json.Unmarshal([]byte(payload), &s.Items); err != nil {
+		return s, err
+	}
+	items := s.Items[:0]
+	for _, item := range s.Items {
+		if item.Movie || (!item.ExcludedDrama && (src.id != "iqiyi" || iqiyi.IncludeDrama(item.ID))) {
+			items = append(items, item)
+		}
+	}
+	s.Items = items
+	return s, nil
 }
 
 func handler(db *sql.DB, now func() time.Time) http.Handler {

@@ -63,22 +63,33 @@ func Parse(r io.Reader, movie bool, now time.Time) ([]catalog.Item, error) {
 	// Other fields in the page state can contain JavaScript's undefined.
 	// Decode only the target list, without executing any page code.
 	var rows []struct {
-		Title    string                     `json:"title"`
-		Subtitle string                     `json:"subtitle"`
-		Image    string                     `json:"img"`
-		ShowID   string                     `json:"action_value"`
-		Action   string                     `json:"action_type"`
-		Track    struct{ ServerTime int64 } `json:"trackInfo"`
-		Reserve  struct {
+		Title     string                     `json:"title"`
+		Subtitle  string                     `json:"subtitle"`
+		Image     string                     `json:"img"`
+		ShowID    string                     `json:"action_value"`
+		Action    string                     `json:"action_type"`
+		Track     struct{ ServerTime int64 } `json:"trackInfo"`
+		ShortShow bool                       `json:"shortShow"`
+		Tags      []struct {
+			Text struct{ Title string }
+		}
+		Reserve struct {
 			ID string `json:"id"`
 		} `json:"reserve"`
 	}
 	if err := json.NewDecoder(bytes.NewReader(state[matches[0][1]:])).Decode(&rows); err != nil {
 		return nil, fmt.Errorf("invalid Youku upcoming list: %w", err)
 	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("Youku upcoming list is empty")
+	}
 	items := make([]catalog.Item, 0, len(rows))
 	seen := map[string]bool{}
 	for _, row := range rows {
+		excluded := row.ShortShow
+		for _, tag := range row.Tags {
+			excluded = excluded || catalog.NonLongDrama(tag.Text.Title)
+		}
 		id := row.Reserve.ID
 		if id == "" {
 			id = row.ShowID
@@ -98,10 +109,7 @@ func Parse(r io.Reader, movie bool, now time.Time) ([]catalog.Item, error) {
 		}
 		raw := strings.TrimSpace(row.Subtitle)
 		items = append(items, catalog.Item{ID: id, Title: title, Date: dateLabel(raw, row.Track.ServerTime, now), RawDate: raw,
-			Page: page, Poster: catalog.TrustedURL(image, "ykimg.com"), Movie: movie})
-	}
-	if len(items) == 0 {
-		return nil, fmt.Errorf("Youku upcoming list is empty")
+			Page: page, Poster: catalog.TrustedURL(image, "ykimg.com"), Movie: movie, ExcludedDrama: !movie && excluded})
 	}
 	return items, nil
 }

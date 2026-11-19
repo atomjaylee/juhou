@@ -81,7 +81,7 @@ func Fetch(ctx context.Context, client *http.Client) ([]catalog.Item, error) {
 		raw := strings.TrimSpace(p["online_time"])
 		image := catalog.TrustedURL(p["image_url"], "qpic.cn")
 		_, credits, _ := strings.Cut(p["topic_label"], "|")
-		items = append(items, catalog.Item{ID: id, Title: title, RawDate: raw, Date: catalog.DateLabel(raw), Page: "https://v.qq.com/x/cover/" + id + ".html", Poster: image, Cast: strings.FieldsFunc(credits, func(r rune) bool { return r == '|' })})
+		items = append(items, catalog.Item{ID: id, Title: title, RawDate: raw, Date: catalog.DateLabel(raw), Page: "https://v.qq.com/x/cover/" + id + ".html", Poster: image, Cast: strings.FieldsFunc(credits, func(r rune) bool { return r == '|' }), ExcludedDrama: p["type"] != "2"})
 	}
 	return items, nil
 }

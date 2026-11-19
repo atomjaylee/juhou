@@ -77,8 +77,9 @@ func classify(ctx context.Context, client *http.Client, row listing) (catalog.It
 	}
 	var detail struct {
 		Info struct {
-			Type string `json:"fstlvlTypeId"`
-			Clip struct{ ClipID string }
+			Type  string `json:"fstlvlTypeId"`
+			Class string `json:"vclassId"`
+			Clip  struct{ ClipID, Kind string }
 		}
 	}
 	endpoint := "https://mobile-thor.api.mgtv.com/v1/vod/info?device=pc&src=mgtv&videoId=" + row.VideoID + "&clipId=" + row.ID
@@ -98,8 +99,15 @@ func classify(ctx context.Context, client *http.Client, row listing) (catalog.It
 			date = d.Format("2006年1月2日 15:04")
 		}
 	}
+	movie := detail.Info.Type == "3"
+	excluded := !movie && detail.Info.Class != "4"
+	if !movie {
+		for _, tag := range strings.Split(detail.Info.Clip.Kind, "/") {
+			excluded = excluded || catalog.NonLongDrama(tag)
+		}
+	}
 	return catalog.Item{ID: row.ID, Title: strings.TrimSpace(row.Title), Page: Source + "b/" + row.ID,
-		Poster: catalog.TrustedURL(row.Poster, "hitv.com"), Date: date, RawDate: row.BeginTime, Movie: detail.Info.Type == "3"}, nil
+		Poster: catalog.TrustedURL(row.Poster, "hitv.com"), Date: date, RawDate: row.BeginTime, Movie: movie, ExcludedDrama: excluded}, nil
 }
 
 func get(ctx context.Context, client *http.Client, endpoint string, target any) error {

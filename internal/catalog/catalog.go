@@ -11,15 +11,25 @@ import (
 var Beijing = time.FixedZone("北京时间", 8*60*60)
 
 type Item struct {
-	ID       string   `json:"id"`
-	Title    string   `json:"title"`
-	Date     string   `json:"scheduled_display,omitempty"`
-	RawDate  string   `json:"schedule_source_text,omitempty"`
-	Page     string   `json:"page_url,omitempty"`
-	Poster   string   `json:"poster_url,omitempty"`
-	Fallback string   `json:"poster_fallback_url,omitempty"`
-	Movie    bool     `json:"movie,omitempty"`
-	Cast     []string `json:"cast,omitempty"`
+	ID            string   `json:"id"`
+	Title         string   `json:"title"`
+	Date          string   `json:"scheduled_display,omitempty"`
+	RawDate       string   `json:"schedule_source_text,omitempty"`
+	Page          string   `json:"page_url,omitempty"`
+	Poster        string   `json:"poster_url,omitempty"`
+	Fallback      string   `json:"poster_fallback_url,omitempty"`
+	Movie         bool     `json:"movie,omitempty"`
+	Cast          []string `json:"cast,omitempty"`
+	ExcludedDrama bool     `json:"excluded_drama,omitempty"`
+}
+
+func NonLongDrama(category string) bool {
+	switch strings.TrimSpace(category) {
+	case "短剧", "微剧", "微短剧", "短剧集", "网络微短剧", "横屏短剧", "竖屏短剧", "漫剧", "动画", "动漫", "少儿", "AI剧", "AI短剧", "AI漫剧":
+		return true
+	default:
+		return false
+	}
 }
 
 func TrustedURL(raw, domain string) string {
