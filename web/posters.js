@@ -12,10 +12,3 @@ for (const img of document.querySelectorAll('.poster img')) {
   img.addEventListener('error', () => replaceBrokenPoster(img));
   if (img.complete && img.naturalWidth === 0) replaceBrokenPoster(img);
 }
-
-const dateStrip = document.querySelector('.calendar-strip');
-const selectedDate = dateStrip?.querySelector('[aria-current="date"]');
-if (selectedDate) {
-  dateStrip.scrollLeft = selectedDate.getBoundingClientRect().left - dateStrip.getBoundingClientRect().left
-    - (dateStrip.clientWidth - selectedDate.offsetWidth) / 2;
-}

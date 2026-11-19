@@ -4,6 +4,7 @@
 !go.sum
 !main.go
 !view.go
+!history.go
 !internal/
 !internal/**
 !web/

@@ -8,7 +8,7 @@ import (
 )
 
 func TestCrossPlatformCards(t *testing.T) {
-	now := time.Date(2026, 11, 19, 12, 0, 0, 0, catalog.Beijing)
+	now := time.Date(2025, 11, 19, 12, 0, 0, 0, catalog.Beijing)
 	snaps := make([]snapshot, len(sources))
 	snaps[0].Items = []catalog.Item{{ID: "a", Title: "同一部剧", Date: "11月25日", Cast: []string{"演员甲", "演员乙"}}, {ID: "b", Title: "同名剧"}}
 	snaps[2].Items = []catalog.Item{{ID: "c", Title: "同一部剧", Date: "11月23日", Cast: []string{"演员乙", "演员甲"}}, {ID: "d", Title: "同名剧"}}
@@ -23,7 +23,7 @@ func TestCrossPlatformCards(t *testing.T) {
 }
 
 func TestTimelineGroupsAndSeparatesMovies(t *testing.T) {
-	now := time.Date(2026, 12, 31, 12, 0, 0, 0, catalog.Beijing)
+	now := time.Date(2025, 12, 31, 12, 0, 0, 0, catalog.Beijing)
 	snaps := []snapshot{{Items: []catalog.Item{
 		{Title: "跨年新剧", Date: "1月1日"},
 		{Title: "未定剧集"},
@@ -33,7 +33,7 @@ func TestTimelineGroupsAndSeparatesMovies(t *testing.T) {
 		{Title: "过期电影", Movie: true, Date: "12月30日"},
 		{Title: "晚场", Date: "12月31日 20:00"},
 	}}, {Items: []catalog.Item{
-		{Title: "同日早场", Date: "2026年12月31日 9:00"},
+		{Title: "同日早场", Date: "2025年12月31日 9:00"},
 		{Title: "同日没时分", Date: "12月31日"},
 	}}}
 	dramas := buildView(snaps, false, now)
@@ -41,7 +41,7 @@ func TestTimelineGroupsAndSeparatesMovies(t *testing.T) {
 		t.Fatalf("unexpected drama groups: %+v", dramas)
 	}
 	first := dramas.Dated[0]
-	if first.Label != "2026年12月31日" || len(first.Cards) != 3 || first.Cards[0].Title != "同日早场" || first.Cards[1].Title != "晚场" || dramas.Dated[1].Label != "1月1日" {
+	if first.Label != "2025年12月31日" || len(first.Cards) != 3 || first.Cards[0].Title != "同日早场" || first.Cards[1].Title != "晚场" || dramas.Dated[1].Label != "1月1日" {
 		t.Fatalf("wrong order across the year boundary: %+v", dramas.Dated)
 	}
 	movies := buildView(snaps, true, now)
@@ -60,7 +60,7 @@ func TestDramaCalendarKeepsEmptyDaysAndLaterPremieres(t *testing.T) {
 		{Day: date(time.January, 14), Cards: []card{{Item: catalog.Item{Title: "两周后首播"}, Premiere: true}}},
 	}
 	first := calendarFor(groups, now, "")
-	if len(first.Days) != 15 || first.Days[0].URL != "/?date=2026-12-24" || first.Days[14].URL != "/?date=2027-01-07" || !first.Selected.Today || len(first.Selected.Cards) != 0 || first.NextPremiereURL != "/?date=2027-01-01" {
+	if len(first.Days) != 7 || first.Days[0].URL != "/?date=2026-12-28" || first.Days[6].URL != "/?date=2027-01-03" || !first.Selected.Today || len(first.Selected.Cards) != 0 || first.PreviousURL != "/?date=2026-12-21" || first.NextURL != "/?date=2027-01-04" || len(first.OtherPremieres) != 1 || first.OtherPremieres[0].URL != "/?date=2027-01-01" {
 		t.Fatalf("unexpected default date strip: %+v", first)
 	}
 	for _, key := range []string{"2027-01-01", "2027-01-14"} {
@@ -68,8 +68,24 @@ func TestDramaCalendarKeepsEmptyDaysAndLaterPremieres(t *testing.T) {
 			t.Fatalf("date %s not selectable: %+v", key, got)
 		}
 	}
-	if got := calendarFor(groups, now, "2026-12-23").Selected; !got.Today {
+	if got := calendarFor(groups, now, "2026-12-20").Selected; !got.Today {
 		t.Fatalf("date outside lookback was selected: %+v", got)
+	}
+}
+
+func TestVerifiedPremieresAreBrowsableEvenBeforeLastWeek(t *testing.T) {
+	now := time.Date(2026, 11, 19, 17, 0, 0, 0, catalog.Beijing)
+	view := buildView(nil, false, now)
+	for _, record := range premiereHistory {
+		day, _, _ := catalog.TimelineDate(record.item.Date, now)
+		result := calendarFor(view.Dated, now, day.Format(time.DateOnly))
+		found := false
+		for _, card := range result.Selected.Cards {
+			found = found || (card.ID == record.item.ID && card.Premiere && card.Aired)
+		}
+		if !found {
+			t.Errorf("missing verified premiere %s on %s", record.item.Title, day)
+		}
 	}
 }
 

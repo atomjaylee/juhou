@@ -16,6 +16,7 @@ type card struct {
 	Platforms []platformEntry
 	TMDBURL   string
 	Premiere  bool
+	Aired     bool
 }
 
 func (c *card) useArtwork(a tmdb.Artwork) {
@@ -64,6 +65,7 @@ type listing struct {
 	catalog.Item
 	platform platformEntry
 	checked  time.Time
+	aired    bool
 }
 
 // The official listings for 四渡 identify the same film by plot and official trailers.
@@ -143,7 +145,23 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 			if item.Movie != movies || (movies && !futureSchedule(item.Date, reference, now)) {
 				continue
 			}
-			rows = append(rows, listing{item, platformEntry{src.id, src.name, logo, item.Page, item.Date}, reference})
+			rows = append(rows, listing{Item: item, platform: platformEntry{src.id, src.name, logo, item.Page, item.Date}, checked: reference})
+		}
+	}
+	if !movies {
+		for _, record := range premiereHistory {
+			if futureSchedule(record.item.Date, now, now) {
+				continue
+			}
+			for _, src := range sources {
+				if src.id != record.platform {
+					continue
+				}
+				item := record.item
+				rows = slices.DeleteFunc(rows, func(row listing) bool { return row.platform.ID == src.id && row.ID == item.ID })
+				rows = append(rows, listing{Item: item, platform: platformEntry{src.id, src.name, "/logos/" + src.id + ".png", item.Page, item.Date}, checked: now, aired: true})
+				break
+			}
 		}
 	}
 	var dated []datedCard
@@ -159,7 +177,9 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 			c.useArtwork(tmdb.ForItem(row.platform.ID, row.Item))
 			day, label, minute := catalog.TimelineDate(row.Date, row.checked)
 			if !day.IsZero() && (c.day.IsZero() || day.Before(c.day) || (day.Equal(c.day) && minute < c.minute)) {
-				c.day, c.label, c.minute = day, label, minute
+				c.day, c.label, c.minute, c.Aired = day, label, minute, row.aired
+			} else if day.Equal(c.day) && minute == c.minute && row.aired {
+				c.Aired = true
 			}
 		}
 		if c.day.IsZero() {
@@ -191,28 +211,32 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 }
 
 type dramaCalendar struct {
-	Days                                  []calendarDay
-	Selected                              calendarDay
-	PreviousURL, NextURL, NextPremiereURL string
-	NextPremiere                          string
+	Days                            []calendarDay
+	Selected                        calendarDay
+	WeekLabel, PreviousURL, NextURL string
+	OtherPremieres                  []calendarDay
 }
 
 type calendarDay struct {
-	URL, Label, Weekday string
-	Current, Today      bool
-	Cards               []card
+	URL, Label, Weekday, Number string
+	Current, Today              bool
+	Cards                       []card
 }
 
 func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCalendar {
 	local := now.In(catalog.Beijing)
 	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, catalog.Beijing)
-	start, end := today.AddDate(0, 0, -7), today.AddDate(0, 0, 7)
+	weekStart := func(day time.Time) time.Time { return day.AddDate(0, 0, -(int(day.Weekday())+6)%7) }
+	start, end := weekStart(today.AddDate(0, 0, -7)), weekStart(today.AddDate(0, 0, 7)).AddDate(0, 0, 6)
 	byDay := map[string][]card{}
 	for _, group := range groups {
 		key := group.Day.Format(time.DateOnly)
 		byDay[key] = append(byDay[key], group.Cards...)
+		if group.Day.Before(start) {
+			start = weekStart(group.Day)
+		}
 		if group.Day.After(end) {
-			end = group.Day
+			end = weekStart(group.Day).AddDate(0, 0, 6)
 		}
 	}
 	selected := today
@@ -220,33 +244,28 @@ func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCale
 		selected = day
 	}
 	link := func(day time.Time) string { return "/?date=" + day.Format(time.DateOnly) }
-	shownStart, shownEnd := start, today.AddDate(0, 0, 7)
-	if selected.After(shownEnd) {
-		shownStart, shownEnd = selected.AddDate(0, 0, -7), end
-		if limit := selected.AddDate(0, 0, 7); shownEnd.After(limit) {
-			shownEnd = limit
-		}
-	}
+	shownStart := weekStart(selected)
+	shownEnd := shownStart.AddDate(0, 0, 6)
 	weekdays := [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
-	calendar := &dramaCalendar{}
+	endLabel := shownEnd.Format("1月2日")
+	if shownEnd.Year() != shownStart.Year() {
+		endLabel = shownEnd.Format("2006年1月2日")
+	}
+	calendar := &dramaCalendar{WeekLabel: shownStart.Format("2006年1月2日") + " – " + endLabel}
 	for day := shownStart; !day.After(shownEnd); day = day.AddDate(0, 0, 1) {
-		d := calendarDay{URL: link(day), Label: day.Format("1月2日"), Weekday: weekdays[day.Weekday()], Current: day.Equal(selected), Today: day.Equal(today), Cards: byDay[day.Format(time.DateOnly)]}
+		d := calendarDay{URL: link(day), Label: day.Format("1月2日"), Number: day.Format("2"), Weekday: weekdays[day.Weekday()], Current: day.Equal(selected), Today: day.Equal(today), Cards: byDay[day.Format(time.DateOnly)]}
 		calendar.Days = append(calendar.Days, d)
 		if d.Current {
 			calendar.Selected = d
+		} else if len(d.Cards) > 0 {
+			calendar.OtherPremieres = append(calendar.OtherPremieres, d)
 		}
 	}
-	if selected.After(start) {
-		calendar.PreviousURL = link(selected.AddDate(0, 0, -1))
+	if shownStart.After(start) {
+		calendar.PreviousURL = link(shownStart.AddDate(0, 0, -7))
 	}
-	if selected.Before(end) {
-		calendar.NextURL = link(selected.AddDate(0, 0, 1))
-	}
-	for _, group := range groups {
-		if group.Day.After(selected) {
-			calendar.NextPremiereURL, calendar.NextPremiere = link(group.Day), group.Day.Format("1月2日")
-			break
-		}
+	if shownEnd.Before(end) {
+		calendar.NextURL = link(shownStart.AddDate(0, 0, 7))
 	}
 	return calendar
 }

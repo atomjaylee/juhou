@@ -20,15 +20,15 @@
     </section>
     {{else if .Calendar}}
     {{$calendar := .Calendar}}
-    <section class="shelf drama-calendar" aria-labelledby="calendar-title">
-      <div class="section-title calendar-header"><div><h1 id="calendar-title">剧集日历</h1><p>北京时间 · 只显示平台已公布的首播档期</p></div><div class="calendar-links"><a href="/">回到今天</a><a href="#waiting">待定档 <small>{{len .Waiting}}</small></a></div></div>
-      <nav class="calendar-strip" aria-label="选择日期">{{range $calendar.Days}}<a href="{{.URL}}" {{if .Current}}aria-current="date"{{end}}><span>{{if .Today}}今天 · {{end}}{{.Weekday}}</span><strong>{{.Label}}</strong><small>{{if .Cards}}{{len .Cards}} 部首播{{else}}暂无档期{{end}}</small></a>{{end}}</nav>
-      <div class="calendar-day"><div><h2>{{$calendar.Selected.Label}} <small>{{$calendar.Selected.Weekday}}</small></h2></div><nav aria-label="切换日期">{{if $calendar.PreviousURL}}<a href="{{$calendar.PreviousURL}}">前一天</a>{{end}}{{if $calendar.NextURL}}<a href="{{$calendar.NextURL}}">后一天</a>{{end}}</nav></div>
-      {{if $calendar.Selected.Cards}}<ul class="grid">{{range $calendar.Selected.Cards}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">这一天暂无可核实的首播档期。{{if $calendar.NextPremiereURL}}<a class="next-premiere" href="{{$calendar.NextPremiereURL}}">查看下一有档期的日期 · {{$calendar.NextPremiere}} ↗</a>{{end}}</p>{{end}}
-    </section>
-    <section class="shelf" id="waiting" aria-labelledby="waiting-title">
-      <div class="section-title"><h2 id="waiting-title">待播剧集</h2><span>还没有可核实的日期</span></div>
-      {{if .Waiting}}<ul class="grid">{{range .Waiting}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">暂无可展示的待播片单。</p>{{end}}
+    <section class="drama-calendar" aria-labelledby="calendar-title">
+      <div class="calendar-header"><div><p class="calendar-kicker">剧候 / 首播档期</p><h1 id="calendar-title">剧集日历</h1><p>北京时间 · 已核实的网络首播，不含每日分集更新</p></div><a class="today-link" href="/">回到今天</a></div>
+      <div class="week-panel">
+        <nav class="week-bar" aria-label="切换周">{{if $calendar.PreviousURL}}<a href="{{$calendar.PreviousURL}}" aria-label="上一周">‹</a>{{else}}<span aria-hidden="true">‹</span>{{end}}<strong>{{$calendar.WeekLabel}}</strong>{{if $calendar.NextURL}}<a href="{{$calendar.NextURL}}" aria-label="下一周">›</a>{{else}}<span aria-hidden="true">›</span>{{end}}</nav>
+        <nav class="calendar-strip" aria-label="选择日期">{{range $calendar.Days}}<a href="{{.URL}}" {{if .Current}}aria-current="date"{{end}} aria-label="{{.Label}} {{.Weekday}}{{if .Today}} 今天{{end}}，{{len .Cards}} 部"><span>{{if .Today}}今天{{else}}{{.Weekday}}{{end}}</span><strong>{{.Number}}</strong><small {{if .Cards}}class="has-premiere"{{end}}>{{if .Cards}}{{len .Cards}} 部{{else}}—{{end}}</small></a>{{end}}</nav>
+      </div>
+      <div class="calendar-day"><h2>{{$calendar.Selected.Label}} <small>{{$calendar.Selected.Weekday}}</small></h2><span>{{len $calendar.Selected.Cards}} 部首播</span></div>
+      {{if $calendar.Selected.Cards}}<ul class="grid drama-grid">{{range $calendar.Selected.Cards}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">这一天暂无可核实的首播档期。</p>{{end}}
+      {{if $calendar.OtherPremieres}}<section class="week-summary" aria-labelledby="week-summary-title"><h2 id="week-summary-title">这周其他首播</h2><ul>{{range $calendar.OtherPremieres}}<li><a href="{{.URL}}"><strong>{{.Label}} <small>{{.Weekday}}</small></strong><span>{{range .Cards}}<span>{{.Title}}</span> {{end}}</span><span aria-hidden="true">›</span></a></li>{{end}}</ul></section>{{end}}
     </section>
     {{else}}
     <section class="shelf" id="scheduled" aria-labelledby="scheduled-title">
@@ -49,7 +49,7 @@
   {{if .Page}}<a class="poster" href="{{.Page}}" target="_blank" rel="noopener" aria-label="查看《{{.Title}}》">{{else}}<div class="poster">{{end}}
     <span class="placeholder" aria-hidden="true">{{.Title}}</span>
     {{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async">{{end}}
-    {{if .Premiere}}<span class="premiere-badge">新剧首播</span>{{end}}
+    {{if .Premiere}}<span class="premiere-badge {{if .Aired}}aired{{end}}">{{if .Aired}}已首播{{else}}新剧首播{{end}}</span>{{end}}
   {{if .Page}}</a>{{else}}</div>{{end}}
   <h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
   <div class="meta">
