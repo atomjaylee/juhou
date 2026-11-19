@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>剧候 · 开播之前</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="mast wrap">
+    <a class="brand" href="/" aria-label="剧候首页"><span aria-hidden="true">◈</span> 剧候</a>
+    <nav aria-label="分区"><a href="#scheduled">即将开播</a><a href="#waiting">待播剧集</a></nav>
+    <span class="edition">待播观察</span>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="headline">
+      <p class="eyebrow">01 / 爱奇艺剧集</p>
+      <h1 id="headline">好戏 <em>将至。</em></h1>
+      <p class="lede">把值得期待的新剧，提前收进你的追剧视野。</p>
+      <div class="source {{.Status}}"><span class="dot" aria-hidden="true"></span>
+        <span>{{if eq .Status "ok"}}最近核对：{{.Updated}}（北京时间）{{else if .Updated}}来源暂未更新 · 上次核对：{{.Updated}}（北京时间）{{else if eq .Status "stale"}}暂时无法核对来源{{else}}正在等待首次抓取{{end}}</span>
+        <a href="{{.Source}}" target="_blank" rel="noopener">官方来源 ↗</a>
+      </div>
+    </section>
+    <section id="scheduled" class="shelf" aria-labelledby="scheduled-title">
+      <div class="section-title"><h2 id="scheduled-title">即将开播</h2><span>爱奇艺公布的档期 · {{len .Dated}} 部</span></div>
+      {{if .Dated}}<ul class="grid">{{range .Dated}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">暂无核实到明确档期的剧集。</p>{{end}}
+    </section>
+    <section id="waiting" class="shelf" aria-labelledby="waiting-title">
+      <div class="section-title"><h2 id="waiting-title">待播剧集</h2><span>暂无可靠开播日期 · {{len .Waiting}} 部</span></div>
+      {{if .Waiting}}<ul class="grid">{{range .Waiting}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">暂无可展示的待播剧集。</p>{{end}}
+    </section>
+  </main>
+  <footer class="wrap foot">剧候 · 当前仅覆盖爱奇艺待播页。排期不代表正片已上线。</footer>
+</body>
+</html>
+{{define "card"}}
+<li class="card">
+  <div class="poster"><span aria-hidden="true">剧候</span>{{if .Poster}}<img src="{{.Poster}}" alt="" loading="lazy" decoding="async">{{end}}</div>
+  <h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}} <small aria-label="打开爱奇艺">↗</small></a>{{else}}{{.Title}}{{end}}</h3>
+  <p class="meta">{{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}} <span>爱奇艺</span></p>
+</li>
+{{end}}

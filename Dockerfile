@@ -1,0 +1,16 @@
+FROM golang:1.26.4-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY main.go ./
+COPY internal ./internal
+COPY web ./web
+RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /juhou . && mkdir -p /data
+
+FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /juhou /juhou
+COPY --from=build --chown=65532:65532 /data /data
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/juhou", "-addr", ":8080", "-db", "/data/juhou.db"]

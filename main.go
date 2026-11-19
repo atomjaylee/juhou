@@ -1,0 +1,211 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/atomjaylee/juhou/internal/iqiyi"
+	_ "modernc.org/sqlite"
+)
+
+//go:embed web
+var assets embed.FS
+var home = template.Must(template.ParseFS(assets, "web/index.html"))
+var shanghai = time.FixedZone("北京时间", 8*60*60)
+
+const refreshInterval = 10 * time.Minute
+
+type snapshot struct {
+	Source      string       `json:"source"`
+	LastSuccess *time.Time   `json:"last_success,omitempty"`
+	Status      string       `json:"status"`
+	Items       []iqiyi.Item `json:"items"`
+}
+
+func openDB(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS iqiyi_snapshot (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		last_success TEXT, payload TEXT NOT NULL DEFAULT '[]',
+		failed INTEGER NOT NULL DEFAULT 0
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func refresh(ctx context.Context, db *sql.DB, fetch func(context.Context) ([]iqiyi.Item, error), now func() time.Time) error {
+	items, err := fetch(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err == nil && len(items) == 0 {
+		err = errors.New("empty source snapshot")
+	}
+	if err != nil {
+		_, saveErr := db.ExecContext(ctx, `INSERT INTO iqiyi_snapshot (id, failed) VALUES (1, 1)
+			ON CONFLICT(id) DO UPDATE SET failed = 1`)
+		return errors.Join(err, saveErr)
+	}
+	payload, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO iqiyi_snapshot (id, last_success, payload, failed) VALUES (1, ?, ?, 0)
+		ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = 0`, now().UTC().Format(time.RFC3339), string(payload))
+	return err
+}
+
+func readSnapshot(ctx context.Context, db *sql.DB, now time.Time) (snapshot, error) {
+	s := snapshot{Source: iqiyi.Source, Status: "pending", Items: []iqiyi.Item{}}
+	var last sql.NullString
+	var payload string
+	var failed bool
+	err := db.QueryRowContext(ctx, `SELECT last_success, payload, failed FROM iqiyi_snapshot WHERE id = 1`).Scan(&last, &payload, &failed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	if last.Valid {
+		t, err := time.Parse(time.RFC3339, last.String)
+		if err != nil {
+			return s, err
+		}
+		s.LastSuccess = &t
+		s.Status = "ok"
+		if now.Sub(t) > 2*refreshInterval {
+			s.Status = "stale"
+		}
+	}
+	if failed {
+		s.Status = "stale"
+	}
+	return s, json.Unmarshal([]byte(payload), &s.Items)
+}
+
+func handler(db *sql.DB, now func() time.Time) http.Handler {
+	mux := http.NewServeMux()
+	static, _ := fs.Sub(assets, "web")
+	mux.Handle("GET /style.css", http.FileServer(http.FS(static)))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := db.QueryRowContext(r.Context(), `SELECT count(*) FROM iqiyi_snapshot`).Scan(new(int)); err != nil {
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintln(w, "ok")
+	})
+	load := func(w http.ResponseWriter, r *http.Request) (snapshot, bool) {
+		w.Header().Set("Cache-Control", "no-store")
+		s, err := readSnapshot(r.Context(), db, now())
+		if err != nil {
+			log.Printf("read snapshot: %v", err)
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+		}
+		return s, err == nil
+	}
+	mux.HandleFunc("GET /upcoming", func(w http.ResponseWriter, r *http.Request) {
+		if s, ok := load(w, r); ok {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(s)
+		}
+	})
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		s, ok := load(w, r)
+		if !ok {
+			return
+		}
+		view := struct {
+			snapshot
+			Updated        string
+			Dated, Waiting []iqiyi.Item
+		}{snapshot: s}
+		if s.LastSuccess != nil {
+			view.Updated = s.LastSuccess.In(shanghai).Format("01月02日 15:04")
+		}
+		for _, item := range s.Items {
+			if item.Date == "" {
+				view.Waiting = append(view.Waiting, item)
+			} else {
+				view.Dated = append(view.Dated, item)
+			}
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := home.Execute(w, view); err != nil {
+			log.Printf("render homepage: %v", err)
+		}
+	})
+	return mux
+}
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:8080", "HTTP listen address")
+	path := flag.String("db", "juhou.db", "SQLite database path")
+	flag.Parse()
+
+	db, err := openDB(*path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	client := &http.Client{Timeout: 15 * time.Second}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		delay := refreshInterval
+		for ctx.Err() == nil {
+			err := refresh(ctx, db, func(ctx context.Context) ([]iqiyi.Item, error) {
+				return iqiyi.Fetch(ctx, client)
+			}, time.Now)
+			if err != nil && ctx.Err() == nil {
+				log.Printf("refresh iQiyi: %v", err)
+				delay = min(2*delay, time.Hour)
+			} else {
+				delay = refreshInterval
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
+		}
+	}()
+
+	srv := &http.Server{Addr: *addr, Handler: handler(db, time.Now), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ListenAndServe() }()
+	log.Printf("listening on %s", *addr)
+	select {
+	case <-ctx.Done():
+	case err := <-serveErr:
+		log.Printf("HTTP server: %v", err)
+		stop()
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdown); err != nil {
+		log.Printf("shutdown: %v", err)
+	}
+	<-done
+}
