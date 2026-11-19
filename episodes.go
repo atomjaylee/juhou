@@ -141,136 +141,61 @@ func episodeLabel(numbers []int) string {
 }
 
 func buildUpdates(snapshots []snapshot, schedule snapshot, now time.Time, requested string) pageView {
-	var statuses []sourceStatus
-	groups := map[string][]card{}
-	var latest []card
-	type episodeRef struct {
-		show           int64
-		season, number int
-	}
-	official := map[episodeRef]map[string]catalog.Episode{}
-	planned := map[episodeRef]bool{}
-	for _, item := range schedule.Items {
-		for _, episode := range item.Episodes {
-			planned[episodeRef{item.TMDBID, item.Season, episode.Number}] = true
-		}
-	}
+	firstEpisodes := map[int64]map[string]string{}
 	for i, snap := range snapshots {
-		src := episodeSources[i]
-		logo := "/logos/" + strings.TrimSuffix(src.id, "-episodes") + ".png"
-		status := sourceStatus{Name: src.name, Logo: logo, URL: src.url, Status: snap.Status}
-		if snap.LastSuccess != nil {
-			status.Updated = snap.LastSuccess.In(catalog.Beijing).Format("01月02日 15:04")
+		if snap.Status != "ok" {
+			continue
 		}
-		statuses = append(statuses, status)
+		src := episodeSources[i]
 		for _, item := range snap.Items {
-			base := card{Item: item, Platforms: []platformEntry{{ID: src.id, Name: src.name, Logo: logo, Page: item.Page}}}
-			progress := base
-			for _, access := range []string{"", "会员", "SVIP", "付费条件见平台"} {
-				n := 0
-				for _, ep := range item.Episodes {
-					if !ep.Archived && ep.Access == access {
-						n = max(n, ep.Number)
-					}
+			id := episodeTMDBID[src.id+"/"+item.ID]
+			if id > 0 && item.Page != "" && slices.ContainsFunc(item.Episodes, func(ep catalog.Episode) bool { return ep.Number == 1 && !ep.Archived }) {
+				if firstEpisodes[id] == nil {
+					firstEpisodes[id] = map[string]string{}
 				}
-				if n > 0 {
-					label := "已到第 " + strconv.Itoa(n) + " 集"
-					if access != "" {
-						label = access + " · " + label
-					}
-					progress.UpdateLabels = append(progress.UpdateLabels, label)
-				}
-			}
-			if len(progress.UpdateLabels) > 0 {
-				if snap.Status == "stale" {
-					progress.UpdateState = "上次核对"
-				}
-				latest = append(latest, progress)
-			}
-			byDay := map[string][]catalog.Episode{}
-			for _, ep := range item.Episodes {
-				ref := episodeRef{episodeTMDBID[src.id+"/"+item.ID], 1, ep.Number}
-				if ref.show > 0 && !ep.Archived && snap.Status == "ok" {
-					if official[ref] == nil {
-						official[ref] = map[string]catalog.Episode{}
-					}
-					official[ref][strings.TrimSuffix(src.id, "-episodes")] = ep
-				}
-				if ep.Day != "" && (!planned[ref] || schedule.Status != "ok") {
-					if ep.AccessOnDay != nil {
-						ep.Access = *ep.AccessOnDay
-					}
-					byDay[ep.Day] = append(byDay[ep.Day], ep)
-				}
-			}
-			for day, episodes := range byDay {
-				state := "已核实正片"
-				if src.id == iqiyiUpdateSource.id || src.id == "youku-episodes" {
-					state = "平台标注发布日期"
-				}
-				c := base
-				c.UpdateState = state
-				for _, access := range []string{"", "会员", "SVIP", "付费条件见平台"} {
-					var nums []int
-					for _, ep := range episodes {
-						if ep.Access == access {
-							nums = append(nums, ep.Number)
-						}
-					}
-					if len(nums) > 0 {
-						label := episodeLabel(nums)
-						if access != "" {
-							label = access + " · " + label
-						}
-						c.UpdateLabels = append(c.UpdateLabels, label)
-					}
-				}
-				groups[day] = append(groups[day], c)
+				firstEpisodes[id][strings.TrimSuffix(src.id, "-episodes")] = item.Page
 			}
 		}
 	}
-	if schedule.Status == "ok" {
-		for _, item := range schedule.Items {
-			byDay := map[string][]int{}
-			for _, ep := range item.Episodes {
-				byDay[ep.Day] = append(byDay[ep.Day], ep.Number)
+	groups := map[time.Time][]card{}
+	today := now.In(catalog.Beijing).Format(time.DateOnly)
+	for _, item := range schedule.Items {
+		byDay := map[string][]int{}
+		for _, ep := range item.Episodes {
+			byDay[ep.Day] = append(byDay[ep.Day], ep.Number)
+		}
+		for day, numbers := range byDay {
+			d, err := time.ParseInLocation(time.DateOnly, day, catalog.Beijing)
+			if err != nil {
+				continue
 			}
-			for day, numbers := range byDay {
-				c := card{Item: item, TMDBURL: item.Page, UpdateState: "TMDB 排期", UpdateLabels: []string{"第 " + strconv.Itoa(item.Season) + " 季 · " + episodeLabel(numbers)}}
-				for _, platform := range item.Platforms {
-					for _, src := range sources {
-						if src.id == platform {
-							c.Platforms = append(c.Platforms, platformEntry{ID: platform, Name: src.name, Logo: "/logos/" + platform + ".png"})
-							break
-						}
-					}
-					var confirmed []int
-					for _, n := range numbers {
-						if ep, ok := official[episodeRef{item.TMDBID, item.Season, n}][platform]; ok {
-							if day <= now.In(catalog.Beijing).Format(time.DateOnly) && (ep.Day == "" || ep.Day == day) {
-								confirmed = append(confirmed, n)
-							}
-						}
-					}
-					if len(confirmed) > 0 {
-						c.UpdateLabels = append(c.UpdateLabels, "平台正片可见 · "+episodeLabel(confirmed))
+			c := card{Item: item, UpdateLabels: []string{"第 " + strconv.Itoa(item.Season) + " 季 · " + episodeLabel(numbers)}}
+			premiere := item.Season == 1 && slices.Contains(numbers, 1)
+			if premiere {
+				c.UpdateState = "新剧首播排期"
+			}
+			for _, platform := range item.Platforms {
+				page := ""
+				if premiere && day <= today {
+					page = firstEpisodes[item.TMDBID][platform]
+					if page != "" {
+						c.UpdateState = "新剧 · 首集正片可见"
 					}
 				}
-				groups[day] = append(groups[day], c)
+				for _, src := range sources {
+					if src.id == platform {
+						c.Platforms = append(c.Platforms, platformEntry{ID: platform, Name: src.name, Logo: "/logos/" + platform + ".png", Page: page})
+						break
+					}
+				}
 			}
+			groups[d] = append(groups[d], c)
 		}
 	}
 	var dates []dateGroup
 	for day, cards := range groups {
-		if d, err := time.ParseInLocation(time.DateOnly, day, catalog.Beijing); err == nil {
-			dates = append(dates, dateGroup{Day: d, Cards: cards})
-		}
+		dates = append(dates, dateGroup{Day: day, Cards: cards})
 	}
 	slices.SortFunc(dates, func(a, b dateGroup) int { return a.Day.Compare(b.Day) })
-	calendar := calendarFor(dates, now, requested)
-	view := pageView{Calendar: calendar, Sources: statuses, ScheduleStatus: schedule.Status}
-	if calendar.Selected.Today {
-		view.LatestEpisodes = latest
-	}
-	return view
+	return pageView{Calendar: calendarFor(dates, now, requested), ScheduleStatus: schedule.Status}
 }
