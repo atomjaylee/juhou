@@ -236,6 +236,9 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 				snapshots = append(snapshots, s)
 			}
 			view = buildView(snapshots, movies, instant)
+			if !movies {
+				view.Calendar = calendarFor(view.Dated, instant, r.URL.Query().Get("date"))
+			}
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {

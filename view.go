@@ -15,6 +15,7 @@ type card struct {
 	catalog.Item
 	Platforms []platformEntry
 	TMDBURL   string
+	Premiere  bool
 }
 
 func (c *card) useArtwork(a tmdb.Artwork) {
@@ -36,6 +37,7 @@ type platformEntry struct {
 
 type dateGroup struct {
 	Label string
+	Day   time.Time
 	Cards []card
 }
 
@@ -55,6 +57,7 @@ type pageView struct {
 	Dated            []dateGroup
 	Waiting, Showing []card
 	Sources          []sourceStatus
+	Calendar         *dramaCalendar
 }
 
 type listing struct {
@@ -162,6 +165,7 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 		if c.day.IsZero() {
 			v.Waiting = append(v.Waiting, c.card)
 		} else {
+			c.Premiere = !movies
 			dated = append(dated, c)
 		}
 	}
@@ -174,7 +178,7 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 	var previous time.Time
 	for _, c := range dated {
 		if !c.day.Equal(previous) {
-			v.Dated = append(v.Dated, dateGroup{Label: c.label})
+			v.Dated = append(v.Dated, dateGroup{Label: c.label, Day: c.day})
 			previous = c.day
 		}
 		group := &v.Dated[len(v.Dated)-1]
@@ -184,6 +188,67 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 		group.Cards = append(group.Cards, c.card)
 	}
 	return v
+}
+
+type dramaCalendar struct {
+	Days                                  []calendarDay
+	Selected                              calendarDay
+	PreviousURL, NextURL, NextPremiereURL string
+	NextPremiere                          string
+}
+
+type calendarDay struct {
+	URL, Label, Weekday string
+	Current, Today      bool
+	Cards               []card
+}
+
+func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCalendar {
+	local := now.In(catalog.Beijing)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, catalog.Beijing)
+	start, end := today.AddDate(0, 0, -7), today.AddDate(0, 0, 7)
+	byDay := map[string][]card{}
+	for _, group := range groups {
+		key := group.Day.Format(time.DateOnly)
+		byDay[key] = append(byDay[key], group.Cards...)
+		if group.Day.After(end) {
+			end = group.Day
+		}
+	}
+	selected := today
+	if day, err := time.ParseInLocation(time.DateOnly, requested, catalog.Beijing); err == nil && !day.Before(start) && !day.After(end) {
+		selected = day
+	}
+	link := func(day time.Time) string { return "/?date=" + day.Format(time.DateOnly) }
+	shownStart, shownEnd := start, today.AddDate(0, 0, 7)
+	if selected.After(shownEnd) {
+		shownStart, shownEnd = selected.AddDate(0, 0, -7), end
+		if limit := selected.AddDate(0, 0, 7); shownEnd.After(limit) {
+			shownEnd = limit
+		}
+	}
+	weekdays := [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
+	calendar := &dramaCalendar{}
+	for day := shownStart; !day.After(shownEnd); day = day.AddDate(0, 0, 1) {
+		d := calendarDay{URL: link(day), Label: day.Format("1月2日"), Weekday: weekdays[day.Weekday()], Current: day.Equal(selected), Today: day.Equal(today), Cards: byDay[day.Format(time.DateOnly)]}
+		calendar.Days = append(calendar.Days, d)
+		if d.Current {
+			calendar.Selected = d
+		}
+	}
+	if selected.After(start) {
+		calendar.PreviousURL = link(selected.AddDate(0, 0, -1))
+	}
+	if selected.Before(end) {
+		calendar.NextURL = link(selected.AddDate(0, 0, 1))
+	}
+	for _, group := range groups {
+		if group.Day.After(selected) {
+			calendar.NextPremiereURL, calendar.NextPremiere = link(group.Day), group.Day.Format("1月2日")
+			break
+		}
+	}
+	return calendar
 }
 
 func futureSchedule(label string, reference, now time.Time) bool {

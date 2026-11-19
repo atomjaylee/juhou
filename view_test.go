@@ -50,6 +50,29 @@ func TestTimelineGroupsAndSeparatesMovies(t *testing.T) {
 	}
 }
 
+func TestDramaCalendarKeepsEmptyDaysAndLaterPremieres(t *testing.T) {
+	now := time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC) // 23:00 in Beijing
+	date := func(month time.Month, day int) time.Time {
+		return time.Date(2027, month, day, 0, 0, 0, 0, catalog.Beijing)
+	}
+	groups := []dateGroup{
+		{Day: date(time.January, 1), Cards: []card{{Item: catalog.Item{Title: "跨年首播"}, Premiere: true}}},
+		{Day: date(time.January, 14), Cards: []card{{Item: catalog.Item{Title: "两周后首播"}, Premiere: true}}},
+	}
+	first := calendarFor(groups, now, "")
+	if len(first.Days) != 15 || first.Days[0].URL != "/?date=2026-12-24" || first.Days[14].URL != "/?date=2027-01-07" || !first.Selected.Today || len(first.Selected.Cards) != 0 || first.NextPremiereURL != "/?date=2027-01-01" {
+		t.Fatalf("unexpected default date strip: %+v", first)
+	}
+	for _, key := range []string{"2027-01-01", "2027-01-14"} {
+		if got := calendarFor(groups, now, key).Selected; len(got.Cards) != 1 || !got.Cards[0].Premiere || got.URL != "/?date="+key {
+			t.Fatalf("date %s not selectable: %+v", key, got)
+		}
+	}
+	if got := calendarFor(groups, now, "2026-12-23").Selected; !got.Today {
+		t.Fatalf("date outside lookback was selected: %+v", got)
+	}
+}
+
 func TestTheaterDoesNotShowYesterday(t *testing.T) {
 	now := time.Date(2026, 11, 19, 19, 0, 0, 0, catalog.Beijing)
 	v := buildTheater(snapshot{Items: []catalog.Item{

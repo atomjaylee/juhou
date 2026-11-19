@@ -53,8 +53,8 @@ func TestSnapshotSurvivesFailureAndRestart(t *testing.T) {
 	if err := json.Unmarshal(api.Body.Bytes(), &data); err != nil || api.Code != 200 || data.Status != "stale" || len(data.Items) != 2 || data.LastSuccess == nil || !data.LastSuccess.Equal(clock()) {
 		t.Fatalf("snapshot lost or changed: %d %s (%v)", api.Code, api.Body, err)
 	}
-	page := request("/")
-	for _, want := range []string{"来源暂未更新", "档期样本", "&lt;script&gt;待播&lt;/script&gt;"} {
+	page := request("/?date=2026-11-20")
+	for _, want := range []string{"来源暂未更新", "档期样本", "新剧首播", "&lt;script&gt;待播&lt;/script&gt;"} {
 		if page.Code != 200 || !strings.Contains(page.Body.String(), want) {
 			t.Fatalf("homepage missing %q, status %d", want, page.Code)
 		}
@@ -124,9 +124,9 @@ func TestLegacySnapshotAndIndependentSources(t *testing.T) {
 	}
 	h := handler(db, clock)
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/?platform=youku", nil))
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/?date=2026-11-20", nil))
 	body := w.Body.String()
-	scheduled, waiting, title := strings.Index(body, `id="scheduled"`), strings.Index(body, `id="waiting"`), strings.Index(body, "优酷档期样本")
+	scheduled, waiting, title := strings.Index(body, `id="calendar-title"`), strings.Index(body, `id="waiting"`), strings.Index(body, "优酷档期样本")
 	if w.Code != 200 || scheduled < 0 || title <= scheduled || waiting <= title || !strings.Contains(body, "旧剧单") || !strings.Contains(body, `/logos/iqiyi.png" alt="爱奇艺"`) || !strings.Contains(body, `/logos/youku.png" alt="优酷"`) || strings.Contains(body, "全部平台") || strings.Contains(body, "TVmaze") {
 		t.Fatalf("unexpected domestic lineup, status=%d", w.Code)
 	}
