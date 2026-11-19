@@ -111,6 +111,17 @@ func recordEpisodeDays(current []catalog.Item, prior snapshot, now time.Time) {
 	}
 }
 
+// Verified show identities for linking the tracked official lists to TMDB season 1.
+var episodeTMDBID = map[string]int64{
+	"tencent-episodes/mzc002006266llu":    294498,
+	"tencent-episodes/mzc002007ircemz":    299276,
+	"tencent-episodes/mzc00200zsqz54y":    275297,
+	"iqiyi-episodes/5033289882239001":     270431,
+	"mango-episodes/860383":               318349,
+	"mango-episodes/817372":               307853,
+	"youku-episodes/aedc393daa324207acea": 279155,
+}
+
 func episodeLabel(numbers []int) string {
 	slices.Sort(numbers)
 	var labels []string
@@ -129,10 +140,21 @@ func episodeLabel(numbers []int) string {
 	return "第 " + strings.Join(labels, "、") + " 集"
 }
 
-func buildUpdates(snapshots []snapshot, now time.Time, requested string) pageView {
+func buildUpdates(snapshots []snapshot, schedule snapshot, now time.Time, requested string) pageView {
 	var statuses []sourceStatus
 	groups := map[string][]card{}
 	var latest []card
+	type episodeRef struct {
+		show           int64
+		season, number int
+	}
+	official := map[episodeRef]map[string]catalog.Episode{}
+	planned := map[episodeRef]bool{}
+	for _, item := range schedule.Items {
+		for _, episode := range item.Episodes {
+			planned[episodeRef{item.TMDBID, item.Season, episode.Number}] = true
+		}
+	}
 	for i, snap := range snapshots {
 		src := episodeSources[i]
 		logo := "/logos/" + strings.TrimSuffix(src.id, "-episodes") + ".png"
@@ -167,7 +189,14 @@ func buildUpdates(snapshots []snapshot, now time.Time, requested string) pageVie
 			}
 			byDay := map[string][]catalog.Episode{}
 			for _, ep := range item.Episodes {
-				if ep.Day != "" {
+				ref := episodeRef{episodeTMDBID[src.id+"/"+item.ID], 1, ep.Number}
+				if ref.show > 0 && !ep.Archived && snap.Status == "ok" {
+					if official[ref] == nil {
+						official[ref] = map[string]catalog.Episode{}
+					}
+					official[ref][strings.TrimSuffix(src.id, "-episodes")] = ep
+				}
+				if ep.Day != "" && (!planned[ref] || schedule.Status != "ok") {
 					if ep.AccessOnDay != nil {
 						ep.Access = *ep.AccessOnDay
 					}
@@ -200,6 +229,37 @@ func buildUpdates(snapshots []snapshot, now time.Time, requested string) pageVie
 			}
 		}
 	}
+	if schedule.Status == "ok" {
+		for _, item := range schedule.Items {
+			byDay := map[string][]int{}
+			for _, ep := range item.Episodes {
+				byDay[ep.Day] = append(byDay[ep.Day], ep.Number)
+			}
+			for day, numbers := range byDay {
+				c := card{Item: item, TMDBURL: item.Page, UpdateState: "TMDB 排期", UpdateLabels: []string{"第 " + strconv.Itoa(item.Season) + " 季 · " + episodeLabel(numbers)}}
+				for _, platform := range item.Platforms {
+					for _, src := range sources {
+						if src.id == platform {
+							c.Platforms = append(c.Platforms, platformEntry{ID: platform, Name: src.name, Logo: "/logos/" + platform + ".png"})
+							break
+						}
+					}
+					var confirmed []int
+					for _, n := range numbers {
+						if ep, ok := official[episodeRef{item.TMDBID, item.Season, n}][platform]; ok {
+							if day <= now.In(catalog.Beijing).Format(time.DateOnly) && (ep.Day == "" || ep.Day == day) {
+								confirmed = append(confirmed, n)
+							}
+						}
+					}
+					if len(confirmed) > 0 {
+						c.UpdateLabels = append(c.UpdateLabels, "平台正片可见 · "+episodeLabel(confirmed))
+					}
+				}
+				groups[day] = append(groups[day], c)
+			}
+		}
+	}
 	var dates []dateGroup
 	for day, cards := range groups {
 		if d, err := time.ParseInLocation(time.DateOnly, day, catalog.Beijing); err == nil {
@@ -208,7 +268,7 @@ func buildUpdates(snapshots []snapshot, now time.Time, requested string) pageVie
 	}
 	slices.SortFunc(dates, func(a, b dateGroup) int { return a.Day.Compare(b.Day) })
 	calendar := calendarFor(dates, now, requested)
-	view := pageView{Calendar: calendar, Sources: statuses}
+	view := pageView{Calendar: calendar, Sources: statuses, ScheduleStatus: schedule.Status}
 	if calendar.Selected.Today {
 		view.LatestEpisodes = latest
 	}

@@ -60,6 +60,7 @@ type pageView struct {
 	Sources          []sourceStatus
 	Calendar         *dramaCalendar
 	LatestEpisodes   []card
+	ScheduleStatus   string
 }
 
 type listing struct {

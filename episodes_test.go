@@ -11,6 +11,21 @@ import (
 	"github.com/atomjaylee/juhou/internal/catalog"
 )
 
+func TestTMDBScheduleDoesNotClaimUnairedEpisodesAreAvailable(t *testing.T) {
+	now := time.Date(2026, 11, 19, 19, 0, 0, 0, catalog.Beijing)
+	snapshots := make([]snapshot, len(episodeSources))
+	snapshots[2] = snapshot{Status: "ok", Items: []catalog.Item{{ID: "860383", Title: "宝珠", Episodes: []catalog.Episode{{Number: 5}, {Number: 6}, {Number: 7}}}}}
+	schedule := snapshot{Status: "ok", Items: []catalog.Item{{Title: "宝珠", TMDBID: 318349, Season: 1, Platforms: []string{"mango"}, Episodes: []catalog.Episode{{Number: 5, Day: "2026-11-19"}, {Number: 6, Day: "2026-11-19"}, {Number: 7, Day: "2026-11-20"}}}}}
+	today := buildUpdates(snapshots, schedule, now, "2026-11-19").Calendar.Selected.Cards
+	if len(today) != 1 || strings.Join(today[0].UpdateLabels, " / ") != "第 1 季 · 第 5–6 集 / 平台正片可见 · 第 5–6 集" {
+		t.Fatalf("unexpected today's records: %+v", today)
+	}
+	tomorrow := buildUpdates(snapshots, schedule, now, "2026-11-20").Calendar.Selected.Cards
+	if len(tomorrow) != 1 || len(tomorrow[0].UpdateLabels) != 1 || tomorrow[0].UpdateState != "TMDB 排期" {
+		t.Fatalf("tomorrow should only be scheduled: %+v", tomorrow)
+	}
+}
+
 func TestCalendarRecordsNewFullEpisodesAndRetainsHistory(t *testing.T) {
 	db, err := openDB(filepath.Join(t.TempDir(), "episodes.db"))
 	if err != nil {
@@ -37,7 +52,7 @@ func TestCalendarRecordsNewFullEpisodesAndRetainsHistory(t *testing.T) {
 	}
 	write(catalog.Episode{Number: 7}, catalog.Episode{Number: 8})
 	baseline := page("2026-11-19")
-	if strings.Contains(baseline, "第 9–10 集") || strings.Contains(baseline, "第 7–8 集") || !strings.Contains(baseline, "暂没有核实到分集更新") {
+	if strings.Contains(baseline, "第 9–10 集") || strings.Contains(baseline, "第 7–8 集") || !strings.Contains(baseline, "暂没有查到可展示的分集") {
 		t.Fatal("the initial baseline must not backfill a date or show media plans")
 	}
 	now = now.Add(10 * time.Minute)

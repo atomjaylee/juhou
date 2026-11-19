@@ -26,6 +26,8 @@ type Item struct {
 	TMDBID         int64     `json:"tmdb_id,omitempty"`
 	TMDBPosterPath string    `json:"tmdb_poster_path,omitempty"`
 	Episodes       []Episode `json:"episodes,omitempty"`
+	Season         int       `json:"season,omitempty"`
+	Platforms      []string  `json:"platforms,omitempty"`
 }
 
 type Episode struct {

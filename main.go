@@ -41,6 +41,8 @@ type source struct {
 	fetch         func(context.Context, *http.Client, time.Time) ([]catalog.Item, error)
 }
 
+var calendarSource = source{id: "tmdb-calendar", name: "TMDB 排期", url: tmdb.CalendarSource}
+
 var theaterSource = source{"maoyan", "猫眼", maoyan.Source, false, false, maoyan.Fetch}
 
 var sources = []source{
@@ -111,7 +113,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err == nil && len(items) == 0 && src.id != theaterSource.id {
+	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id {
 		err = errors.New("empty source snapshot")
 	}
 	if err != nil {
@@ -126,6 +128,9 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 			return err
 		}
 		recordEpisodeDays(items, prior, checked)
+	}
+	if items == nil {
+		items = []catalog.Item{}
 	}
 	payload, err := json.Marshal(items)
 	if err != nil {
@@ -237,7 +242,11 @@ func handler(db *sql.DB, now func() time.Time) http.Handler {
 				}
 				snapshots = append(snapshots, s)
 			}
-			view = buildUpdates(snapshots, instant, r.URL.Query().Get("date"))
+			calendar, ok := load(w, r, calendarSource, instant)
+			if !ok {
+				return
+			}
+			view = buildUpdates(snapshots, calendar, instant, r.URL.Query().Get("date"))
 		} else if r.URL.Query().Get("section") != "streaming" {
 			s, ok := load(w, r, theaterSource, instant)
 			if !ok {
@@ -278,6 +287,13 @@ func main() {
 	client := &http.Client{Timeout: 15 * time.Second}
 	artwork := tmdb.Client{Token: strings.TrimSpace(os.Getenv("TMDB_READ_TOKEN")), HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	feeds := append(append(slices.Clone(sources), theaterSource), episodeSources...)
+	if artwork.Token != "" {
+		src := calendarSource
+		src.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
+			return artwork.Calendar(ctx, now)
+		}
+		feeds = append(feeds, src)
+	}
 	done := make(chan struct{}, len(feeds))
 	active := make(chan struct{}, 2)
 	for _, src := range feeds {
@@ -292,7 +308,11 @@ func main() {
 					case <-ctx.Done():
 						return nil, ctx.Err()
 					}
-					fetchCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
+					limit := 35 * time.Second
+					if src.id == calendarSource.id {
+						limit = 2 * time.Minute
+					}
+					fetchCtx, cancel := context.WithTimeout(ctx, limit)
 					items, err := src.fetch(fetchCtx, client, time.Now())
 					cancel()
 					if err == nil && (src.movies || src.id == theaterSource.id) {
