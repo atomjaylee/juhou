@@ -5,6 +5,7 @@
 !main.go
 !view.go
 !episodes.go
+!refresh.go
 !internal/
 !internal/**
 !web/

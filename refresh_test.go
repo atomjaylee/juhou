@@ -1,0 +1,95 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"testing"
+	"time"
+)
+
+func TestManualRefreshWakesScopedTaskWithoutOverlap(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	task, unrelated := newRefreshTask(time.Now()), newRefreshTask(time.Now())
+	started, finish := make(chan struct{}, 3), make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		task.run(ctx, func(ctx context.Context) error {
+			started <- struct{}{}
+			select {
+			case err := <-finish:
+				return err
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
+	defer func() { cancel(); <-done }()
+	awaitRun := func() {
+		t.Helper()
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			t.Fatal("refresh did not start")
+		}
+	}
+	h := refreshHandler(refreshTasks{theaterSource.id: task, calendarSource.id: unrelated}, time.Now)
+	request := func(method, origin, header string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://juhou.test/refresh?scope=theater", nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		r.Header.Set("X-Juhou-Refresh", header)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	status := func(method string) refreshStatus {
+		w := request(method, "http://juhou.test", "1")
+		var value refreshStatus
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &value) != nil {
+			t.Fatalf("unexpected refresh response: %d %s", w.Code, w.Body)
+		}
+		return value
+	}
+	awaitRevision := func(revision uint64) refreshStatus {
+		t.Helper()
+		for end := time.Now().Add(time.Second); time.Now().Before(end); runtime.Gosched() {
+			if s := scheduledStatus([]*refreshTask{task}, time.Now()); s.Revision == revision && !s.Running {
+				return s
+			}
+		}
+		t.Fatal("refresh did not finish")
+		return refreshStatus{}
+	}
+	awaitRun()
+	finish <- nil
+	if s := awaitRevision(1); s.NextSeconds < 599 || s.NextSeconds > 600 {
+		t.Fatalf("wrong automatic countdown: %+v", s)
+	}
+	if w := request(http.MethodPost, "http://evil.test", "1"); w.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin request accepted: %d", w.Code)
+	}
+	if w := request(http.MethodPost, "", ""); w.Code != http.StatusForbidden {
+		t.Fatalf("request without refresh header accepted: %d", w.Code)
+	}
+	if s := status(http.MethodPost); !s.Running || s.WaitSeconds == 0 {
+		t.Fatalf("manual refresh not queued: %+v", s)
+	}
+	awaitRun()
+	if s := status(http.MethodPost); !s.Running || s.Revision != 1 {
+		t.Fatalf("running status changed: %+v", s)
+	}
+	finish <- errors.New("upstream unavailable")
+	if s := awaitRevision(2); !s.Failed || s.NextSeconds < 1199 || s.NextSeconds > 1200 {
+		t.Fatalf("failure backoff not reported: %+v", s)
+	}
+	if s := status(http.MethodPost); s.Running || s.WaitSeconds == 0 || unrelated.queued {
+		t.Fatalf("cooldown or scope not applied: %+v", s)
+	}
+}

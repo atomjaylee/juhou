@@ -42,7 +42,7 @@ func TestSnapshotSurvivesFailureAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h := handler(db, clock)
+	h := handler(db, clock, nil)
 	request := func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
@@ -81,7 +81,7 @@ func TestHideShortAndAnimatedDramaFromSavedLineup(t *testing.T) {
 	}
 	for path, want := range map[string]string{"/upcoming": "真人长剧样本", "/?tab=movies&section=streaming": "电影照常显示"} {
 		w := httptest.NewRecorder()
-		handler(db, clock).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		handler(db, clock, nil).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		body := w.Body.String()
 		if w.Code != 200 || !strings.Contains(body, want) || strings.Contains(body, "超能足球") || strings.Contains(body, "类型待核实样本") || strings.Contains(body, "明确标记的短剧") {
 			t.Fatalf("unexpected filtered lineup for %s (status %d)", path, w.Code)
@@ -117,7 +117,7 @@ func TestLegacySnapshotAndIndependentSources(t *testing.T) {
 			t.Fatalf("%s: %+v (%v), want %s", sources[i].id, snap, err, want)
 		}
 	}
-	h := handler(db, clock)
+	h := handler(db, clock, nil)
 	removed := httptest.NewRecorder()
 	h.ServeHTTP(removed, httptest.NewRequest("GET", "/upcoming?source=tvmaze", nil))
 	if removed.Code != http.StatusNotFound {

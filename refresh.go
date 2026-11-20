@@ -1,0 +1,154 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync"
+	"time"
+)
+
+const manualCooldown = 30 * time.Second
+
+type refreshTask struct {
+	mu         sync.Mutex
+	wake       chan struct{}
+	next       time.Time
+	lastManual time.Time
+	revision   uint64
+	running    bool
+	queued     bool
+	failed     bool
+}
+
+func newRefreshTask(now time.Time) *refreshTask {
+	return &refreshTask{wake: make(chan struct{}, 1), next: now}
+}
+
+func (t *refreshTask) request(now time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.running && !t.queued && !now.Before(t.lastManual.Add(manualCooldown)) {
+		t.lastManual, t.queued = now, true
+		t.wake <- struct{}{}
+	}
+}
+
+func (t *refreshTask) run(ctx context.Context, fetch func(context.Context) error) {
+	delay := refreshInterval
+	for ctx.Err() == nil {
+		t.mu.Lock()
+		t.running, t.queued = true, false
+		// An automatic tick and a manual request may arrive together. Fetch once.
+		select {
+		case <-t.wake:
+		default:
+		}
+		t.mu.Unlock()
+		err := fetch(ctx)
+		if err == nil {
+			delay = refreshInterval
+		} else {
+			delay = min(2*delay, 2*time.Hour)
+		}
+		t.mu.Lock()
+		t.running, t.failed = false, err != nil
+		t.revision++
+		t.next = time.Now().Add(delay)
+		t.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.wake:
+		case <-time.After(delay):
+		}
+	}
+}
+
+type refreshTasks map[string]*refreshTask
+
+type refreshStatus struct {
+	Running     bool   `json:"running"`
+	Failed      bool   `json:"failed"`
+	Revision    uint64 `json:"revision"`
+	NextSeconds int    `json:"next_seconds"`
+	WaitSeconds int    `json:"wait_seconds"`
+}
+
+func (tasks refreshTasks) scope(name string) []*refreshTask {
+	var active []*refreshTask
+	add := func(id string) {
+		if task := tasks[id]; task != nil {
+			active = append(active, task)
+		}
+	}
+	switch name {
+	case "drama":
+		add(calendarSource.id)
+		for _, src := range episodeSources {
+			add(src.id)
+		}
+	case "theater":
+		add(theaterSource.id)
+	case "streaming":
+		for _, src := range sources {
+			if src.movies {
+				add(src.id)
+			}
+		}
+	}
+	return active
+}
+
+func secondsUntil(target, now time.Time) int {
+	delay := target.Sub(now)
+	if delay <= 0 {
+		return 0
+	}
+	return int((delay + time.Second - 1) / time.Second)
+}
+
+func scheduledStatus(tasks []*refreshTask, now time.Time) refreshStatus {
+	var value refreshStatus
+	var next time.Time
+	for _, t := range tasks {
+		t.mu.Lock()
+		value.Running = value.Running || t.running || t.queued
+		value.Failed = value.Failed || t.failed
+		value.Revision += t.revision
+		value.WaitSeconds = max(value.WaitSeconds, secondsUntil(t.lastManual.Add(manualCooldown), now))
+		if next.IsZero() || t.next.Before(next) {
+			next = t.next
+		}
+		t.mu.Unlock()
+	}
+	value.NextSeconds = secondsUntil(next, now)
+	return value
+}
+
+func refreshHandler(tasks refreshTasks, now func() time.Time) http.Handler {
+	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		active := tasks.scope(r.URL.Query().Get("scope"))
+		if len(active) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		instant := now()
+		if r.Method == http.MethodPost {
+			// Only the app's fetch request carries this header; cross-site forms cannot.
+			if r.Header.Get("X-Juhou-Refresh") != "1" {
+				http.Error(w, "manual refresh header required", http.StatusForbidden)
+				return
+			}
+			status := scheduledStatus(active, instant)
+			if !status.Running && status.WaitSeconds == 0 {
+				for _, task := range active {
+					task.request(instant)
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(scheduledStatus(active, instant))
+	}))
+}

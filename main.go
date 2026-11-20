@@ -180,12 +180,14 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 	return s, nil
 }
 
-func handler(db *sql.DB, now func() time.Time) http.Handler {
+func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(assets, "web")
-	for _, path := range []string{"/style.css", "/posters.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png"} {
+	for _, path := range []string{"/style.css", "/posters.js", "/refresh.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png"} {
 		mux.Handle("GET "+path, http.FileServer(http.FS(static)))
 	}
+	mux.Handle("GET /refresh", refreshHandler(tasks, now))
+	mux.Handle("POST /refresh", refreshHandler(tasks, now))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := db.QueryRowContext(r.Context(), `SELECT count(*) FROM source_snapshot`).Scan(new(int)); err != nil {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
@@ -296,11 +298,13 @@ func main() {
 	}
 	done := make(chan struct{}, len(feeds))
 	active := make(chan struct{}, 2)
+	tasks := make(refreshTasks, len(feeds))
 	for _, src := range feeds {
+		task := newRefreshTask(time.Now())
+		tasks[src.id] = task
 		go func() {
 			defer func() { done <- struct{}{} }()
-			delay := refreshInterval
-			for ctx.Err() == nil {
+			task.run(ctx, func(ctx context.Context) error {
 				err := refresh(ctx, db, src, func(ctx context.Context) ([]catalog.Item, error) {
 					select {
 					case active <- struct{}{}:
@@ -324,20 +328,13 @@ func main() {
 				}, time.Now)
 				if err != nil && ctx.Err() == nil {
 					log.Printf("refresh %s: %v", src.id, err)
-					delay = min(2*delay, 2*time.Hour)
-				} else {
-					delay = refreshInterval
 				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(delay):
-				}
-			}
+				return err
+			})
 		}()
 	}
 
-	srv := &http.Server{Addr: *addr, Handler: handler(db, time.Now), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	srv := &http.Server{Addr: *addr, Handler: handler(db, time.Now, tasks), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
 	log.Printf("listening on %s", *addr)

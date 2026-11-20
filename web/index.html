@@ -7,10 +7,15 @@
   <title>剧候 · {{if .Movies}}电影{{else}}剧集日历{{end}}</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/posters.js"></script>
+  <script defer src="/refresh.js"></script>
 </head>
 <body>
   <header class="mast wrap"><a class="brand" href="/"><span aria-hidden="true">剧</span> 剧候</a><nav class="tabs" aria-label="内容分类"><a href="/" {{if not .Movies}}aria-current="page"{{end}}>剧集</a><a href="/?tab=movies" {{if .Movies}}aria-current="page"{{end}}>电影</a></nav></header>
   <main class="wrap">
+    <div class="refresh-bar" data-refresh-scope="{{if .Theater}}theater{{else if .Movies}}streaming{{else}}drama{{end}}">
+      <span class="refresh-status" role="status">正在读取拉取计划…</span><span class="refresh-countdown" hidden></span>
+      <button class="refresh-button" type="button" disabled>立即拉取</button>
+    </div>
     {{if .Movies}}<nav class="toolbar sub-tabs" aria-label="电影分类"><a href="/?tab=movies" {{if .Theater}}aria-current="page"{{end}}>院线热映</a><a href="/?tab=movies&amp;section=streaming" {{if not .Theater}}aria-current="page"{{end}}>即将上流媒体</a></nav>
     {{end}}
     {{if .Theater}}
