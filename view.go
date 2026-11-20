@@ -15,7 +15,7 @@ type card struct {
 	catalog.Item
 	Platforms    []platformEntry
 	TMDBURL      string
-	UpdateLabels []string
+	EpisodeRange string
 	UpdateState  string
 }
 

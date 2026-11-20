@@ -51,20 +51,20 @@
 </body>
 </html>
 {{define "card"}}
-<li class="card">
+<li class="card{{if .EpisodeRange}} drama-card{{end}}{{if .UpdateState}} is-new{{end}}">
   {{if .Page}}<a class="poster" href="{{.Page}}" target="_blank" rel="noopener" aria-label="查看《{{.Title}}》">{{else}}<div class="poster">{{end}}
     <span class="placeholder" aria-hidden="true">{{.Title}}</span>
     {{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async">{{end}}
-    {{if .UpdateState}}<span class="premiere-badge" title="{{.UpdateState}}" aria-label="{{.UpdateState}}">新剧</span>{{end}}
-    {{if .UpdateLabels}}<span class="poster-episodes">{{range .UpdateLabels}}<strong class="episode-label">{{.}}</strong>{{end}}</span>{{end}}
+    {{if .UpdateState}}<span class="premiere-badge" title="{{.UpdateState}}" aria-label="{{.UpdateState}}"><b>新剧</b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20 20 4M8 4h12v12"/></svg></span>{{end}}
+    {{if .EpisodeRange}}<span class="poster-episodes" aria-label="第 {{.Season}} 季，第 {{.EpisodeRange}} 集"><span class="episode-season"><b>{{.Season}}</b><span>季</span></span><span class="episode-number"><strong>{{.EpisodeRange}}</strong> 集</span></span>{{end}}
   {{if .Page}}</a>{{else}}</div>{{end}}
-  <h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
+  <div class="card-details"><h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
   <div class="meta">
     <span class="logo-stack">{{range .Platforms}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener" title="{{.Name}} · {{if .Date}}{{.Date}}{{else}}待定档{{end}}">{{end}}<img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}">{{if .Page}}</a>{{end}}{{end}}</span>
-    {{if and (not .UpdateLabels) (eq (len .Platforms) 1)}}{{with index .Platforms 0}}{{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}{{end}}{{end}}
-  </div>
+    {{if and (not .EpisodeRange) (eq (len .Platforms) 1)}}{{with index .Platforms 0}}{{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}{{end}}{{end}}
+  </div></div>
   {{if .ShowInfo}}<p class="platform-dates">{{.ShowInfo}}</p>{{end}}
   {{if .TMDBURL}}<p class="platform-dates"><a href="{{.TMDBURL}}" target="_blank" rel="noopener" aria-label="在 TMDB 查看《{{.Title}}》">TMDB ↗</a></p>{{end}}
-  {{if and (not .UpdateLabels) (gt (len .Platforms) 1)}}<ul class="platform-dates" aria-label="各平台档期">{{range .Platforms}}<li><img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}"> {{if .Date}}{{.Date}}{{else}}待定档{{end}}</li>{{end}}</ul>{{end}}
+  {{if and (not .EpisodeRange) (gt (len .Platforms) 1)}}<ul class="platform-dates" aria-label="各平台档期">{{range .Platforms}}<li><img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}"> {{if .Date}}{{.Date}}{{else}}待定档{{end}}</li>{{end}}</ul>{{end}}
 </li>
 {{end}}

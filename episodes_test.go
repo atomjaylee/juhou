@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -20,11 +19,11 @@ func TestCalendarUsesOnlyTMDBDatesAndChecksFirstEpisodeSeparately(t *testing.T) 
 		{Title: "续季样本", TMDBID: 2, Season: 2, Episodes: []catalog.Episode{{Number: 1, Day: "2026-11-22"}}},
 	}}
 	today := buildUpdates(snapshots, schedule, now, "2026-11-19").Calendar.Selected.Cards
-	if len(today) != 1 || strings.Join(today[0].UpdateLabels, " / ") != "第 1 季 · 第 5–6 集" || today[0].UpdateState != "" {
+	if len(today) != 1 || today[0].Season != 1 || today[0].EpisodeRange != "5–6" || today[0].UpdateState != "" {
 		t.Fatalf("unexpected today's records: %+v", today)
 	}
 	tomorrow := buildUpdates(snapshots, schedule, now, "2026-11-20").Calendar.Selected.Cards
-	if len(tomorrow) != 1 || len(tomorrow[0].UpdateLabels) != 1 || tomorrow[0].UpdateState != "" {
+	if len(tomorrow) != 1 || tomorrow[0].EpisodeRange != "7" || tomorrow[0].UpdateState != "" {
 		t.Fatalf("tomorrow should only be scheduled: %+v", tomorrow)
 	}
 	for date, want := range map[string]string{"2026-11-18": "新剧 · 首集正片可见", "2026-11-21": "新剧首播排期", "2026-11-22": ""} {

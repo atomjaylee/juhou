@@ -122,7 +122,7 @@ var episodeTMDBID = map[string]int64{
 	"youku-episodes/aedc393daa324207acea": 279155,
 }
 
-func episodeLabel(numbers []int) string {
+func episodeRange(numbers []int) string {
 	slices.Sort(numbers)
 	var labels []string
 	for i := 0; i < len(numbers); {
@@ -137,7 +137,7 @@ func episodeLabel(numbers []int) string {
 		labels = append(labels, label)
 		i = j
 	}
-	return "第 " + strings.Join(labels, "、") + " 集"
+	return strings.Join(labels, "、")
 }
 
 func buildUpdates(snapshots []snapshot, schedule snapshot, now time.Time, requested string) pageView {
@@ -169,7 +169,7 @@ func buildUpdates(snapshots []snapshot, schedule snapshot, now time.Time, reques
 			if err != nil {
 				continue
 			}
-			c := card{Item: item, UpdateLabels: []string{"第 " + strconv.Itoa(item.Season) + " 季 · " + episodeLabel(numbers)}}
+			c := card{Item: item, EpisodeRange: episodeRange(numbers)}
 			premiere := item.Season == 1 && slices.Contains(numbers, 1)
 			if premiere {
 				c.UpdateState = "新剧首播排期"
