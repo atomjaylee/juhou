@@ -19,6 +19,8 @@ type card struct {
 	UpdateState   string
 	PremiereTimes []platformEntry
 	Digital       bool
+	Rescheduled   []platformEntry
+	EpisodeSource string
 }
 
 func (c *card) useArtwork(a tmdb.Artwork) {
@@ -156,7 +158,13 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 	for _, group := range mergeListings(rows) {
 		c := datedCard{card: card{Item: group[0].Item}}
 		for _, row := range group {
-			c.Platforms = append(c.Platforms, row.platform)
+			if row.MovieRescheduled {
+				adjusted := row.platform
+				adjusted.Date = row.ReplacementDate
+				c.Rescheduled = append(c.Rescheduled, adjusted)
+			} else {
+				c.Platforms = append(c.Platforms, row.platform)
+			}
 			if c.Poster == "" && row.Poster != "" {
 				c.Poster, c.Fallback = row.Poster, row.Fallback
 			} else if c.TMDBURL != "" && c.Fallback == "" {

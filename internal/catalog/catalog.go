@@ -11,28 +11,33 @@ import (
 var Beijing = time.FixedZone("北京时间", 8*60*60)
 
 type Item struct {
-	ID             string    `json:"id"`
-	Title          string    `json:"title"`
-	Date           string    `json:"scheduled_display,omitempty"`
-	RawDate        string    `json:"schedule_source_text,omitempty"`
-	Page           string    `json:"page_url,omitempty"`
-	Poster         string    `json:"poster_url,omitempty"`
-	Backdrop       string    `json:"backdrop_url,omitempty"`
-	Fallback       string    `json:"poster_fallback_url,omitempty"`
-	Movie          bool      `json:"movie,omitempty"`
-	MovieHistory   bool      `json:"movie_schedule_history,omitempty"`
-	Cast           []string  `json:"cast,omitempty"`
-	Directors      []string  `json:"directors,omitempty"`
-	FilmAccess     string    `json:"film_access,omitempty"`
-	VerifiedPage   string    `json:"verified_page,omitempty"`
-	ExcludedDrama  bool      `json:"excluded_drama,omitempty"`
-	ShowInfo       string    `json:"show_info,omitempty"`
-	ScreeningDay   string    `json:"screening_day,omitempty"`
-	TMDBID         int64     `json:"tmdb_id,omitempty"`
-	TMDBPosterPath string    `json:"tmdb_poster_path,omitempty"`
-	Episodes       []Episode `json:"episodes,omitempty"`
-	Season         int       `json:"season,omitempty"`
-	Platforms      []string  `json:"platforms,omitempty"`
+	ID                 string    `json:"id"`
+	Title              string    `json:"title"`
+	Date               string    `json:"scheduled_display,omitempty"`
+	RawDate            string    `json:"schedule_source_text,omitempty"`
+	Page               string    `json:"page_url,omitempty"`
+	Poster             string    `json:"poster_url,omitempty"`
+	Backdrop           string    `json:"backdrop_url,omitempty"`
+	Fallback           string    `json:"poster_fallback_url,omitempty"`
+	Movie              bool      `json:"movie,omitempty"`
+	MovieHistory       bool      `json:"movie_schedule_history,omitempty"`
+	MovieRescheduled   bool      `json:"movie_rescheduled,omitempty"`
+	ReplacementDate    string    `json:"replacement_date,omitempty"`
+	Cast               []string  `json:"cast,omitempty"`
+	Directors          []string  `json:"directors,omitempty"`
+	FilmAccess         string    `json:"film_access,omitempty"`
+	VerifiedPage       string    `json:"verified_page,omitempty"`
+	DigitalDate        string    `json:"digital_date,omitempty"`
+	VerificationFailed bool      `json:"verification_failed,omitempty"`
+	EvidenceStale      bool      `json:"evidence_stale,omitempty"`
+	ExcludedDrama      bool      `json:"excluded_drama,omitempty"`
+	ShowInfo           string    `json:"show_info,omitempty"`
+	ScreeningDay       string    `json:"screening_day,omitempty"`
+	TMDBID             int64     `json:"tmdb_id,omitempty"`
+	TMDBPosterPath     string    `json:"tmdb_poster_path,omitempty"`
+	Episodes           []Episode `json:"episodes,omitempty"`
+	Season             int       `json:"season,omitempty"`
+	Platforms          []string  `json:"platforms,omitempty"`
 }
 
 type Episode struct {
@@ -41,6 +46,7 @@ type Episode struct {
 	Day         string
 	AccessOnDay *string `json:",omitempty"`
 	Archived    bool    `json:",omitempty"`
+	Observed    bool    `json:",omitempty"`
 }
 
 func NonLongDrama(category string) bool {

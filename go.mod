@@ -1,6 +1,6 @@
 module github.com/atomjaylee/juhou
 
-go 1.26.4
+go 1.26.11
 
 require (
 	github.com/dop251/goja v0.0.0-20261118204651-8dfece3d1e1d

@@ -87,6 +87,7 @@
 .film-tabs a[aria-current] {background:#ffe0c8;color:#392114;font-weight:650}
 .film-tabs a:hover:not([aria-current]) {background:#ffe9dc19}
 .film-list .calendar-day {margin-top:0}
+.episode-source{margin:.2rem 0 0;color:var(--muted);font-size:11px}
 .film-calendar-note {margin:-.2rem 0 .85rem;color:var(--muted);font-size:12px}
 .film-reference {flex:none;color:var(--muted);font-size:11px}
 .film-screenings,.film-release {margin:.22rem 0 0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}

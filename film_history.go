@@ -18,30 +18,53 @@ func rememberMovieSchedules(current []catalog.Item, previous snapshot, now time.
 	}
 	today := now.In(catalog.Beijing).Format(time.DateOnly)
 	oldest := now.In(catalog.Beijing).AddDate(0, 0, -movieLookback).Format(time.DateOnly)
-	live := map[string]bool{}
+	live := map[string]string{}
 	for _, item := range current {
-		if item.Movie && item.Date != "" {
-			live[item.ID] = true
+		if item.Movie && !item.MovieHistory {
+			live[item.ID], _, _ = preciseFilmDate(item.Date, now)
 		}
 	}
+	type identity struct{ id, date string }
+	seen := map[identity]bool{}
 	for _, item := range previous.Items {
-		if !item.Movie || live[item.ID] {
+		if !item.Movie {
 			continue
 		}
-		day, _, minute := catalog.TimelineDate(item.Date, *previous.LastSuccess)
-		key := day.Format(time.DateOnly)
-		if day.IsZero() || key < oldest || key > today || (minute < 24*60 && now.Before(day.Add(time.Duration(minute)*time.Minute))) {
+		date, day, timed := preciseFilmDate(item.Date, *previous.LastSuccess)
+		key, next := day.Format(time.DateOnly), live[item.ID]
+		id := identity{item.ID, date}
+		if date == "" || key < oldest || next == date || seen[id] {
 			continue
 		}
-		item.Date = day.Format("2006年1月2日")
-		if minute < 24*60 {
-			item.Date += " " + day.Add(time.Duration(minute)*time.Minute).Format("15:04")
+		if next != "" && !item.MovieHistory {
+			_, nextTime, nextTimed := preciseFilmDate(next, now)
+			if key == nextTime.Format(time.DateOnly) && (!timed || !nextTimed) {
+				// Adding or removing only clock precision is not a confirmed date change.
+				continue
+			}
 		}
-		item.MovieHistory = true
+		if next != "" {
+			item.MovieRescheduled, item.ReplacementDate = true, next
+		} else if !item.MovieRescheduled && (key > today || (timed && now.Before(day))) {
+			continue
+		}
+		item.Date, item.MovieHistory = date, true
 		current = append(current, item)
-		live[item.ID] = true
+		seen[id] = true
 	}
 	return current
+}
+
+func preciseFilmDate(label string, reference time.Time) (string, time.Time, bool) {
+	day, _, minute := catalog.TimelineDate(label, reference)
+	if day.IsZero() {
+		return "", day, false
+	}
+	if minute == 24*60 {
+		return day.Format("2006年1月2日"), day, false
+	}
+	day = day.Add(time.Duration(minute) * time.Minute)
+	return day.Format("2006年1月2日 15:04"), day, true
 }
 
 // The first archived release was verified against all three official listings

@@ -41,20 +41,24 @@ func (c *Client) Calendar(ctx context.Context, now time.Time) ([]catalog.Item, e
 	var items []catalog.Item
 	var mu sync.Mutex
 	jobs := make(chan int64)
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	var firstError error
+	completed := map[int64]bool{}
+	var failed []int64
 	var workers sync.WaitGroup
 	for range 5 {
 		workers.Go(func() {
 			for id := range jobs {
 				found, err := c.calendarTitle(ctx, id, start, end)
 				mu.Lock()
-				if err != nil && firstError == nil {
-					firstError = err
-					cancel()
+				completed[id] = true
+				if err != nil {
+					if firstError == nil {
+						firstError = err
+					}
+					failed = append(failed, id)
+				} else {
+					items = append(items, found...)
 				}
-				items = append(items, found...)
 				mu.Unlock()
 			}
 		})
@@ -69,11 +73,13 @@ submit:
 	}
 	close(jobs)
 	workers.Wait()
-	if firstError != nil {
-		return nil, firstError
+	for _, id := range ids {
+		if !completed[id] {
+			failed = append(failed, id)
+		}
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if firstError == nil {
+		firstError = ctx.Err()
 	}
 	slices.SortFunc(items, func(a, b catalog.Item) int {
 		if a.TMDBID == b.TMDBID {
@@ -84,6 +90,9 @@ submit:
 		}
 		return 1
 	})
+	if len(failed) > 0 {
+		return items, &catalog.PartialError{FailedIDs: failed, Err: firstError}
+	}
 	return items, nil
 }
 

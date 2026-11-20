@@ -2,6 +2,7 @@ package iqiyi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -21,13 +22,17 @@ var mainlandMovies = map[int64]int64{
 	1314481: 1625689363975700, // 穿普拉达的女王2
 }
 
-func VerifyMainlandMovie(ctx context.Context, client *http.Client, item catalog.Item, now time.Time) (catalog.Item, bool) {
+func VerifyMainlandMovie(ctx context.Context, client *http.Client, item catalog.Item, now time.Time) (catalog.Item, bool, error) {
 	id := mainlandMovies[item.TMDBID]
 	if id == 0 {
-		id = findDigitalMovie(ctx, client, item)
+		var err error
+		id, err = findDigitalMovie(ctx, client, item)
+		if err != nil {
+			return catalog.Item{}, false, err
+		}
 	}
 	if id == 0 {
-		return catalog.Item{}, false
+		return catalog.Item{}, false, nil
 	}
 	var response struct {
 		Code int `json:"retcode"`
@@ -46,14 +51,17 @@ func VerifyMainlandMovie(ctx context.Context, client *http.Client, item catalog.
 			}
 		}
 	}
-	if getMetadata(ctx, client, "https://mesh.if.iqiyi.com/tvg/play/mixer?id="+strconv.FormatInt(id, 10), &response) != nil || response.Code != 200 {
-		return catalog.Item{}, false
+	if err := getMetadata(ctx, client, "https://mesh.if.iqiyi.com/tvg/play/mixer?id="+strconv.FormatInt(id, 10), &response); err != nil {
+		return catalog.Item{}, false, err
+	}
+	if response.Code != 200 || response.Data.ID == 0 {
+		return catalog.Item{}, false, fmt.Errorf("iQiyi returned invalid film metadata: %d", response.Code)
 	}
 	d := response.Data
 	day, err := time.ParseInLocation(time.DateOnly, d.Date, catalog.Beijing)
 	page := catalog.TrustedURL(d.Page, "iqiyi.com")
 	if d.ID != id || d.Title != item.Title || d.Channel.ID != 1 || d.Kind != 1 || d.Duration < 20*60 || err != nil || day.After(now) || page == "" {
-		return catalog.Item{}, false
+		return catalog.Item{}, false, nil
 	}
 	access := "观看条件见平台"
 	switch {
@@ -64,16 +72,17 @@ func VerifyMainlandMovie(ctx context.Context, client *http.Client, item catalog.
 	case d.Pay == 0 && !d.Boss.Only:
 		access = "无需会员标记"
 	}
-	item.Date = day.Format("2006年1月2日")
+	item.DigitalDate, item.Date = item.Date, day.Format("2006年1月2日")
 	item.VerifiedPage, item.FilmAccess = page, access
-	return item, true
+	return item, true, nil
 }
 
-func findDigitalMovie(ctx context.Context, client *http.Client, item catalog.Item) int64 {
+func findDigitalMovie(ctx context.Context, client *http.Client, item catalog.Item) (int64, error) {
 	if len(item.Directors) == 0 {
-		return 0
+		return 0, nil
 	}
 	var search struct {
+		Code *int
 		Data struct {
 			Templates []struct {
 				Album struct {
@@ -85,8 +94,11 @@ func findDigitalMovie(ctx context.Context, client *http.Client, item catalog.Ite
 		}
 	}
 	u := "https://mesh.if.iqiyi.com/portal/lw/search/homePageV3?current_page=1&pageNum=1&pageSize=8&mode=1&key=" + url.QueryEscape(item.Title)
-	if getMetadata(ctx, client, u, &search) != nil {
-		return 0
+	if err := getMetadata(ctx, client, u, &search); err != nil {
+		return 0, err
+	}
+	if search.Code == nil || *search.Code != 0 {
+		return 0, fmt.Errorf("iQiyi search returned an unsuccessful response")
 	}
 	var id int64
 	for _, row := range search.Data.Templates {
@@ -97,9 +109,9 @@ func findDigitalMovie(ctx context.Context, client *http.Client, item catalog.Ite
 			continue
 		}
 		if id != 0 && id != a.ID {
-			return 0
+			return 0, nil
 		}
 		id = a.ID
 	}
-	return id
+	return id, nil
 }

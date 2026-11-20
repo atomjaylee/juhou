@@ -14,7 +14,8 @@ if (refreshBar) {
     button.disabled = busy || performance.now() < canRequestAt;
     button.textContent = busy ? '拉取中…' : '立即拉取';
     refreshBar.dataset.refreshState = busy ? 'busy' : status.failed ? 'stale' : 'ready';
-    const text = busy ? '正在拉取当前页数据' : (status.failed ? '有来源未更新 · 下次自动拉取' : '下次自动拉取');
+    const next = status.next_source ? '下次：' + status.next_source : '下次自动拉取';
+    const text = busy ? '正在拉取当前页数据' : (status.failed ? '有来源未完整更新 · ' + next : next);
     countdown.title = text;
     if (message.textContent !== text) message.textContent = text;
     countdown.hidden = busy;

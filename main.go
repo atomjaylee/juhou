@@ -118,18 +118,46 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id && src.id != digitalSource.id {
 		err = errors.New("empty source snapshot")
 	}
-	if err != nil {
+	var partial *catalog.PartialError
+	isPartial := errors.As(err, &partial)
+	if err != nil && !isPartial {
 		_, saveErr := db.ExecContext(ctx, `INSERT INTO source_snapshot (id, failed) VALUES (?, 1)
 			ON CONFLICT(id) DO UPDATE SET failed = 1`, src.id)
 		return errors.Join(err, saveErr)
 	}
 	checked := now()
+	if src.id == calendarSource.id && isPartial {
+		previous, readErr := readSnapshot(ctx, db, src, checked)
+		if readErr != nil {
+			return readErr
+		}
+		for _, item := range previous.Items {
+			if slices.Contains(partial.FailedIDs, item.TMDBID) {
+				items = append(items, item)
+			}
+		}
+	}
+	if src.id == digitalSource.id {
+		previous, readErr := readSnapshot(ctx, db, src, checked)
+		if readErr != nil {
+			return readErr
+		}
+		items = retainVerifiedMovies(items, previous, checked)
+	}
 	if strings.HasSuffix(src.id, "-episodes") {
 		prior, err := readSnapshot(ctx, db, src, checked)
 		if err != nil {
 			return err
 		}
 		recordEpisodeDays(items, prior, checked)
+		if isPartial {
+			for _, item := range prior.Items {
+				if slices.Contains(partial.FailedKeys, item.ID) {
+					item.EvidenceStale = true
+					items = append(items, item)
+				}
+			}
+		}
 	}
 	if src.movies {
 		previous, err := readSnapshot(ctx, db, src, checked)
@@ -141,20 +169,24 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	if items == nil {
 		items = []catalog.Item{}
 	}
-	payload, err := json.Marshal(items)
-	if err != nil {
-		return err
+	payload, marshalErr := json.Marshal(items)
+	if marshalErr != nil {
+		return marshalErr
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO source_snapshot (id, last_success, payload, failed) VALUES (?, ?, ?, 0)
-		ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = 0`, src.id, checked.UTC().Format(time.RFC3339), string(payload))
-	return err
+	state := 0
+	if isPartial {
+		state = 2
+	}
+	_, saveErr := db.ExecContext(ctx, `INSERT INTO source_snapshot (id, last_success, payload, failed) VALUES (?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = excluded.failed`, src.id, checked.UTC().Format(time.RFC3339), string(payload), state)
+	return errors.Join(err, saveErr)
 }
 
 func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (snapshot, error) {
 	s := snapshot{Source: src.url, Status: "pending", Items: []catalog.Item{}}
 	var last sql.NullString
 	var payload string
-	var failed bool
+	var failed int
 	err := db.QueryRowContext(ctx, `SELECT last_success, payload, failed FROM source_snapshot WHERE id = ?`, src.id).Scan(&last, &payload, &failed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, nil
@@ -173,8 +205,10 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 			s.Status = "stale"
 		}
 	}
-	if failed {
+	if failed == 1 {
 		s.Status = "stale"
+	} else if failed == 2 && s.Status == "ok" {
+		s.Status = "partial"
 	}
 	if err := json.Unmarshal([]byte(payload), &s.Items); err != nil {
 		return s, err
@@ -197,6 +231,7 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 	}
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))
 	mux.Handle("POST /refresh", refreshHandler(tasks, now))
+	mux.HandleFunc("GET /readyz", readiness(db, tasks, now))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := db.QueryRowContext(r.Context(), `SELECT count(*) FROM source_snapshot`).Scan(new(int)); err != nil {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
@@ -268,6 +303,9 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 				}
 				live[src.id] = s
 			}
+			if tasks != nil && tasks[calendarSource.id] == nil {
+				calendar.Status = "disabled"
+			}
 			view = buildUpdates(snapshots, calendar, live, instant, r.URL.Query().Get("date"))
 		} else if r.URL.Query().Get("section") != "streaming" {
 			s, ok := load(w, r, theaterSource, instant)
@@ -287,6 +325,9 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 			digital, ok := load(w, r, digitalSource, instant)
 			if !ok {
 				return
+			}
+			if tasks != nil && tasks[digitalSource.id] == nil {
+				digital.Status = "disabled"
 			}
 			view = buildStreaming(snapshots, digital, instant, r.URL.Query().Get("date"))
 		}
@@ -325,7 +366,7 @@ func main() {
 			if err != nil {
 				return nil, err
 			}
-			return verifyDigitalMovies(ctx, c, items, now), nil
+			return verifyDigitalMovies(ctx, c, items, now)
 		}
 		feeds = append(feeds, digital)
 	}
@@ -334,6 +375,7 @@ func main() {
 	tasks := make(refreshTasks, len(feeds))
 	for _, src := range feeds {
 		task := newRefreshTask(time.Now())
+		task.name = src.name
 		tasks[src.id] = task
 		go func() {
 			defer func() { done <- struct{}{} }()

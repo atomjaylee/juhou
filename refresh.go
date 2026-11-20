@@ -11,6 +11,7 @@ import (
 const manualCooldown = 30 * time.Second
 
 type refreshTask struct {
+	name       string
 	mu         sync.Mutex
 	wake       chan struct{}
 	next       time.Time
@@ -72,6 +73,7 @@ type refreshStatus struct {
 	Failed      bool   `json:"failed"`
 	Revision    uint64 `json:"revision"`
 	NextSeconds int    `json:"next_seconds"`
+	NextSource  string `json:"next_source,omitempty"`
 	WaitSeconds int    `json:"wait_seconds"`
 }
 
@@ -114,21 +116,25 @@ func secondsUntil(target, now time.Time) int {
 	return int((delay + time.Second - 1) / time.Second)
 }
 
-func scheduledStatus(tasks []*refreshTask, now time.Time) refreshStatus {
+func scheduledStatus(tasks []*refreshTask, now func() time.Time) refreshStatus {
 	var value refreshStatus
-	var next time.Time
+	var next, lastManual time.Time
 	for _, t := range tasks {
 		t.mu.Lock()
 		value.Running = value.Running || t.running || t.queued
 		value.Failed = value.Failed || t.failed
 		value.Revision += t.revision
-		value.WaitSeconds = max(value.WaitSeconds, secondsUntil(t.lastManual.Add(manualCooldown), now))
+		if t.lastManual.After(lastManual) {
+			lastManual = t.lastManual
+		}
 		if next.IsZero() || t.next.Before(next) {
-			next = t.next
+			next, value.NextSource = t.next, t.name
 		}
 		t.mu.Unlock()
 	}
-	value.NextSeconds = secondsUntil(next, now)
+	instant := now()
+	value.NextSeconds = secondsUntil(next, instant)
+	value.WaitSeconds = secondsUntil(lastManual.Add(manualCooldown), instant)
 	return value
 }
 
@@ -139,22 +145,21 @@ func refreshHandler(tasks refreshTasks, now func() time.Time) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		instant := now()
 		if r.Method == http.MethodPost {
 			// Only the app's fetch request carries this header; cross-site forms cannot.
 			if r.Header.Get("X-Juhou-Refresh") != "1" {
 				http.Error(w, "manual refresh header required", http.StatusForbidden)
 				return
 			}
-			status := scheduledStatus(active, instant)
+			status := scheduledStatus(active, now)
 			if !status.Running && status.WaitSeconds == 0 {
 				for _, task := range active {
-					task.request(instant)
+					task.request(now())
 				}
 			}
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(scheduledStatus(active, instant))
+		_ = json.NewEncoder(w).Encode(scheduledStatus(active, now))
 	}))
 }

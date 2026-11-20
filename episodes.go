@@ -58,12 +58,21 @@ type trackedDrama struct{ id, video, title, page, poster string }
 
 func fetchTracked(ctx context.Context, client *http.Client, fetch func(context.Context, *http.Client, string, string) ([]catalog.Episode, error), tracks []trackedDrama) ([]catalog.Item, error) {
 	var items []catalog.Item
+	var failures []string
+	var firstError error
 	for _, t := range tracks {
 		episodes, err := fetch(ctx, client, t.id, t.video)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", t.title, err)
+			failures = append(failures, t.id)
+			if firstError == nil {
+				firstError = fmt.Errorf("%s: %w", t.title, err)
+			}
+			continue
 		}
 		items = append(items, catalog.Item{ID: t.id, Title: t.title, Page: t.page, Poster: t.poster, Episodes: episodes})
+	}
+	if len(failures) != 0 {
+		return items, &catalog.PartialError{FailedKeys: failures, Err: firstError}
 	}
 	return items, nil
 }
@@ -88,7 +97,7 @@ func recordEpisodeDays(current []catalog.Item, prior snapshot, now time.Time) {
 		for j, ep := range item.Episodes {
 			if previous, exists := old[ep.Number]; exists {
 				if ep.Day == "" {
-					ep.Day = previous.Day
+					ep.Day, ep.Observed = previous.Day, previous.Observed
 				}
 				if ep.Day != "" && ep.Day == previous.Day {
 					ep.AccessOnDay = previous.AccessOnDay
@@ -97,7 +106,7 @@ func recordEpisodeDays(current []catalog.Item, prior snapshot, now time.Time) {
 					}
 				}
 			} else if ep.Day == "" && recent && maxPrevious > 0 && ep.Number > maxPrevious {
-				ep.Day = today
+				ep.Day, ep.Observed = today, true
 			}
 			item.Episodes[j] = ep
 			delete(old, ep.Number)
@@ -177,13 +186,13 @@ func premiereTime(show catalog.Item, src source, snap snapshot, day time.Time) (
 func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]snapshot, now time.Time, requested string) pageView {
 	firstEpisodes := map[int64]map[string]string{}
 	for i, snap := range snapshots {
-		if snap.Status != "ok" {
+		if snap.Status != "ok" && snap.Status != "partial" {
 			continue
 		}
 		src := episodeSources[i]
 		for _, item := range snap.Items {
 			id := episodeTMDBID[src.id+"/"+item.ID]
-			if id > 0 && item.Page != "" && slices.ContainsFunc(item.Episodes, func(ep catalog.Episode) bool { return ep.Number == 1 && !ep.Archived }) {
+			if id > 0 && !item.EvidenceStale && item.Page != "" && slices.ContainsFunc(item.Episodes, func(ep catalog.Episode) bool { return ep.Number == 1 && !ep.Archived }) {
 				if firstEpisodes[id] == nil {
 					firstEpisodes[id] = map[string]string{}
 				}
@@ -231,6 +240,7 @@ func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]s
 			groups[d] = append(groups[d], c)
 		}
 	}
+	addOfficialEpisodeGaps(groups, snapshots, schedule, now)
 	var dates []dateGroup
 	for day, cards := range groups {
 		dates = append(dates, dateGroup{Day: day, Cards: cards})

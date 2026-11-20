@@ -60,7 +60,7 @@ func TestManualRefreshWakesScopedTaskWithoutOverlap(t *testing.T) {
 	awaitRevision := func(revision uint64) refreshStatus {
 		t.Helper()
 		for end := time.Now().Add(time.Second); time.Now().Before(end); runtime.Gosched() {
-			if s := scheduledStatus([]*refreshTask{task}, time.Now()); s.Revision == revision && !s.Running {
+			if s := scheduledStatus([]*refreshTask{task}, time.Now); s.Revision == revision && !s.Running {
 				return s
 			}
 		}

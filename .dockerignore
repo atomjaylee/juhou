@@ -8,6 +8,8 @@
 !refresh.go
 !film_history.go
 !digital_films.go
+!episode_gaps.go
+!health.go
 !internal/
 !internal/**
 !web/
