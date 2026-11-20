@@ -65,6 +65,7 @@
     {{if .UpdateState}}{{template "new-band" .UpdateState}}{{else}}<span class="feature-tag">当日排期</span>{{end}}
     <h2 id="feature-title">{{.Title}}</h2>
     <p class="feature-line">{{template "drama-logos" .}}<strong>第 {{.Season}} 季 · 第 {{.EpisodeRange}} 集</strong></p>
+    {{template "premiere-times" .}}
     <a class="feature-link" href="{{.Page}}" target="_blank" rel="noopener">查看分集排期 <span aria-hidden="true">↗</span></a>
   </div>
 </section>
@@ -76,8 +77,10 @@
     <div class="card-meta"><h3>{{.Title}}</h3>{{template "drama-logos" .}}</div>
     <div class="card-episodes"><span>第 {{.Season}} 季</span><b>{{.EpisodeRange}} 集</b></div>
   </a>
+  {{template "premiere-times" .}}
 </li>
 {{end}}
+{{define "premiere-times"}}{{if .PremiereTimes}}<ul class="premiere-times" aria-label="平台公布的首播时间（北京时间）">{{range .PremiereTimes}}<li><a href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{.Name}}公布：北京时间 {{.Date}} 首播"><img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="17" height="17"><span>{{.Date}} 首播</span></a></li>{{end}}</ul>{{end}}{{end}}
 {{define "film-card"}}
 <li class="card film-card">
   {{if .Page}}<a class="card-link card-picture" href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{if .ShowInfo}}查看《{{.Title}}》场次{{else}}查看《{{.Title}}》平台档期{{end}}">{{else}}<div class="card-picture">{{end}}

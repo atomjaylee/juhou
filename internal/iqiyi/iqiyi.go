@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/dop251/goja/ast"
@@ -34,7 +35,39 @@ func Fetch(ctx context.Context, client *http.Client) ([]Item, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("source HTTP status %d", resp.StatusCode)
 	}
-	return Parse(resp.Body)
+	items, err := Parse(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	modified, _ := http.ParseTime(resp.Header.Get("Last-Modified"))
+	responseDate, _ := http.ParseTime(resp.Header.Get("Date"))
+	for i := range items {
+		if !items[i].Movie && items[i].Date == "" {
+			items[i].Date = relativePremiere(items[i].RawDate, modified, responseDate, time.Now())
+		}
+	}
+	return items, nil
+}
+
+var relativeOpening = regexp.MustCompile(`^(今日|今天|明日|明天|后天)\s*((?:[01]?\d|2[0-3]):[0-5]\d)\s*(?:上线|开播)$`)
+
+func relativePremiere(text string, modified, responseDate, now time.Time) string {
+	m := relativeOpening.FindStringSubmatch(text)
+	if m == nil || modified.IsZero() || responseDate.IsZero() || modified.After(responseDate) || now.Sub(modified) > 6*time.Hour || responseDate.After(now.Add(2*time.Minute)) {
+		return ""
+	}
+	day := modified.In(catalog.Beijing)
+	if day.Format(time.DateOnly) != now.In(catalog.Beijing).Format(time.DateOnly) {
+		return ""
+	}
+	offset := 0
+	switch m[1] {
+	case "明日", "明天":
+		offset = 1
+	case "后天":
+		offset = 2
+	}
+	return day.AddDate(0, 0, offset).Format("2006年1月2日") + " " + m[2]
 }
 
 func Parse(r io.Reader) ([]Item, error) {

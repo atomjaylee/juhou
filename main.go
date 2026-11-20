@@ -248,7 +248,18 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 			if !ok {
 				return
 			}
-			view = buildUpdates(snapshots, calendar, instant, r.URL.Query().Get("date"))
+			live := map[string]snapshot{}
+			for _, src := range sources {
+				if !src.drama {
+					continue
+				}
+				s, ok := load(w, r, src, instant)
+				if !ok {
+					return
+				}
+				live[src.id] = s
+			}
+			view = buildUpdates(snapshots, calendar, live, instant, r.URL.Query().Get("date"))
 		} else if r.URL.Query().Get("section") != "streaming" {
 			s, ok := load(w, r, theaterSource, instant)
 			if !ok {

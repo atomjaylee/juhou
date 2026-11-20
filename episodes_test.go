@@ -18,19 +18,44 @@ func TestCalendarUsesOnlyTMDBDatesAndChecksFirstEpisodeSeparately(t *testing.T) 
 		{Title: "即将开播样本", TMDBID: 1, Season: 1, Episodes: []catalog.Episode{{Number: 1, Day: "2026-11-21"}}},
 		{Title: "续季样本", TMDBID: 2, Season: 2, Episodes: []catalog.Episode{{Number: 1, Day: "2026-11-22"}}},
 	}}
-	today := buildUpdates(snapshots, schedule, now, "2026-11-19").Calendar.Selected.Cards
+	today := buildUpdates(snapshots, schedule, nil, now, "2026-11-19").Calendar.Selected.Cards
 	if len(today) != 1 || today[0].Season != 1 || today[0].EpisodeRange != "5–6" || today[0].UpdateState != "" {
 		t.Fatalf("unexpected today's records: %+v", today)
 	}
-	tomorrow := buildUpdates(snapshots, schedule, now, "2026-11-20").Calendar.Selected.Cards
+	tomorrow := buildUpdates(snapshots, schedule, nil, now, "2026-11-20").Calendar.Selected.Cards
 	if len(tomorrow) != 1 || tomorrow[0].EpisodeRange != "7" || tomorrow[0].UpdateState != "" {
 		t.Fatalf("tomorrow should only be scheduled: %+v", tomorrow)
 	}
 	for date, want := range map[string]string{"2026-11-18": "新剧 · 首集正片可见", "2026-11-21": "新剧首播排期", "2026-11-22": ""} {
-		cards := buildUpdates(snapshots, schedule, now, date).Calendar.Selected.Cards
+		cards := buildUpdates(snapshots, schedule, nil, now, date).Calendar.Selected.Cards
 		if len(cards) != 1 || cards[0].UpdateState != want {
 			t.Fatalf("wrong premiere status on %s: %+v", date, cards)
 		}
+	}
+}
+
+func TestPremiereTimeRequiresMatchingWorkDayAndPreciseTime(t *testing.T) {
+	day := time.Date(2026, 11, 20, 0, 0, 0, 0, catalog.Beijing)
+	now := day.Add(8 * time.Hour)
+	show := catalog.Item{Title: "无声的回响", TMDBID: 270429, Season: 1, Platforms: []string{"youku"}, Episodes: []catalog.Episode{{Number: 1, Day: "2026-11-20"}, {Number: 2, Day: "2026-11-21"}}}
+	q := snapshot{Status: "ok", LastSuccess: &now, Items: []catalog.Item{{Title: show.Title, ID: "cecdae482cad4e049926", Page: "https://www.youku.com/", Date: "2026年11月20日 12:00"}}}
+	schedule := snapshot{Items: []catalog.Item{show}}
+	load := func(date string) []platformEntry {
+		return buildUpdates(nil, schedule, map[string]snapshot{"youku": q}, now, date).Calendar.Selected.Cards[0].PremiereTimes
+	}
+	if times := load("2026-11-20"); len(times) != 1 || times[0].Date != "12:00" || times[0].Name != "优酷" {
+		t.Fatalf("official time missing: %+v", times)
+	}
+	if times := load("2026-11-21"); len(times) != 0 {
+		t.Fatalf("premiere time leaked onto regular episode: %+v", times)
+	}
+	q.Items[0].Date = "2026年11月20日"
+	if times := load("2026-11-20"); len(times) != 0 {
+		t.Fatalf("invented a time for a date-only listing: %+v", times)
+	}
+	q.Items[0].Date, q.Items[0].ID = "2026年11月20日 12:00", "unverified"
+	if times := load("2026-11-20"); len(times) != 0 {
+		t.Fatalf("confused another show for the official listing: %+v", times)
 	}
 }
 

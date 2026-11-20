@@ -81,6 +81,7 @@
 .showtime .empty {min-height:25vh;display:grid;place-items:center;border:0}
 .showtime .foot {margin-top:19px;padding:12px 0 20px;border:0;color:var(--muted);font-size:12px}
 
+.premiere-times{display:flex;flex-wrap:wrap;gap:4px 9px;list-style:none;margin:.35rem 0 0;padding:0;color:var(--accent);font-size:12px;font-variant-numeric:tabular-nums}.premiere-times a{display:inline-flex;align-items:center;gap:5px;min-height:24px}.premiere-times a:hover{text-decoration:underline}.premiere-times .logo{width:14px;height:14px}.feature .premiere-times{margin-top:.35rem}
 .film-tabs {display:flex;justify-content:center;gap:4px;width:max-content;max-width:100%;margin:0 auto 2rem;padding:4px;background:#2b1814ad;border-radius:10px;backdrop-filter:blur(12px)}
 .film-tabs a {display:grid;place-items:center;min-height:38px;padding:0 .9rem;border-radius:7px;color:#ead0bf;font-size:13px;white-space:nowrap}
 .film-tabs a[aria-current] {background:#ffe0c8;color:#392114;font-weight:650}

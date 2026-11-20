@@ -29,7 +29,7 @@ func TestCalendarIncludesShortAndUnknownRuntimeButExcludesAIGenerated(t *testing
 				body = `{"page":2,"total_pages":2,"results":[{"id":2,"genre_ids":[18]},{"id":3,"genre_ids":[18]},{"id":4,"genre_ids":[18]},{"id":331441,"genre_ids":[]},{"id":342148,"genre_ids":[]}]}`
 			}
 		case "/3/tv/2", "/3/tv/3":
-			if q.Get("append_to_response") != "keywords" {
+			if q.Get("append_to_response") != "keywords,credits" {
 				t.Error("AI-production metadata not requested")
 			}
 			body = fmt.Sprintf(`{"id":%s,"name":"样本剧","type":"Scripted","backdrop_path":"/real-background.jpg","networks":[{"id":1631}],"seasons":[{"season_number":1,"air_date":"2026-10-10"},{"season_number":2,"air_date":"2026-12-05"}]}`, strings.TrimPrefix(r.URL.Path, "/3/tv/"))

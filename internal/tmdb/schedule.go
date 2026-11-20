@@ -136,9 +136,15 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		Backdrop string `json:"backdrop_path"`
 		Networks []struct{ ID int }
 		Keywords struct{ Results []struct{ ID int } }
-		Seasons  []seasonRef
+		Credits  struct {
+			Cast []struct {
+				Name         string
+				OriginalName string `json:"original_name"`
+			}
+		}
+		Seasons []seasonRef
 	}
-	if !c.get(ctx, root+"?language=zh-CN&append_to_response=keywords", &show) || show.ID != id {
+	if !c.get(ctx, root+"?language=zh-CN&append_to_response=keywords,credits", &show) || show.ID != id {
 		return nil, fmt.Errorf("TMDB series %d unavailable", id)
 	}
 	if show.Adult || (show.Type != "Scripted" && show.Type != "Miniseries") || show.Name == "" {
@@ -174,6 +180,9 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		}
 		page := "https://www.themoviedb.org/" + root + "/season/" + number + "?language=zh-CN"
 		item := catalog.Item{ID: root + "/" + number, Title: show.Name, Page: page, Poster: (Artwork{ID: id, Path: show.Poster}).URL(), TMDBID: id, Season: ref.Number, Platforms: platforms}
+		for _, actor := range show.Credits.Cast[:min(12, len(show.Credits.Cast))] {
+			item.Cast = append(item.Cast, actor.Name, actor.OriginalName)
+		}
 		if posterPath.MatchString(show.Backdrop) {
 			item.Backdrop = "https://image.tmdb.org/t/p/w1280" + show.Backdrop
 		}

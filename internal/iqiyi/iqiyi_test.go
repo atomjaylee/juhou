@@ -3,9 +3,21 @@ package iqiyi
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 )
+
+func TestRelativePremiereRejectsStalePage(t *testing.T) {
+	now := time.Date(2026, 11, 20, 10, 0, 0, 0, catalog.Beijing)
+	if got := relativePremiere("今日19:30上线", now.Add(-time.Minute), now, now); got != "2026年11月20日 19:30" {
+		t.Fatalf("fresh schedule date = %q", got)
+	}
+	midnight := time.Date(2026, 11, 20, 0, 5, 0, 0, catalog.Beijing)
+	if got := relativePremiere("今日19:30上线", midnight.Add(-10*time.Minute), midnight, midnight); got != "" {
+		t.Fatalf("converted a relative date from yesterday: %q", got)
+	}
+}
 
 // Minimal fixture preserving the Nuxt wrapper and fields observed on newOnlinePCW.
 const sample = `<script>window.__NUXT__=(function(a,b,c,d){return {layout:"default",data:[{allVideos:[

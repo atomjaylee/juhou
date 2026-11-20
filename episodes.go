@@ -140,7 +140,41 @@ func episodeRange(numbers []int) string {
 	return strings.Join(labels, "、")
 }
 
-func buildUpdates(snapshots []snapshot, schedule snapshot, now time.Time, requested string) pageView {
+var verifiedPremiereIDs = map[string]int64{
+	"iqiyi/3190714930072901":     203483, // 两京十五日
+	"youku/cecdae482cad4e049926": 270429, // 无声的回响
+	"mango/860383":               318349, // 宝珠
+}
+
+func premiereTime(show catalog.Item, src source, snap snapshot, day time.Time) (platformEntry, bool) {
+	if snap.Status != "ok" || snap.LastSuccess == nil || !slices.Contains(show.Platforms, src.id) {
+		return platformEntry{}, false
+	}
+	var result platformEntry
+	for _, item := range snap.Items {
+		if item.Movie || item.Title != show.Title || item.Page == "" {
+			continue
+		}
+		verified := verifiedPremiereIDs[src.id+"/"+item.ID]
+		if verified != show.TMDBID {
+			if verified != 0 || !sameWork(listing{Item: show, platform: platformEntry{ID: "tmdb"}}, listing{Item: item, platform: platformEntry{ID: src.id}}) {
+				continue
+			}
+		}
+		planned, _, minute := catalog.TimelineDate(item.Date, *snap.LastSuccess)
+		if !planned.Equal(day) || minute == 24*60 {
+			continue
+		}
+		value := planned.Add(time.Duration(minute) * time.Minute).Format("15:04")
+		if result.Date != "" && result.Date != value {
+			return platformEntry{}, false
+		}
+		result = platformEntry{ID: src.id, Name: src.name, Logo: "/logos/" + src.id + ".png", Page: item.Page, Date: value}
+	}
+	return result, result.Date != ""
+}
+
+func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]snapshot, now time.Time, requested string) pageView {
 	firstEpisodes := map[int64]map[string]string{}
 	for i, snap := range snapshots {
 		if snap.Status != "ok" {
@@ -173,6 +207,11 @@ func buildUpdates(snapshots []snapshot, schedule snapshot, now time.Time, reques
 			premiere := item.Season == 1 && slices.Contains(numbers, 1)
 			if premiere {
 				c.UpdateState = "新剧首播排期"
+				for _, src := range sources {
+					if opening, ok := premiereTime(item, src, official[src.id], d); ok {
+						c.PremiereTimes = append(c.PremiereTimes, opening)
+					}
+				}
 			}
 			for _, platform := range item.Platforms {
 				page := ""
