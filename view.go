@@ -60,6 +60,7 @@ type pageView struct {
 	Waiting, Showing []card
 	Sources          []sourceStatus
 	Calendar         *dramaCalendar
+	MovieCalendar    *dramaCalendar
 	ScheduleStatus   string
 }
 
@@ -143,7 +144,7 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 		}
 		v.Sources = append(v.Sources, status)
 		for _, item := range snap.Items {
-			if item.Movie != movies || (movies && !futureSchedule(item.Date, reference, now)) {
+			if item.Movie != movies || (movies && item.Date == "") {
 				continue
 			}
 			rows = append(rows, listing{Item: item, platform: platformEntry{src.id, src.name, logo, item.Page, item.Date}, checked: reference})
@@ -193,11 +194,11 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 }
 
 type dramaCalendar struct {
-	Days                            []calendarDay
-	Selected                        calendarDay
-	WeekLabel, PreviousURL, NextURL string
-	Spotlight                       *card
-	Remaining                       []card
+	Days                                      []calendarDay
+	Selected                                  calendarDay
+	WeekLabel, PreviousURL, NextURL, TodayURL string
+	Spotlight                                 *card
+	Remaining                                 []card
 }
 
 type calendarDay struct {
@@ -207,10 +208,16 @@ type calendarDay struct {
 }
 
 func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCalendar {
+	calendar := calendarByDate(groups, now, requested, 7, "/?date=")
+	calendar.Spotlight, calendar.Remaining = spotlightFor(calendar.Selected.Cards)
+	return calendar
+}
+
+func calendarByDate(groups []dateGroup, now time.Time, requested string, lookback int, linkBase string) *dramaCalendar {
 	local := now.In(catalog.Beijing)
 	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, catalog.Beijing)
 	weekStart := func(day time.Time) time.Time { return day.AddDate(0, 0, -(int(day.Weekday())+6)%7) }
-	start, end := weekStart(today.AddDate(0, 0, -7)), weekStart(today.AddDate(0, 0, 7)).AddDate(0, 0, 6)
+	start, end := weekStart(today.AddDate(0, 0, -lookback)), weekStart(today.AddDate(0, 0, 7)).AddDate(0, 0, 6)
 	byDay := map[string][]card{}
 	for _, group := range groups {
 		key := group.Day.Format(time.DateOnly)
@@ -226,7 +233,7 @@ func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCale
 	if day, err := time.ParseInLocation(time.DateOnly, requested, catalog.Beijing); err == nil && !day.Before(start) && !day.After(end) {
 		selected = day
 	}
-	link := func(day time.Time) string { return "/?date=" + day.Format(time.DateOnly) }
+	link := func(day time.Time) string { return linkBase + day.Format(time.DateOnly) }
 	shownStart := weekStart(selected)
 	shownEnd := shownStart.AddDate(0, 0, 6)
 	weekdays := [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
@@ -234,7 +241,7 @@ func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCale
 	if shownEnd.Year() != shownStart.Year() {
 		startLabel = shownStart.Format("2006/01/02")
 	}
-	calendar := &dramaCalendar{WeekLabel: startLabel + " – " + shownEnd.Format("01/02")}
+	calendar := &dramaCalendar{WeekLabel: startLabel + " – " + shownEnd.Format("01/02"), TodayURL: link(today)}
 	for day := shownStart; !day.After(shownEnd); day = day.AddDate(0, 0, 1) {
 		d := calendarDay{URL: link(day), Label: day.Format("1月2日"), Number: day.Format("2"), Weekday: weekdays[day.Weekday()], Current: day.Equal(selected), Today: day.Equal(today), Cards: byDay[day.Format(time.DateOnly)]}
 		calendar.Days = append(calendar.Days, d)
@@ -242,7 +249,6 @@ func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCale
 			calendar.Selected = d
 		}
 	}
-	calendar.Spotlight, calendar.Remaining = spotlightFor(calendar.Selected.Cards)
 	if shownStart.After(start) {
 		calendar.PreviousURL = link(shownStart.AddDate(0, 0, -7))
 	}
@@ -267,14 +273,6 @@ func spotlightFor(cards []card) (*card, []card) {
 	}
 	spotlight := cards[index]
 	return &spotlight, slices.Delete(slices.Clone(cards), index, index+1)
-}
-
-func futureSchedule(label string, reference, now time.Time) bool {
-	day, _, minute := catalog.TimelineDate(label, reference)
-	if day.IsZero() {
-		return false
-	}
-	return now.Before(day.Add(time.Duration(minute) * time.Minute))
 }
 
 func buildTheater(snap snapshot, now time.Time) pageView {

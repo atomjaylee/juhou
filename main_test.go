@@ -36,8 +36,8 @@ func TestFilmPagesKeepScreeningsAndPlatformDates(t *testing.T) {
 	}
 	h := handler(db, clock, nil)
 	for path, wants := range map[string][]string{
-		"/?tab=movies":                   {`data-refresh-scope="theater"`, "北京今日排片", "今天2家影院放映5场"},
-		"/?tab=movies&section=streaming": {`data-refresh-scope="streaming"`, "流媒体档期", "四渡", "11月20日", "10:00", `/logos/iqiyi.png`, `/logos/mango.png`},
+		"/?tab=movies": {`data-refresh-scope="theater"`, "北京今日排片", "今天2家影院放映5场"},
+		"/?tab=movies&section=streaming&date=2026-11-20": {`data-refresh-scope="streaming"`, "流媒体档期", "四渡", "11月20日", "10:00", `/logos/iqiyi.png`, `/logos/mango.png`},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
@@ -111,7 +111,7 @@ func TestHideShortAndAnimatedDramaFromSavedLineup(t *testing.T) {
 		{ID: "2688559109420501", Title: "类型待核实样本"},
 		{ID: "short", Title: "明确标记的短剧", ExcludedDrama: true},
 		{ID: "long", Title: "真人长剧样本", Date: "2026年11月20日"},
-		{ID: "movie", Title: "电影照常显示", Movie: true, Date: "2099年11月20日"},
+		{ID: "movie", Title: "电影照常显示", Movie: true, Date: "2026年11月19日"},
 	}
 	clock := func() time.Time { return time.Date(2026, 11, 19, 7, 0, 0, 0, time.UTC) }
 	if err := refresh(context.Background(), db, sources[0], func(context.Context) ([]iqiyi.Item, error) { return items, nil }, clock); err != nil {

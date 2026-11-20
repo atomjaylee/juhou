@@ -15,7 +15,7 @@
   <main class="wrap">
     {{if .Movies}}
     <div class="calendar-header"><p>剧候 / 电影排期</p><h1>电影</h1></div>
-    <nav class="film-tabs" aria-label="电影分类"><a href="/?tab=movies" {{if .Theater}}aria-current="page"{{end}}>院线热映</a><a href="/?tab=movies&amp;section=streaming" {{if not .Theater}}aria-current="page"{{end}}>即将上流媒体</a></nav>
+    <nav class="film-tabs" aria-label="电影分类"><a href="/?tab=movies" {{if .Theater}}aria-current="page"{{end}}>院线热映</a><a href="/?tab=movies&amp;section=streaming" {{if not .Theater}}aria-current="page"{{end}}>流媒体日历</a></nav>
     {{end}}
     {{if .Theater}}
     <section class="film-list" aria-labelledby="theater-title">
@@ -26,19 +26,18 @@
     {{$calendar := .Calendar}}
     <section class="drama-calendar" aria-labelledby="calendar-title">
       <div class="calendar-header"><p class="calendar-kicker">剧候 / 播出时间表</p><h1 id="calendar-title">剧集日历</h1></div>
-      <div class="week-panel compact-week">
-        <nav class="week-bar" aria-label="切换周">{{if $calendar.PreviousURL}}<a href="{{$calendar.PreviousURL}}" aria-label="上一周">‹</a>{{else}}<span aria-hidden="true">‹</span>{{end}}<strong>{{$calendar.WeekLabel}}</strong>{{if $calendar.NextURL}}<a href="{{$calendar.NextURL}}" aria-label="下一周">›</a>{{else}}<span aria-hidden="true">›</span>{{end}}</nav>
-        <nav class="calendar-strip" aria-label="选择日期">{{range $calendar.Days}}<a href="{{.URL}}" {{if .Current}}aria-current="date"{{end}} aria-label="{{.Label}} {{.Weekday}}{{if .Today}} 今天{{end}}，{{len .Cards}} 部"><span>{{if .Today}}今天{{else}}{{.Weekday}}{{end}}</span><strong>{{.Number}}</strong>{{if .Cards}}<i aria-hidden="true"></i>{{end}}</a>{{end}}</nav>
-        <a class="today-link" href="/">回到今天</a>
-      </div>
+      {{template "week-picker" $calendar}}
       {{with $calendar.Spotlight}}{{template "spotlight" .}}{{end}}
       <div class="calendar-day"><h2>{{$calendar.Selected.Label}}排期</h2><span>{{len $calendar.Selected.Cards}} 部有排期</span></div>
       {{if $calendar.Remaining}}<ul class="grid drama-grid">{{range $calendar.Remaining}}{{template "drama-card" .}}{{end}}</ul>{{else if not $calendar.Spotlight}}<p class="empty">TMDB 暂无这一天的分集排期。</p>{{end}}
     </section>
-    {{else}}
+    {{else if .MovieCalendar}}
+    {{$calendar := .MovieCalendar}}
     <section class="film-list" aria-labelledby="scheduled-title">
-      <div class="calendar-day"><h2 id="scheduled-title">流媒体档期</h2><span>只看已定档</span></div>
-      {{if .Dated}}{{range .Dated}}<section class="film-date" aria-label="{{.Label}}"><h3>{{.Label}}</h3><ul class="grid film-grid">{{range .Cards}}{{template "film-card" .}}{{end}}</ul></section>{{end}}{{else}}<p class="empty">暂未核实到明确档期。</p>{{end}}
+      {{template "week-picker" $calendar}}
+      <div class="calendar-day"><h2 id="scheduled-title">{{$calendar.Selected.Label}} · 流媒体档期</h2><span>{{len $calendar.Selected.Cards}} 部已记录</span></div>
+      <p class="film-calendar-note">保留已记录的平台排期，不代表正片已上线。</p>
+      {{if $calendar.Selected.Cards}}<ul class="grid film-grid">{{range $calendar.Selected.Cards}}{{template "film-card" .}}{{end}}</ul>{{else}}<p class="empty">这一天暂无已记录的流媒体档期。</p>{{end}}
     </section>
     {{end}}
     <footer class="foot">
@@ -50,6 +49,13 @@
   </main>
 </body>
 </html>
+{{define "week-picker"}}
+<div class="week-panel compact-week">
+  <nav class="week-bar" aria-label="切换周">{{if .PreviousURL}}<a href="{{.PreviousURL}}" aria-label="上一周">‹</a>{{else}}<span aria-hidden="true">‹</span>{{end}}<strong>{{.WeekLabel}}</strong>{{if .NextURL}}<a href="{{.NextURL}}" aria-label="下一周">›</a>{{else}}<span aria-hidden="true">›</span>{{end}}</nav>
+  <nav class="calendar-strip" aria-label="选择日期">{{range .Days}}<a href="{{.URL}}" {{if .Current}}aria-current="date"{{end}} aria-label="{{.Label}} {{.Weekday}}{{if .Today}} 今天{{end}}，{{len .Cards}} 部"><span>{{if .Today}}今天{{else}}{{.Weekday}}{{end}}</span><strong>{{.Number}}</strong>{{if .Cards}}<i aria-hidden="true"></i>{{end}}</a>{{end}}</nav>
+  <a class="today-link" href="{{.TodayURL}}">回到今天</a>
+</div>
+{{end}}
 {{define "refresh-bar"}}
 <div class="refresh-bar" data-refresh-scope="{{if .Theater}}theater{{else if .Movies}}streaming{{else}}drama{{end}}">
   <span class="refresh-status" role="status">正在读取拉取计划…</span><span class="refresh-countdown" hidden></span>

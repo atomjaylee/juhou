@@ -20,6 +20,7 @@ type Item struct {
 	Backdrop       string    `json:"backdrop_url,omitempty"`
 	Fallback       string    `json:"poster_fallback_url,omitempty"`
 	Movie          bool      `json:"movie,omitempty"`
+	MovieHistory   bool      `json:"movie_schedule_history,omitempty"`
 	Cast           []string  `json:"cast,omitempty"`
 	ExcludedDrama  bool      `json:"excluded_drama,omitempty"`
 	ShowInfo       string    `json:"show_info,omitempty"`

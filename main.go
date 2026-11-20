@@ -129,6 +129,13 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 		}
 		recordEpisodeDays(items, prior, checked)
 	}
+	if src.movies {
+		previous, err := readSnapshot(ctx, db, src, checked)
+		if err != nil {
+			return err
+		}
+		items = rememberMovieSchedules(items, previous, checked)
+	}
 	if items == nil {
 		items = []catalog.Item{}
 	}
@@ -218,7 +225,7 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 				if s, ok := load(w, r, src, now()); ok {
 					items := s.Items[:0]
 					for _, item := range s.Items {
-						if item.Movie == movies {
+						if item.Movie == movies && !item.MovieHistory {
 							items = append(items, item)
 						}
 					}
@@ -275,7 +282,7 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 				}
 				snapshots = append(snapshots, s)
 			}
-			view = buildView(snapshots, true, instant)
+			view = buildStreaming(snapshots, instant, r.URL.Query().Get("date"))
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {

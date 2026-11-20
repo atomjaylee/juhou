@@ -45,7 +45,7 @@ func TestTimelineGroupsAndSeparatesMovies(t *testing.T) {
 		t.Fatalf("wrong order across the year boundary: %+v", dramas.Dated)
 	}
 	movies := buildView(snaps, true, now)
-	if len(movies.Dated) != 1 || len(movies.Dated[0].Cards) != 1 || movies.Dated[0].Cards[0].Title != "电影样本" || len(movies.Waiting) != 0 || len(movies.Sources) != 1 {
+	if len(movies.Dated) != 2 || len(movies.Dated[0].Cards) != 1 || movies.Dated[0].Cards[0].Title != "过期电影" || len(movies.Dated[1].Cards) != 2 || len(movies.Waiting) != 0 || len(movies.Sources) != 1 {
 		t.Fatalf("unexpected movie groups: %+v", movies)
 	}
 }
