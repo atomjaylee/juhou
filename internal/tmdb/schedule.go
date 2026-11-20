@@ -19,6 +19,13 @@ const CalendarSource = "https://www.themoviedb.org/tv/on-the-air?view=calendar"
 var networks = map[int]string{1330: "iqiyi", 1419: "youku", 1631: "mango", 2007: "tencent"}
 var excludedGenres = []int{16, 99, 10762, 10763, 10764, 10767}
 
+// TMDB keywords for AI-generated media, not for stories about AI.
+var generatedKeywords = []int{374887, 385701, 386289, 372737}
+
+// These entries lack TMDB genre tags; their official iQiyi pages classify
+// 大千小镇 as animation and 李哪吒上学记 as children's variety.
+var nonDramaOverrides = []int64{331441, 342148}
+
 type seasonRef struct {
 	Number int    `json:"season_number"`
 	Date   string `json:"air_date"`
@@ -116,6 +123,9 @@ func (c *Client) discoverCalendar(ctx context.Context, start, end string) ([]int
 }
 
 func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string) ([]catalog.Item, error) {
+	if slices.Contains(nonDramaOverrides, id) {
+		return nil, nil
+	}
 	root := "tv/" + strconv.FormatInt(id, 10)
 	var show struct {
 		ID       int64
@@ -124,14 +134,19 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		Adult    bool
 		Poster   string `json:"poster_path"`
 		Networks []struct{ ID int }
-		Runtime  []int `json:"episode_run_time"`
+		Keywords struct{ Results []struct{ ID int } }
 		Seasons  []seasonRef
 	}
-	if !c.get(ctx, root+"?language=zh-CN", &show) || show.ID != id {
+	if !c.get(ctx, root+"?language=zh-CN&append_to_response=keywords", &show) || show.ID != id {
 		return nil, fmt.Errorf("TMDB series %d unavailable", id)
 	}
 	if show.Adult || (show.Type != "Scripted" && show.Type != "Miniseries") || show.Name == "" {
 		return nil, nil
+	}
+	for _, keyword := range show.Keywords.Results {
+		if slices.Contains(generatedKeywords, keyword.ID) {
+			return nil, nil
+		}
 	}
 	var platforms []string
 	for _, network := range show.Networks {
@@ -148,27 +163,13 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		var season struct {
 			Number   int `json:"season_number"`
 			Episodes []struct {
-				Number  int `json:"episode_number"`
-				Season  int `json:"season_number"`
-				Runtime int
-				Date    string `json:"air_date"`
+				Number int    `json:"episode_number"`
+				Season int    `json:"season_number"`
+				Date   string `json:"air_date"`
 			}
 		}
 		if !c.get(ctx, root+"/season/"+number+"?language=zh-CN", &season) || season.Number != ref.Number || season.Episodes == nil {
 			return nil, fmt.Errorf("TMDB series %d season %d unavailable", id, ref.Number)
-		}
-		var runtime []int
-		runtime = append(runtime, show.Runtime...)
-		for _, ep := range season.Episodes {
-			if ep.Runtime > 0 {
-				runtime = append(runtime, ep.Runtime)
-			}
-		}
-		// Leave unclassified runtimes out rather than treating generic Scripted
-		// entries (including many microdramas) as verified long-form series.
-		slices.Sort(runtime)
-		if len(runtime) == 0 || runtime[len(runtime)/2] < 22 {
-			continue
 		}
 		page := "https://www.themoviedb.org/" + root + "/season/" + number + "?language=zh-CN"
 		item := catalog.Item{ID: root + "/" + number, Title: show.Name, Page: page, Poster: (Artwork{ID: id, Path: show.Poster}).URL(), TMDBID: id, Season: ref.Number, Platforms: platforms}
