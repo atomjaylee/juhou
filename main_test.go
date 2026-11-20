@@ -15,6 +15,44 @@ import (
 	"github.com/atomjaylee/juhou/internal/iqiyi"
 )
 
+func TestFilmPagesKeepScreeningsAndPlatformDates(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "movies.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	clock := func() time.Time { return time.Date(2026, 11, 19, 7, 0, 0, 0, time.UTC) }
+	for _, entry := range []struct {
+		src  source
+		item iqiyi.Item
+	}{
+		{theaterSource, iqiyi.Item{ID: "1", Title: "院线样本", Movie: true, ScreeningDay: "2026-11-19", ShowInfo: "今天2家影院放映5场", Date: "2026年11月19日"}},
+		{sources[0], iqiyi.Item{ID: "4879274042147200", Title: "四渡", Movie: true, Date: "11月20日", Page: "https://www.iqiyi.com/"}},
+		{sources[3], iqiyi.Item{ID: "823515", Title: "四渡", Movie: true, Date: "2026年11月20日 10:00", Page: "https://www.mgtv.com/"}},
+	} {
+		if err := refresh(context.Background(), db, entry.src, func(context.Context) ([]iqiyi.Item, error) { return []iqiyi.Item{entry.item}, nil }, clock); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := handler(db, clock, nil)
+	for path, wants := range map[string][]string{
+		"/?tab=movies":                   {`data-refresh-scope="theater"`, "北京今日排片", "今天2家影院放映5场"},
+		"/?tab=movies&section=streaming": {`data-refresh-scope="streaming"`, "流媒体档期", "四渡", "11月20日", "10:00", `/logos/iqiyi.png`, `/logos/mango.png`},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		body := w.Body.String()
+		if w.Code != 200 || strings.Count(body, `class="card film-card"`) != 1 || !strings.Contains(body, `/showtime.css`) {
+			t.Fatalf("wrong movie layout for %s", path)
+		}
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s missing %q", path, want)
+			}
+		}
+	}
+}
+
 func TestSnapshotSurvivesFailureAndRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.db")
 	db, err := openDB(path)

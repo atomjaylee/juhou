@@ -6,20 +6,21 @@
   <meta name="referrer" content="no-referrer">
   <title>剧候 · {{if .Movies}}电影{{else}}剧集日历{{end}}</title>
   <link rel="stylesheet" href="/style.css">
-  {{if not .Movies}}<link rel="stylesheet" href="/drama.css"><link rel="icon" type="image/svg+xml" href="/drama-mark.svg">{{end}}
+  <link rel="stylesheet" href="/showtime.css"><link rel="icon" type="image/svg+xml" href="/drama-mark.svg">
   <script defer src="/posters.js"></script>
   <script defer src="/refresh.js"></script>
 </head>
-<body{{if not .Movies}} class="showtime"{{end}}>
-  <header class="mast wrap"><a class="brand" href="/">{{if .Movies}}<span aria-hidden="true">剧</span>{{else}}<img src="/drama-mark.svg" width="23" height="23" alt="">{{end}} 剧候</a><nav class="tabs" aria-label="内容分类"><a href="/" {{if not .Movies}}aria-current="page"{{end}}>{{if .Movies}}剧集{{else}}剧集日历{{end}}</a><a href="/?tab=movies" {{if .Movies}}aria-current="page"{{end}}>电影</a></nav>{{if not .Movies}}{{template "refresh-bar" .}}{{end}}</header>
+<body class="showtime">
+  <header class="mast wrap"><a class="brand" href="/"><img src="/drama-mark.svg" width="23" height="23" alt=""> 剧候</a><nav class="tabs" aria-label="内容分类"><a href="/" {{if not .Movies}}aria-current="page"{{end}}>剧集日历</a><a href="/?tab=movies" {{if .Movies}}aria-current="page"{{end}}>电影</a></nav>{{template "refresh-bar" .}}</header>
   <main class="wrap">
-    {{if .Movies}}{{template "refresh-bar" .}}{{end}}
-    {{if .Movies}}<nav class="toolbar sub-tabs" aria-label="电影分类"><a href="/?tab=movies" {{if .Theater}}aria-current="page"{{end}}>院线热映</a><a href="/?tab=movies&amp;section=streaming" {{if not .Theater}}aria-current="page"{{end}}>即将上流媒体</a></nav>
+    {{if .Movies}}
+    <div class="calendar-header"><p>剧候 / 电影排期</p><h1>电影</h1></div>
+    <nav class="film-tabs" aria-label="电影分类"><a href="/?tab=movies" {{if .Theater}}aria-current="page"{{end}}>院线热映</a><a href="/?tab=movies&amp;section=streaming" {{if not .Theater}}aria-current="page"{{end}}>即将上流媒体</a></nav>
     {{end}}
     {{if .Theater}}
-    <section class="shelf" aria-labelledby="theater-title">
-      <div class="section-title"><h1 id="theater-title">院线热映</h1><span>猫眼 · 北京今日排片，不代表全国场次</span></div>
-      {{if .Showing}}<ul class="grid">{{range .Showing}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">暂未核实到今日公映场次。</p>{{end}}
+    <section class="film-list" aria-labelledby="theater-title">
+      <div class="calendar-day"><h2 id="theater-title">北京今日排片</h2><span>{{len .Showing}} 部 · 猫眼</span></div>
+      {{if .Showing}}<ul class="grid film-grid">{{range .Showing}}{{template "film-card" .}}{{end}}</ul>{{else}}<p class="empty">暂未核实到今日公映场次。</p>{{end}}
     </section>
     {{else if .Calendar}}
     {{$calendar := .Calendar}}
@@ -35,9 +36,9 @@
       {{if $calendar.Remaining}}<ul class="grid drama-grid">{{range $calendar.Remaining}}{{template "drama-card" .}}{{end}}</ul>{{else if not $calendar.Spotlight}}<p class="empty">TMDB 暂无这一天的分集排期。</p>{{end}}
     </section>
     {{else}}
-    <section class="shelf" id="scheduled" aria-labelledby="scheduled-title">
-      <div class="section-title"><h1 id="scheduled-title">即将上流媒体</h1><span>只收录平台已公布的未来档期，不代表正片已上线</span></div>
-      {{if .Dated}}<ol class="timeline">{{range .Dated}}<li class="day"><h2>{{.Label}}</h2><ul class="grid">{{range .Cards}}{{template "card" .}}{{end}}</ul></li>{{end}}</ol>{{else}}<p class="empty">暂未核实到明确档期。</p>{{end}}
+    <section class="film-list" aria-labelledby="scheduled-title">
+      <div class="calendar-day"><h2 id="scheduled-title">流媒体档期</h2><span>只看已定档</span></div>
+      {{if .Dated}}{{range .Dated}}<section class="film-date" aria-label="{{.Label}}"><h3>{{.Label}}</h3><ul class="grid film-grid">{{range .Cards}}{{template "film-card" .}}{{end}}</ul></section>{{end}}{{else}}<p class="empty">暂未核实到明确档期。</p>{{end}}
     </section>
     {{end}}
     <footer class="foot">
@@ -77,19 +78,13 @@
   </a>
 </li>
 {{end}}
-{{define "card"}}
-<li class="card">
-  {{if .Page}}<a class="poster" href="{{.Page}}" target="_blank" rel="noopener" aria-label="查看《{{.Title}}》">{{else}}<div class="poster">{{end}}
-    <span class="placeholder" aria-hidden="true">{{.Title}}</span>
-    {{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async">{{end}}
+{{define "film-card"}}
+<li class="card film-card">
+  {{if .Page}}<a class="card-link card-picture" href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{if .ShowInfo}}查看《{{.Title}}》场次{{else}}查看《{{.Title}}》平台档期{{end}}">{{else}}<div class="card-picture">{{end}}
+    <span class="placeholder" aria-hidden="true">{{.Title}}</span>{{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async" width="420" height="630">{{end}}
   {{if .Page}}</a>{{else}}</div>{{end}}
-  <div class="card-details"><h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
-  <div class="meta">
-    <span class="logo-stack">{{range .Platforms}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener" title="{{.Name}} · {{if .Date}}{{.Date}}{{else}}待定档{{end}}">{{end}}<img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}">{{if .Page}}</a>{{end}}{{end}}</span>
-    {{if and (not .EpisodeRange) (eq (len .Platforms) 1)}}{{with index .Platforms 0}}{{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}{{end}}{{end}}
-  </div></div>
-  {{if .ShowInfo}}<p class="platform-dates">{{.ShowInfo}}</p>{{end}}
-  {{if .TMDBURL}}<p class="platform-dates"><a href="{{.TMDBURL}}" target="_blank" rel="noopener" aria-label="在 TMDB 查看《{{.Title}}》">TMDB ↗</a></p>{{end}}
-  {{if and (not .EpisodeRange) (gt (len .Platforms) 1)}}<ul class="platform-dates" aria-label="各平台档期">{{range .Platforms}}<li><img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}"> {{if .Date}}{{.Date}}{{else}}待定档{{end}}</li>{{end}}</ul>{{end}}
+  <div class="card-meta"><h3>{{.Title}}</h3>{{if .TMDBURL}}<a class="film-reference" href="{{.TMDBURL}}" target="_blank" rel="noopener" aria-label="在 TMDB 查看《{{.Title}}》">TMDB ↗</a>{{end}}</div>
+  {{if .ShowInfo}}<p class="film-screenings">{{.ShowInfo}}</p>{{with .Date}}<p class="film-release">公映 · {{.}}</p>{{end}}
+  {{else}}<ul class="film-platforms" aria-label="各平台档期">{{range .Platforms}}<li>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{end}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="17" height="17"><span>{{.Date}}</span>{{if .Page}}</a>{{end}}</li>{{end}}</ul>{{end}}
 </li>
 {{end}}
