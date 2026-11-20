@@ -7,6 +7,7 @@
 !episodes.go
 !refresh.go
 !film_history.go
+!digital_films.go
 !internal/
 !internal/**
 !web/

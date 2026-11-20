@@ -18,6 +18,7 @@ type card struct {
 	EpisodeRange  string
 	UpdateState   string
 	PremiereTimes []platformEntry
+	Digital       bool
 }
 
 func (c *card) useArtwork(a tmdb.Artwork) {
@@ -62,6 +63,7 @@ type pageView struct {
 	Calendar         *dramaCalendar
 	MovieCalendar    *dramaCalendar
 	ScheduleStatus   string
+	DigitalStatus    string
 }
 
 type listing struct {

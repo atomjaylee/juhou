@@ -96,6 +96,7 @@ func (tasks refreshTasks) scope(name string) []*refreshTask {
 	case "theater":
 		add(theaterSource.id)
 	case "streaming":
+		add(digitalSource.id)
 		for _, src := range sources {
 			if src.movies {
 				add(src.id)

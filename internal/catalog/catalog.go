@@ -22,6 +22,9 @@ type Item struct {
 	Movie          bool      `json:"movie,omitempty"`
 	MovieHistory   bool      `json:"movie_schedule_history,omitempty"`
 	Cast           []string  `json:"cast,omitempty"`
+	Directors      []string  `json:"directors,omitempty"`
+	FilmAccess     string    `json:"film_access,omitempty"`
+	VerifiedPage   string    `json:"verified_page,omitempty"`
 	ExcludedDrama  bool      `json:"excluded_drama,omitempty"`
 	ShowInfo       string    `json:"show_info,omitempty"`
 	ScreeningDay   string    `json:"screening_day,omitempty"`

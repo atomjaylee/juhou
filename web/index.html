@@ -36,7 +36,7 @@
     <section class="film-list" aria-labelledby="scheduled-title">
       {{template "week-picker" $calendar}}
       <div class="calendar-day"><h2 id="scheduled-title">{{$calendar.Selected.Label}} · 流媒体档期</h2><span>{{len $calendar.Selected.Cards}} 部已记录</span></div>
-      <p class="film-calendar-note">保留已记录的平台排期，不代表正片已上线。</p>
+      <p class="film-calendar-note">中国大陆 · 平台排期不代表正片已上线。{{if eq .DigitalStatus "stale"}}数字发行数据暂未更新。{{else if eq .DigitalStatus "pending"}}等待同步数字发行记录。{{end}}</p>
       {{if $calendar.Selected.Cards}}<ul class="grid film-grid">{{range $calendar.Selected.Cards}}{{template "film-card" .}}{{end}}</ul>{{else}}<p class="empty">这一天暂无已记录的流媒体档期。</p>{{end}}
     </section>
     {{end}}
@@ -89,11 +89,14 @@
 {{define "premiere-times"}}{{if .PremiereTimes}}<ul class="premiere-times" aria-label="平台公布的首播时间（北京时间）">{{range .PremiereTimes}}<li><a href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{.Name}}公布：北京时间 {{.Date}} 首播"><img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="17" height="17"><span>{{.Date}} 首播</span></a></li>{{end}}</ul>{{end}}{{end}}
 {{define "film-card"}}
 <li class="card film-card">
-  {{if .Page}}<a class="card-link card-picture" href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{if .ShowInfo}}查看《{{.Title}}》场次{{else}}查看《{{.Title}}》平台档期{{end}}">{{else}}<div class="card-picture">{{end}}
+  {{if .Page}}<a class="card-link card-picture" href="{{if .VerifiedPage}}{{.VerifiedPage}}{{else}}{{.Page}}{{end}}" target="_blank" rel="noopener" aria-label="{{if .ShowInfo}}查看《{{.Title}}》场次{{else if .VerifiedPage}}打开《{{.Title}}》爱奇艺正片{{else if .Digital}}查看《{{.Title}}》数字发行记录{{else}}查看《{{.Title}}》平台档期{{end}}">{{else}}<div class="card-picture">{{end}}
     <span class="placeholder" aria-hidden="true">{{.Title}}</span>{{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async" width="420" height="630">{{end}}
   {{if .Page}}</a>{{else}}</div>{{end}}
   <div class="card-meta"><h3>{{.Title}}</h3>{{if .TMDBURL}}<a class="film-reference" href="{{.TMDBURL}}" target="_blank" rel="noopener" aria-label="在 TMDB 查看《{{.Title}}》">TMDB ↗</a>{{end}}</div>
   {{if .ShowInfo}}<p class="film-screenings">{{.ShowInfo}}</p>{{with .Date}}<p class="film-release">公映 · {{.}}</p>{{end}}
-  {{else}}<ul class="film-platforms" aria-label="各平台档期">{{range .Platforms}}<li>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{end}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="17" height="17"><span>{{.Date}}</span>{{if .Page}}</a>{{end}}</li>{{end}}</ul>{{end}}
+  {{else}}
+    {{if .VerifiedPage}}<p class="film-screenings"><a href="{{.VerifiedPage}}" target="_blank" rel="noopener">爱奇艺正片 · {{.FilmAccess}} ↗</a></p>{{else if .Digital}}<p class="film-release">数字发行记录 · 正片未核实</p>{{end}}
+    {{if .Platforms}}<ul class="film-platforms" aria-label="各平台档期">{{range .Platforms}}<li>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{end}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="17" height="17"><span>{{.Date}}</span>{{if .Page}}</a>{{end}}</li>{{end}}</ul>{{end}}
+  {{end}}
 </li>
 {{end}}

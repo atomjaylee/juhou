@@ -52,7 +52,7 @@ var initialMovieHistory = map[string]catalog.Item{
 	"mango":       {ID: "823515", Title: "四渡", Movie: true, MovieHistory: true, Date: "2026年11月20日 10:00", Page: "https://www.mgtv.com/b/823515"},
 }
 
-func buildStreaming(snapshots []snapshot, now time.Time, requested string) pageView {
+func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, requested string) pageView {
 	byDay := map[time.Time][]snapshot{}
 	local := now.In(catalog.Beijing)
 	oldest := local.AddDate(0, 0, -movieLookback).Format(time.DateOnly)
@@ -92,8 +92,9 @@ func buildStreaming(snapshots []snapshot, now time.Time, requested string) pageV
 	for _, daily := range byDay {
 		dates = append(dates, buildView(daily, true, now).Dated...)
 	}
-	slices.SortFunc(dates, func(a, b dateGroup) int { return a.Day.Compare(b.Day) })
+	dates = mergeDigitalCalendar(dates, digital, now)
 	v := buildView(snapshots, true, now)
+	v.DigitalStatus = digital.Status
 	v.MovieCalendar = calendarByDate(dates, now, strings.TrimSpace(requested), movieLookback, "/?tab=movies&section=streaming&date=")
 	return v
 }

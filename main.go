@@ -41,6 +41,8 @@ type source struct {
 	fetch         func(context.Context, *http.Client, time.Time) ([]catalog.Item, error)
 }
 
+var digitalSource = source{id: "tmdb-digital", name: "TMDB 数字发行", url: tmdb.DigitalSource}
+
 var calendarSource = source{id: "tmdb-calendar", name: "TMDB 排期", url: tmdb.CalendarSource}
 
 var theaterSource = source{"maoyan", "猫眼", maoyan.Source, false, false, maoyan.Fetch}
@@ -113,7 +115,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id {
+	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id && src.id != digitalSource.id {
 		err = errors.New("empty source snapshot")
 	}
 	if err != nil {
@@ -282,7 +284,11 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 				}
 				snapshots = append(snapshots, s)
 			}
-			view = buildStreaming(snapshots, instant, r.URL.Query().Get("date"))
+			digital, ok := load(w, r, digitalSource, instant)
+			if !ok {
+				return
+			}
+			view = buildStreaming(snapshots, digital, instant, r.URL.Query().Get("date"))
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {
@@ -313,6 +319,15 @@ func main() {
 			return artwork.Calendar(ctx, now)
 		}
 		feeds = append(feeds, src)
+		digital := digitalSource
+		digital.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
+			items, err := artwork.DigitalMovies(ctx, now)
+			if err != nil {
+				return nil, err
+			}
+			return verifyDigitalMovies(ctx, c, items, now), nil
+		}
+		feeds = append(feeds, digital)
 	}
 	done := make(chan struct{}, len(feeds))
 	active := make(chan struct{}, 2)
@@ -331,7 +346,7 @@ func main() {
 						return nil, ctx.Err()
 					}
 					limit := 35 * time.Second
-					if src.id == calendarSource.id {
+					if src.id == calendarSource.id || src.id == digitalSource.id {
 						limit = 2 * time.Minute
 					}
 					fetchCtx, cancel := context.WithTimeout(ctx, limit)
