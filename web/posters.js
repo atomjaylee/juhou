@@ -8,7 +8,7 @@ function replaceBrokenPoster(img) {
   }
 }
 
-for (const img of document.querySelectorAll('.poster img')) {
+for (const img of document.querySelectorAll('.poster img, .feature-art img, .card-picture > img')) {
   img.addEventListener('error', () => replaceBrokenPoster(img));
   if (img.complete && img.naturalWidth === 0) replaceBrokenPoster(img);
 }

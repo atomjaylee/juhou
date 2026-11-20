@@ -133,6 +133,7 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		Type     string
 		Adult    bool
 		Poster   string `json:"poster_path"`
+		Backdrop string `json:"backdrop_path"`
 		Networks []struct{ ID int }
 		Keywords struct{ Results []struct{ ID int } }
 		Seasons  []seasonRef
@@ -173,6 +174,9 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		}
 		page := "https://www.themoviedb.org/" + root + "/season/" + number + "?language=zh-CN"
 		item := catalog.Item{ID: root + "/" + number, Title: show.Name, Page: page, Poster: (Artwork{ID: id, Path: show.Poster}).URL(), TMDBID: id, Season: ref.Number, Platforms: platforms}
+		if posterPath.MatchString(show.Backdrop) {
+			item.Backdrop = "https://image.tmdb.org/t/p/w1280" + show.Backdrop
+		}
 		seen := map[int]bool{}
 		for _, ep := range season.Episodes {
 			if ep.Number <= 0 || ep.Season != ref.Number || ep.Date < start || ep.Date > end || seen[ep.Number] {

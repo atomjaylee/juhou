@@ -60,7 +60,7 @@ func TestDramaCalendarKeepsEmptyDaysAndLaterPremieres(t *testing.T) {
 		{Day: date(time.January, 14), Cards: []card{{Item: catalog.Item{Title: "两周后更新"}, UpdateState: "已核实正片"}}},
 	}
 	first := calendarFor(groups, now, "")
-	if len(first.Days) != 7 || first.Days[0].URL != "/?date=2026-12-28" || first.Days[6].URL != "/?date=2027-01-03" || !first.Selected.Today || len(first.Selected.Cards) != 0 || first.PreviousURL != "/?date=2026-12-21" || first.NextURL != "/?date=2027-01-04" || len(first.OtherPremieres) != 1 || first.OtherPremieres[0].URL != "/?date=2027-01-01" {
+	if len(first.Days) != 7 || first.Days[0].URL != "/?date=2026-12-28" || first.Days[6].URL != "/?date=2027-01-03" || !first.Selected.Today || len(first.Selected.Cards) != 0 || first.PreviousURL != "/?date=2026-12-21" || first.NextURL != "/?date=2027-01-04" || first.Days[4].URL != "/?date=2027-01-01" || len(first.Days[4].Cards) != 1 {
 		t.Fatalf("unexpected default date strip: %+v", first)
 	}
 	for _, key := range []string{"2027-01-01", "2027-01-14"} {
@@ -70,6 +70,21 @@ func TestDramaCalendarKeepsEmptyDaysAndLaterPremieres(t *testing.T) {
 	}
 	if got := calendarFor(groups, now, "2026-12-20").Selected; !got.Today {
 		t.Fatalf("date outside lookback was selected: %+v", got)
+	}
+}
+
+func TestSpotlightPrefersNewDramaWithArtwork(t *testing.T) {
+	cards := []card{
+		{Item: catalog.Item{Title: "普通更新", Page: "https://example.com/1", Poster: "poster.jpg"}},
+		{Item: catalog.Item{Title: "无海报", Page: "https://example.com/2"}, UpdateState: "新剧"},
+		{Item: catalog.Item{Title: "新剧", Page: "https://example.com/3", Backdrop: "backdrop.jpg"}, UpdateState: "新剧"},
+	}
+	spotlight, rest := spotlightFor(cards)
+	if spotlight == nil || spotlight.Title != "新剧" || len(rest) != 2 || rest[0].Title != "普通更新" || cards[2].Title != "新剧" {
+		t.Fatalf("unexpected spotlight: %+v, remainder: %+v", spotlight, rest)
+	}
+	if missing, list := spotlightFor(cards[1:2]); missing != nil || len(list) != 1 {
+		t.Fatal("no-artwork drama must remain in the grid")
 	}
 }
 

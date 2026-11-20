@@ -1,0 +1,95 @@
+/* The drama calendar is independent of the film pages. */
+.showtime {
+  --bg:#181210; --surface:#251b17; --fg:#fff3e9; --muted:#cfb9aa; --accent:#ffba8a;
+  --cream:#ffe3cb; --lime:#e0ff4f; --gutter:clamp(15px,5vw,64px);
+  position:relative; display:flow-root; isolation:isolate; min-height:100vh; background:var(--bg); font-size:14px;
+}
+.showtime::before {
+  content:""; position:absolute; pointer-events:none; z-index:-2; inset:0 0 auto; height:min(710px,100%);
+  background:radial-gradient(ellipse 760px 310px at 50% 53%,#f47a36bf 0%,#ac421bc0 40%,#622a1890 64%,transparent 100%),linear-gradient(180deg,#24130d 0%,#391b11 40%,#2d1914 68%,#181210 94%);
+}
+.showtime .wrap {width:min(calc(100% - 2 * var(--gutter)),1060px)}
+.showtime .mast {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;width:min(calc(100% - 2 * var(--gutter)),650px);margin:15px auto 0;min-height:49px;padding-inline:11px;border:0;border-radius:12px;background:#fff0e211}
+.showtime .brand {min-height:44px;gap:7px;font-size:15px;font-weight:720;letter-spacing:.06em}
+.showtime .brand img {flex:none}
+.showtime .tabs {gap:14px;align-self:center;white-space:nowrap}
+.showtime .tabs a {border:0;min-height:44px;min-width:0;color:var(--muted);font-size:12px}
+.showtime .tabs a[aria-current],.showtime .tabs a:hover {color:var(--fg);font-weight:670}
+.showtime .refresh-bar {justify-self:end;min-height:0;margin:0;gap:5px;font-size:11px;flex-wrap:nowrap;white-space:nowrap}
+.showtime .refresh-status {max-width:9rem;overflow:hidden;text-overflow:ellipsis}
+.showtime .refresh-button {border:0;border-radius:7px;background:#ffe6d8;color:#351c10;min-height:35px;padding:0 8px;font-weight:650}
+.showtime .refresh-button:not(:disabled):hover {background:#fff1e9}
+.showtime [data-refresh-state="stale"] .refresh-countdown,.showtime [data-refresh-state="unavailable"] .refresh-button {color:#ff9a78}
+.showtime [data-refresh-state="unavailable"] .refresh-button {background:#723a2a}
+
+.calendar-header {text-align:center;padding:27px 0 14px}
+.calendar-header p {margin:0 0 4px;color:#f4c8af;font-size:12px;letter-spacing:.085em}
+.calendar-header h1 {margin:0;font-size:clamp(25px,3.2vw,40px);line-height:1.18;font-weight:715;letter-spacing:-.045em}
+.compact-week {width:min(100%,680px);margin:0 auto 17px;padding:4px;display:grid;grid-template-columns:129px minmax(0,1fr) auto;align-items:center;gap:6px;border-radius:10px;background:#2b1814ad;backdrop-filter:blur(12px)}
+.week-bar {display:grid;grid-template-columns:29px 1fr 29px;align-items:center;text-align:center;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.week-bar strong {white-space:nowrap;font-weight:550}
+.week-bar a,.week-bar span,.today-link,.calendar-strip a {display:grid;place-items:center;min-height:44px;border-radius:7px}
+.week-bar a,.week-bar span {font-size:20px;line-height:1;color:var(--fg)}
+.week-bar span {opacity:.28}
+.week-bar a:hover,.today-link:hover,.calendar-strip a:hover:not([aria-current]) {background:#ffe9dc19}
+.today-link {white-space:nowrap;padding-inline:7px;color:#ead0bf;font-size:11px}
+.calendar-strip {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.calendar-strip a {position:relative;min-width:0;align-content:center;padding:1px 0 4px;gap:1px;color:#ead0bf;font-size:10px;line-height:1.1}
+.calendar-strip strong {font-size:16px;color:#fff1e7;font-weight:700;font-variant-numeric:tabular-nums}
+.calendar-strip a[aria-current] {background:#ffe0c8;color:#79472d}
+.calendar-strip a[aria-current] strong {color:#2b160f}
+.calendar-strip i {position:absolute;left:50%;bottom:3px;transform:translateX(-50%);width:3px;height:3px;background:#f3a677;border-radius:50%}
+.calendar-strip a[aria-current] i {background:#a14723}
+
+.feature {position:relative;isolation:isolate;min-height:clamp(190px,18.5vw,247px);display:grid;align-items:center;border-radius:10px;overflow:hidden;background:#251713}
+.feature-art {position:absolute;inset:0;z-index:-2}
+.feature-art img {display:block;width:100%;height:100%;object-fit:cover;object-position:center 26%}
+.feature::after {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#251713 0%,#251713fa 22%,#251713cc 35%,#25171350 61%,#25171300 84%)}
+.feature--poster .feature-art {left:32%}
+.feature--poster .feature-art img {object-position:center 28%}
+.feature-content {padding:17px clamp(19px,4vw,32px);max-width:56%}
+.feature-tag {color:#ffd9c1;font-size:12px;font-weight:650}
+.feature h2 {margin:8px 0 6px;font-size:clamp(25px,3.5vw,43px);line-height:1.13;letter-spacing:-.04em;font-weight:730;overflow-wrap:anywhere}
+.feature-line {display:flex;align-items:center;gap:8px;margin:0;color:#f3d2be;font-size:12px}
+.feature-line strong {font-weight:600}
+.feature-link {display:inline-flex;align-items:center;min-height:44px;gap:7px;font-size:12px;font-weight:650}
+.logos {display:flex;flex:none}
+.logo {width:17px;height:17px;border-radius:4px;object-fit:contain;flex:none}
+.logo+.logo {margin-left:-4px}
+.new-band {display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--lime);color:#151b06;line-height:1;font-size:18px}
+.new-band b {font-weight:850}
+.new-band svg {height:15px;width:15px;flex:none}
+.feature-content .new-band {width:88px;min-height:25px;padding:0 7px;border-radius:4px;font-size:14px}
+.feature-content .new-band svg {width:12px;height:12px}
+
+.calendar-day {display:flex;justify-content:space-between;align-items:center;gap:8px;margin:17px 0 10px}
+.calendar-day h2 {margin:0;font-size:17px;font-weight:675}
+.calendar-day>span {color:var(--muted);font-size:12px;white-space:nowrap}
+.showtime .drama-grid {grid-template-columns:repeat(6,minmax(0,1fr));gap:17px 12px}
+.card-link {display:block;border-radius:8px;transition:transform .18s ease}
+.card-link:hover {transform:translateY(-2px)}
+.card-picture {display:grid;place-items:center;position:relative;aspect-ratio:2/3;border-radius:7px;overflow:hidden;background:var(--surface)}
+.card-picture>img {position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;transition:transform .2s ease}
+.card-link:hover .card-picture>img {transform:scale(1.025)}
+.card-picture.is-new {--band:33px}
+.card-picture.is-new>img {height:calc(100% - var(--band));top:var(--band);object-position:center 42%}
+.card-picture .new-band {position:absolute;inset:0 0 auto;z-index:1;height:var(--band);padding:0 9px}
+.card-meta {display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px}
+.drama-card h3 {margin:0;font-size:13px;line-height:1.35}
+.card-episodes {display:flex;justify-content:space-between;align-items:center;gap:5px;margin-top:3px;color:var(--muted);font-size:12px}
+.card-episodes b {color:var(--accent);font-weight:650;font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.showtime .empty {min-height:25vh;display:grid;place-items:center;border:0}
+.showtime .foot {margin-top:19px;padding:12px 0 20px;border:0;color:var(--muted);font-size:12px}
+
+@media(max-width:840px){.showtime .drama-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:620px){
+  .showtime::before{height:590px;background:radial-gradient(ellipse 290px 237px at 50% 50%,#e57235b9 0%,#9f411ec4 49%,transparent 100%),linear-gradient(180deg,#24130d 0%,#381b12 47%,#181210 100%)}
+  .showtime .mast{margin-top:9px;min-height:46px;gap:7px;padding-inline:8px;grid-template-columns:auto 1fr auto}
+  .showtime .brand{font-size:13px;gap:5px}.showtime .brand img{width:19px;height:19px}.showtime .tabs{justify-self:center;gap:9px}.showtime .tabs a{font-size:11px}
+  .showtime .refresh-bar{font-size:10px}.showtime .refresh-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .showtime .refresh-button{padding:0 5px;min-height:32px}.calendar-header{padding:17px 0 9px}.calendar-header p{font-size:11px}
+  .compact-week{grid-template-columns:1fr auto;gap:0;margin-bottom:10px;padding:0 4px 3px}.week-bar{grid-row:1;grid-column:1;justify-self:start;grid-template-columns:34px 1fr 34px}.today-link{grid-row:1;grid-column:2}.calendar-strip{grid-row:2;grid-column:1/-1}.week-bar a,.week-bar span,.today-link{min-height:36px}
+  .feature{display:flex;min-height:0;flex-direction:column}.feature-art,.feature--poster .feature-art{position:relative;inset:auto;order:-1;width:100%;aspect-ratio:2.75;z-index:auto}.feature-art img{position:absolute;inset:0;object-position:center 33%}.feature::after{display:none}.feature-content{padding:8px 11px 0;max-width:none}.feature h2{font-size:24px;margin:4px 0 5px}.feature-link{min-height:40px}
+  .calendar-day h2{font-size:15px}.showtime .drama-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 9px}.drama-card h3{font-size:12px}.card-episodes{font-size:11px}.card-picture.is-new{--band:30px}
+}
+@media(prefers-reduced-motion:reduce){.card-link,.card-link .card-picture>img{transition:none}.card-link:hover,.card-link:hover .card-picture>img{transform:none}}

@@ -32,7 +32,7 @@ func TestCalendarIncludesShortAndUnknownRuntimeButExcludesAIGenerated(t *testing
 			if q.Get("append_to_response") != "keywords" {
 				t.Error("AI-production metadata not requested")
 			}
-			body = fmt.Sprintf(`{"id":%s,"name":"样本剧","type":"Scripted","networks":[{"id":1631}],"seasons":[{"season_number":1,"air_date":"2026-10-10"},{"season_number":2,"air_date":"2026-12-05"}]}`, strings.TrimPrefix(r.URL.Path, "/3/tv/"))
+			body = fmt.Sprintf(`{"id":%s,"name":"样本剧","type":"Scripted","backdrop_path":"/real-background.jpg","networks":[{"id":1631}],"seasons":[{"season_number":1,"air_date":"2026-10-10"},{"season_number":2,"air_date":"2026-12-05"}]}`, strings.TrimPrefix(r.URL.Path, "/3/tv/"))
 		case "/3/tv/2/season/1":
 			body = `{"season_number":1,"episodes":[{"season_number":1,"episode_number":3,"air_date":"2026-11-19","runtime":null},{"season_number":1,"episode_number":4,"air_date":null},{"season_number":2,"episode_number":1,"air_date":"2026-11-19"}]}`
 		case "/3/tv/3/season/1":
@@ -46,7 +46,7 @@ func TestCalendarIncludesShortAndUnknownRuntimeButExcludesAIGenerated(t *testing
 	})}}
 	now := time.Date(2026, 11, 19, 19, 0, 0, 0, catalog.Beijing)
 	items, err := c.Calendar(context.Background(), now)
-	if err != nil || len(items) != 2 || items[0].TMDBID != 2 || items[1].TMDBID != 3 || items[0].Season != 1 || len(items[0].Episodes) != 1 || items[0].Episodes[0].Number != 3 || len(items[1].Episodes) != 1 || items[1].Episodes[0].Number != 2 {
+	if err != nil || len(items) != 2 || items[0].TMDBID != 2 || items[1].TMDBID != 3 || items[0].Season != 1 || len(items[0].Episodes) != 1 || items[0].Episodes[0].Number != 3 || len(items[1].Episodes) != 1 || items[1].Episodes[0].Number != 2 || items[0].Backdrop != "https://image.tmdb.org/t/p/w1280/real-background.jpg" {
 		t.Fatalf("unexpected results: %+v, %v", items, err)
 	}
 }

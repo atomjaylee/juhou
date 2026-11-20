@@ -6,16 +6,14 @@
   <meta name="referrer" content="no-referrer">
   <title>剧候 · {{if .Movies}}电影{{else}}剧集日历{{end}}</title>
   <link rel="stylesheet" href="/style.css">
+  {{if not .Movies}}<link rel="stylesheet" href="/drama.css"><link rel="icon" type="image/svg+xml" href="/drama-mark.svg">{{end}}
   <script defer src="/posters.js"></script>
   <script defer src="/refresh.js"></script>
 </head>
-<body>
-  <header class="mast wrap"><a class="brand" href="/"><span aria-hidden="true">剧</span> 剧候</a><nav class="tabs" aria-label="内容分类"><a href="/" {{if not .Movies}}aria-current="page"{{end}}>剧集</a><a href="/?tab=movies" {{if .Movies}}aria-current="page"{{end}}>电影</a></nav></header>
+<body{{if not .Movies}} class="showtime"{{end}}>
+  <header class="mast wrap"><a class="brand" href="/">{{if .Movies}}<span aria-hidden="true">剧</span>{{else}}<img src="/drama-mark.svg" width="23" height="23" alt="">{{end}} 剧候</a><nav class="tabs" aria-label="内容分类"><a href="/" {{if not .Movies}}aria-current="page"{{end}}>{{if .Movies}}剧集{{else}}剧集日历{{end}}</a><a href="/?tab=movies" {{if .Movies}}aria-current="page"{{end}}>电影</a></nav>{{if not .Movies}}{{template "refresh-bar" .}}{{end}}</header>
   <main class="wrap">
-    <div class="refresh-bar" data-refresh-scope="{{if .Theater}}theater{{else if .Movies}}streaming{{else}}drama{{end}}">
-      <span class="refresh-status" role="status">正在读取拉取计划…</span><span class="refresh-countdown" hidden></span>
-      <button class="refresh-button" type="button" disabled>立即拉取</button>
-    </div>
+    {{if .Movies}}{{template "refresh-bar" .}}{{end}}
     {{if .Movies}}<nav class="toolbar sub-tabs" aria-label="电影分类"><a href="/?tab=movies" {{if .Theater}}aria-current="page"{{end}}>院线热映</a><a href="/?tab=movies&amp;section=streaming" {{if not .Theater}}aria-current="page"{{end}}>即将上流媒体</a></nav>
     {{end}}
     {{if .Theater}}
@@ -26,14 +24,15 @@
     {{else if .Calendar}}
     {{$calendar := .Calendar}}
     <section class="drama-calendar" aria-labelledby="calendar-title">
-      <div class="calendar-header"><div><p class="calendar-kicker">剧候 / 分集更新</p><h1 id="calendar-title">剧集日历</h1><p>北京时间 · TMDB 逐集排期，不等于正片已上线</p></div><a class="today-link" href="/">回到今天</a></div>
+      <div class="calendar-header"><p class="calendar-kicker">剧候 / 播出时间表</p><h1 id="calendar-title">剧集日历</h1></div>
       <div class="week-panel compact-week">
         <nav class="week-bar" aria-label="切换周">{{if $calendar.PreviousURL}}<a href="{{$calendar.PreviousURL}}" aria-label="上一周">‹</a>{{else}}<span aria-hidden="true">‹</span>{{end}}<strong>{{$calendar.WeekLabel}}</strong>{{if $calendar.NextURL}}<a href="{{$calendar.NextURL}}" aria-label="下一周">›</a>{{else}}<span aria-hidden="true">›</span>{{end}}</nav>
         <nav class="calendar-strip" aria-label="选择日期">{{range $calendar.Days}}<a href="{{.URL}}" {{if .Current}}aria-current="date"{{end}} aria-label="{{.Label}} {{.Weekday}}{{if .Today}} 今天{{end}}，{{len .Cards}} 部"><span>{{if .Today}}今天{{else}}{{.Weekday}}{{end}}</span><strong>{{.Number}}</strong>{{if .Cards}}<i aria-hidden="true"></i>{{end}}</a>{{end}}</nav>
+        <a class="today-link" href="/">回到今天</a>
       </div>
-      <div class="calendar-day"><h2>{{$calendar.Selected.Label}} <small>{{$calendar.Selected.Weekday}}</small></h2><span>{{len $calendar.Selected.Cards}} 部有排期</span></div>
-      {{if $calendar.Selected.Cards}}<ul class="grid drama-grid">{{range $calendar.Selected.Cards}}{{template "card" .}}{{end}}</ul>{{else}}<p class="empty">TMDB 暂无这一天的分集排期。</p>{{end}}
-      {{if $calendar.OtherPremieres}}<section class="week-summary" aria-labelledby="week-summary-title"><h2 id="week-summary-title">这周其他排期</h2><ul>{{range $calendar.OtherPremieres}}<li><a href="{{.URL}}"><strong>{{.Label}} <small>{{.Weekday}}</small></strong><span>{{range .Cards}}<span>{{.Title}}</span> {{end}}</span><span aria-hidden="true">›</span></a></li>{{end}}</ul></section>{{end}}
+      {{with $calendar.Spotlight}}{{template "spotlight" .}}{{end}}
+      <div class="calendar-day"><h2>{{$calendar.Selected.Label}}排期</h2><span>{{len $calendar.Selected.Cards}} 部有排期</span></div>
+      {{if $calendar.Remaining}}<ul class="grid drama-grid">{{range $calendar.Remaining}}{{template "drama-card" .}}{{end}}</ul>{{else if not $calendar.Spotlight}}<p class="empty">TMDB 暂无这一天的分集排期。</p>{{end}}
     </section>
     {{else}}
     <section class="shelf" id="scheduled" aria-labelledby="scheduled-title">
@@ -50,13 +49,39 @@
   </main>
 </body>
 </html>
+{{define "refresh-bar"}}
+<div class="refresh-bar" data-refresh-scope="{{if .Theater}}theater{{else if .Movies}}streaming{{else}}drama{{end}}">
+  <span class="refresh-status" role="status">正在读取拉取计划…</span><span class="refresh-countdown" hidden></span>
+  <button class="refresh-button" type="button" disabled>立即拉取</button>
+</div>
+{{end}}
+{{define "new-band"}}<span class="new-band" title="{{.}}" aria-label="{{.}}"><b>新剧</b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20 20 4M8 4h12v12"/></svg></span>{{end}}
+{{define "drama-logos"}}<span class="logos">{{range .Platforms}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="17" height="17">{{end}}</span>{{end}}
+{{define "spotlight"}}
+<section class="feature{{if not .Backdrop}} feature--poster{{end}}" aria-labelledby="feature-title">
+  <div class="feature-art">{{if .Backdrop}}<img src="{{.Backdrop}}" {{if .Poster}}data-fallback="{{.Poster}}"{{end}} alt="" fetchpriority="high">{{else}}<img src="{{.Poster}}" alt="" fetchpriority="high">{{end}}</div>
+  <div class="feature-content">
+    {{if .UpdateState}}{{template "new-band" .UpdateState}}{{else}}<span class="feature-tag">当日排期</span>{{end}}
+    <h2 id="feature-title">{{.Title}}</h2>
+    <p class="feature-line">{{template "drama-logos" .}}<strong>第 {{.Season}} 季 · 第 {{.EpisodeRange}} 集</strong></p>
+    <a class="feature-link" href="{{.Page}}" target="_blank" rel="noopener">查看分集排期 <span aria-hidden="true">↗</span></a>
+  </div>
+</section>
+{{end}}
+{{define "drama-card"}}
+<li class="card drama-card" {{if .UpdateState}}data-premiere{{end}}>
+  <a class="card-link" href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{.Title}}，第 {{.Season}} 季，第 {{.EpisodeRange}} 集，查看 TMDB">
+    <span class="card-picture{{if .UpdateState}} is-new{{end}}"><span class="placeholder" aria-hidden="true">{{.Title}}</span>{{if .Poster}}<img src="{{.Poster}}" {{if .Fallback}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async" width="420" height="630">{{end}}{{if .UpdateState}}{{template "new-band" .UpdateState}}{{end}}</span>
+    <div class="card-meta"><h3>{{.Title}}</h3>{{template "drama-logos" .}}</div>
+    <div class="card-episodes"><span>第 {{.Season}} 季</span><b>{{.EpisodeRange}} 集</b></div>
+  </a>
+</li>
+{{end}}
 {{define "card"}}
-<li class="card{{if .EpisodeRange}} drama-card{{end}}{{if .UpdateState}} is-new{{end}}">
+<li class="card">
   {{if .Page}}<a class="poster" href="{{.Page}}" target="_blank" rel="noopener" aria-label="查看《{{.Title}}》">{{else}}<div class="poster">{{end}}
     <span class="placeholder" aria-hidden="true">{{.Title}}</span>
     {{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async">{{end}}
-    {{if .UpdateState}}<span class="premiere-badge" title="{{.UpdateState}}" aria-label="{{.UpdateState}}"><b>新剧</b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20 20 4M8 4h12v12"/></svg></span>{{end}}
-    {{if .EpisodeRange}}<span class="poster-episodes" aria-label="第 {{.Season}} 季，第 {{.EpisodeRange}} 集"><span class="episode-season"><b>{{.Season}}</b><span>季</span></span><span class="episode-number"><strong>{{.EpisodeRange}}</strong> 集</span></span>{{end}}
   {{if .Page}}</a>{{else}}</div>{{end}}
   <div class="card-details"><h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
   <div class="meta">

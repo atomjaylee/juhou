@@ -17,6 +17,7 @@ type Item struct {
 	RawDate        string    `json:"schedule_source_text,omitempty"`
 	Page           string    `json:"page_url,omitempty"`
 	Poster         string    `json:"poster_url,omitempty"`
+	Backdrop       string    `json:"backdrop_url,omitempty"`
 	Fallback       string    `json:"poster_fallback_url,omitempty"`
 	Movie          bool      `json:"movie,omitempty"`
 	Cast           []string  `json:"cast,omitempty"`

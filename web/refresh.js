@@ -13,7 +13,9 @@ if (refreshBar) {
     const busy = submitting || status.running;
     button.disabled = busy || performance.now() < canRequestAt;
     button.textContent = busy ? '拉取中…' : '立即拉取';
+    refreshBar.dataset.refreshState = busy ? 'busy' : status.failed ? 'stale' : 'ready';
     const text = busy ? '正在拉取当前页数据' : (status.failed ? '有来源未更新 · 下次自动拉取' : '下次自动拉取');
+    countdown.title = text;
     if (message.textContent !== text) message.textContent = text;
     countdown.hidden = busy;
     countdown.textContent = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
@@ -43,6 +45,7 @@ if (refreshBar) {
       if (controller.signal.aborted) return;
       submitting = false;
       status = undefined;
+      refreshBar.dataset.refreshState = 'unavailable';
       message.textContent = '暂时无法读取拉取状态';
       countdown.hidden = true;
       button.textContent = '立即拉取';

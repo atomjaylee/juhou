@@ -183,7 +183,7 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(assets, "web")
-	for _, path := range []string{"/style.css", "/posters.js", "/refresh.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png"} {
+	for _, path := range []string{"/style.css", "/drama.css", "/drama-mark.svg", "/posters.js", "/refresh.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png"} {
 		mux.Handle("GET "+path, http.FileServer(http.FS(static)))
 	}
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))

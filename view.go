@@ -195,7 +195,8 @@ type dramaCalendar struct {
 	Days                            []calendarDay
 	Selected                        calendarDay
 	WeekLabel, PreviousURL, NextURL string
-	OtherPremieres                  []calendarDay
+	Spotlight                       *card
+	Remaining                       []card
 }
 
 type calendarDay struct {
@@ -228,20 +229,19 @@ func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCale
 	shownStart := weekStart(selected)
 	shownEnd := shownStart.AddDate(0, 0, 6)
 	weekdays := [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
-	endLabel := shownEnd.Format("1月2日")
+	startLabel := shownStart.Format("01/02")
 	if shownEnd.Year() != shownStart.Year() {
-		endLabel = shownEnd.Format("2006年1月2日")
+		startLabel = shownStart.Format("2006/01/02")
 	}
-	calendar := &dramaCalendar{WeekLabel: shownStart.Format("2006年1月2日") + " – " + endLabel}
+	calendar := &dramaCalendar{WeekLabel: startLabel + " – " + shownEnd.Format("01/02")}
 	for day := shownStart; !day.After(shownEnd); day = day.AddDate(0, 0, 1) {
 		d := calendarDay{URL: link(day), Label: day.Format("1月2日"), Number: day.Format("2"), Weekday: weekdays[day.Weekday()], Current: day.Equal(selected), Today: day.Equal(today), Cards: byDay[day.Format(time.DateOnly)]}
 		calendar.Days = append(calendar.Days, d)
 		if d.Current {
 			calendar.Selected = d
-		} else if len(d.Cards) > 0 {
-			calendar.OtherPremieres = append(calendar.OtherPremieres, d)
 		}
 	}
+	calendar.Spotlight, calendar.Remaining = spotlightFor(calendar.Selected.Cards)
 	if shownStart.After(start) {
 		calendar.PreviousURL = link(shownStart.AddDate(0, 0, -7))
 	}
@@ -249,6 +249,23 @@ func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCale
 		calendar.NextURL = link(shownStart.AddDate(0, 0, 7))
 	}
 	return calendar
+}
+
+func spotlightFor(cards []card) (*card, []card) {
+	index := -1
+	for i, c := range cards {
+		if c.Page == "" || (c.Poster == "" && c.Backdrop == "") {
+			continue
+		}
+		if index == -1 || (cards[index].UpdateState == "" && c.UpdateState != "") {
+			index = i
+		}
+	}
+	if index == -1 {
+		return nil, cards
+	}
+	spotlight := cards[index]
+	return &spotlight, slices.Delete(slices.Clone(cards), index, index+1)
 }
 
 func futureSchedule(label string, reference, now time.Time) bool {
