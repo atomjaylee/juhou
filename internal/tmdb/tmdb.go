@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/rules"
 )
 
 type Artwork struct {
@@ -29,31 +30,12 @@ func (a Artwork) URL() string {
 	return "https://image.tmdb.org/t/p/w780" + a.Path
 }
 
-// Verified against TMDB and the platform title/cast or synopsis. The keys are
-// platform IDs, not titles, so a remake or unrelated work cannot inherit a poster.
-var verified = map[string]Artwork{
-	"iqiyi/4879274042147200":           {1604133, "/7L9ymMPeBo4hSPlBGPvlzO6102T.jpg"}, // 四渡
-	"mango/823515":                     {1604133, "/7L9ymMPeBo4hSPlBGPvlzO6102T.jpg"},
-	"youku-movie/ceda4323c0f44a5f883f": {1604133, "/7L9ymMPeBo4hSPlBGPvlzO6102T.jpg"},
-	"maoyan/1552906":                   {1439171, "/jfDFyAb9DW6QczgNeieSzPOz1cT.jpg"}, // 神探之痕迹
-	"maoyan/1563514":                   {1810158, "/rJIGUOU3xBAwYN0psHfy4vjRvz1.jpg"}, // 心迷宫之三重罪
-	"maoyan/1586199":                   {1423191, "/oLLEEUq7In4Ob731KpjrValqM4A.jpg"}, // 生化危机：爆发夜
-	"maoyan/1604748":                   {1563608, "/uofN38bDaG3qYeLoerXynlVRHRt.jpg"}, // 什么意思夫妇
-	"maoyan/1855087":                   {1603262, "/cWbDLsCIChns73qh5Gd6u2e5zQ4.jpg"}, // 珠穆朗玛：云中彼岸
-	"maoyan/1545360":                   {1368337, "/Aj0Uykxj0vhwVsyrRJka0aM3SP1.jpg"}, // 奥德赛
-	"maoyan/1462628":                   {1391021, "/2OJX7udqqpk5c82pXXdL2hnny0D.jpg"}, // 欢迎来龙餐馆
-	"maoyan/1566940":                   {1821748, "/5ceN7TJ27djX29YtPYvliik9e1T.jpg"}, // 我没错！
-	"maoyan/1292":                      {10376, "/bXk1kSDSiVPj06LtpESZK7C8HsL.jpg"},   // 海上钢琴师
-	"maoyan/246966":                    {245891, "/5m86tQWN5X1jJ8S3bKPE5D2Ahew.jpg"},  // 疾速追杀
-	"maoyan/1600025":                   {1707626, "/vSnLnMbXnSJWOLAGAEGqffZslO0.jpg"}, // 梦寻苏毗女儿国
-}
-
 func ForItem(source string, item catalog.Item) Artwork {
 	if !item.Movie {
 		return Artwork{}
 	}
-	if a, ok := verified[source+"/"+item.ID]; ok {
-		return a
+	if a, ok := rules.Poster(source + "/" + item.ID); ok {
+		return Artwork{a.ID, a.Path}
 	}
 	return Artwork{item.TMDBID, item.TMDBPosterPath}
 }

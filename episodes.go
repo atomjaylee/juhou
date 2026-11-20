@@ -12,6 +12,7 @@ import (
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
 	"github.com/atomjaylee/juhou/internal/mango"
+	"github.com/atomjaylee/juhou/internal/rules"
 	"github.com/atomjaylee/juhou/internal/tencent"
 	"github.com/atomjaylee/juhou/internal/youku"
 )
@@ -32,46 +33,67 @@ var episodeSources = []source{
 }
 
 func fetchEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
-	return fetchTracked(ctx, client, tencent.Episodes, []trackedDrama{
-		{"mzc002006266llu", "x41025f9wo7", "多喜一家人", tencentEpisodesURL, "https://pic5.iqiyipic.com/image/20260716/7b/12/a_101217618_m_601_260_360.webp"},
-		{"mzc002007ircemz", "h4102rct868", "玫瑰战争", "https://v.qq.com/x/cover/mzc002007ircemz/h4102rct868.html", "https://pic2.iqiyipic.com/image/20261109/db/b1/a_101784155_m_601_260_360.webp"},
-		{"mzc00200zsqz54y", "v4102cvlyfo", "走马上任", "https://v.qq.com/x/cover/mzc00200zsqz54y/v4102cvlyfo.html", "https://pic8.iqiyipic.com/image/20260530/57/6b/a_100844902_m_601_260_360.webp"},
-	})
+	return fetchPlatformEpisodes(ctx, client, "tencent", tencent.Episodes)
 }
 
-func fetchIqiyiEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
-	return iqiyi.DramaEpisodes(ctx, client, "5033289882239001", "折月亮")
+func fetchIqiyiEpisodes(ctx context.Context, client *http.Client, now time.Time) ([]catalog.Item, error) {
+	return fetchCachedEpisodes(ctx, client, "iqiyi", nil, now)
 }
 
 func fetchMangoEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
-	return fetchTracked(ctx, client, mango.Episodes, []trackedDrama{
-		{"860383", "24797483", "宝珠", mangoEpisodesURL, "https://0img.hitv.com/preview/sp_images/2026/11/16/202611160905200594784.jpg"},
-		{"817372", "24769759", "今天是太阳雨", "https://www.mgtv.com/h/817372.html", "https://2img.hitv.com/preview/sp_images/2025/12/09/202512091024118835026.jpg"},
+	return fetchPlatformEpisodes(ctx, client, "mango", mango.Episodes)
+}
+
+func fetchYoukuEpisodes(ctx context.Context, client *http.Client, now time.Time) ([]catalog.Item, error) {
+	return fetchCachedEpisodes(ctx, client, "youku", nil, now)
+}
+
+func fetchPlatformEpisodes(ctx context.Context, client *http.Client, platform string, fetch func(context.Context, *http.Client, string, string) ([]catalog.Episode, error)) ([]catalog.Item, error) {
+	return fetchTracks(rules.Tracks(platform), func(t rules.Track) (catalog.Item, error) {
+		ep, err := fetch(ctx, client, t.ID, t.Video)
+		return catalog.Item{ID: t.ID, Title: t.Title, Page: t.Page, Poster: t.Poster, Episodes: ep}, err
 	})
 }
 
-func fetchYoukuEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
-	return youku.DramaEpisodes(ctx, client, "aedc393daa324207acea", "谷雨", youkuEpisodesURL, "https://pic1.iqiyipic.com/image/20260517/66/b3/a_100826406_m_601_260_360.webp")
+func fetchCachedEpisodes(ctx context.Context, client *http.Client, platform string, previous []catalog.Item, now time.Time) ([]catalog.Item, error) {
+	return fetchTracks(rules.Tracks(platform), func(t rules.Track) (catalog.Item, error) {
+		var cached []catalog.Episode
+		if i := slices.IndexFunc(previous, func(p catalog.Item) bool { return p.ID == t.ID && !p.EvidenceStale }); i >= 0 {
+			cached = previous[i].Episodes
+		}
+		var items []catalog.Item
+		var err error
+		if platform == "iqiyi" {
+			items, err = iqiyi.DramaEpisodes(ctx, client, t.ID, t.Title, cached, now)
+		} else {
+			items, err = youku.DramaEpisodes(ctx, client, t.ID, t.Title, t.Page, t.Poster, cached, now)
+		}
+		if err != nil {
+			return catalog.Item{}, err
+		}
+		return items[0], nil
+	})
 }
 
-type trackedDrama struct{ id, video, title, page, poster string }
-
-func fetchTracked(ctx context.Context, client *http.Client, fetch func(context.Context, *http.Client, string, string) ([]catalog.Episode, error), tracks []trackedDrama) ([]catalog.Item, error) {
+func fetchTracks(tracks []rules.Track, fetch func(rules.Track) (catalog.Item, error)) ([]catalog.Item, error) {
 	var items []catalog.Item
 	var failures []string
 	var firstError error
 	for _, t := range tracks {
-		episodes, err := fetch(ctx, client, t.id, t.video)
+		item, err := fetch(t)
 		if err != nil {
-			failures = append(failures, t.id)
+			failures = append(failures, t.ID)
 			if firstError == nil {
-				firstError = fmt.Errorf("%s: %w", t.title, err)
+				firstError = fmt.Errorf("%s: %w", t.Title, err)
 			}
 			continue
 		}
-		items = append(items, catalog.Item{ID: t.id, Title: t.title, Page: t.page, Poster: t.poster, Episodes: episodes})
+		items = append(items, item)
 	}
 	if len(failures) != 0 {
+		if len(items) == 0 {
+			return nil, firstError
+		}
 		return items, &catalog.PartialError{FailedKeys: failures, Err: firstError}
 	}
 	return items, nil
@@ -82,6 +104,8 @@ func fetchTracked(ctx context.Context, client *http.Client, fetch func(context.C
 func recordEpisodeDays(current []catalog.Item, prior snapshot, now time.Time) {
 	today := now.In(catalog.Beijing).Format(time.DateOnly)
 	recent := prior.LastSuccess != nil && prior.LastSuccess.In(catalog.Beijing).Format(time.DateOnly) == today && now.Sub(*prior.LastSuccess) >= 0 && now.Sub(*prior.LastSuccess) <= 3*refreshInterval
+	const archiveAge = 30 * 24 * time.Hour
+	cutoff := now.Add(-archiveAge).Unix()
 	for i := range current {
 		item := &current[i]
 		index := slices.IndexFunc(prior.Items, func(p catalog.Item) bool { return p.ID == item.ID })
@@ -108,27 +132,26 @@ func recordEpisodeDays(current []catalog.Item, prior snapshot, now time.Time) {
 			} else if ep.Day == "" && recent && maxPrevious > 0 && ep.Number > maxPrevious {
 				ep.Day, ep.Observed = today, true
 			}
+			ep.LastSeen = now.Unix()
 			item.Episodes[j] = ep
 			delete(old, ep.Number)
 		}
 		// Older episodes can leave the current shelf; don't mistake a later
 		// return to the shelf for a new episode or erase their calendar record.
 		for _, ep := range old {
-			ep.Archived = true
-			item.Episodes = append(item.Episodes, ep)
+			if ep.LastSeen == 0 {
+				if d, err := time.ParseInLocation(time.DateOnly, ep.Day, catalog.Beijing); err == nil {
+					ep.LastSeen = d.Unix()
+				} else if prior.LastSuccess != nil {
+					ep.LastSeen = prior.LastSuccess.Unix()
+				}
+			}
+			if ep.LastSeen >= cutoff {
+				ep.Archived = true
+				item.Episodes = append(item.Episodes, ep)
+			}
 		}
 	}
-}
-
-// Verified show identities for linking the tracked official lists to TMDB season 1.
-var episodeTMDBID = map[string]int64{
-	"tencent-episodes/mzc002006266llu":    294498,
-	"tencent-episodes/mzc002007ircemz":    299276,
-	"tencent-episodes/mzc00200zsqz54y":    275297,
-	"iqiyi-episodes/5033289882239001":     270431,
-	"mango-episodes/860383":               318349,
-	"mango-episodes/817372":               307853,
-	"youku-episodes/aedc393daa324207acea": 279155,
 }
 
 func episodeRange(numbers []int) string {
@@ -149,12 +172,6 @@ func episodeRange(numbers []int) string {
 	return strings.Join(labels, "、")
 }
 
-var verifiedPremiereIDs = map[string]int64{
-	"iqiyi/3190714930072901":     203483, // 两京十五日
-	"youku/cecdae482cad4e049926": 270429, // 无声的回响
-	"mango/860383":               318349, // 宝珠
-}
-
 func premiereTime(show catalog.Item, src source, snap snapshot, day time.Time) (platformEntry, bool) {
 	if snap.Status != "ok" || snap.LastSuccess == nil || !slices.Contains(show.Platforms, src.id) {
 		return platformEntry{}, false
@@ -164,7 +181,7 @@ func premiereTime(show catalog.Item, src source, snap snapshot, day time.Time) (
 		if item.Movie || item.Title != show.Title || item.Page == "" {
 			continue
 		}
-		verified := verifiedPremiereIDs[src.id+"/"+item.ID]
+		verified := rules.PremiereID(src.id + "/" + item.ID)
 		if verified != show.TMDBID {
 			if verified != 0 || !sameWork(listing{Item: show, platform: platformEntry{ID: "tmdb"}}, listing{Item: item, platform: platformEntry{ID: src.id}}) {
 				continue
@@ -191,7 +208,7 @@ func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]s
 		}
 		src := episodeSources[i]
 		for _, item := range snap.Items {
-			id := episodeTMDBID[src.id+"/"+item.ID]
+			id := rules.EpisodeID(src.id + "/" + item.ID)
 			if id > 0 && !item.EvidenceStale && item.Page != "" && slices.ContainsFunc(item.Episodes, func(ep catalog.Episode) bool { return ep.Number == 1 && !ep.Archived }) {
 				if firstEpisodes[id] == nil {
 					firstEpisodes[id] = map[string]string{}
@@ -246,5 +263,10 @@ func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]s
 		dates = append(dates, dateGroup{Day: day, Cards: cards})
 	}
 	slices.SortFunc(dates, func(a, b dateGroup) int { return a.Day.Compare(b.Day) })
-	return pageView{Calendar: calendarFor(dates, now, requested), ScheduleStatus: schedule.Status}
+	var exclusions []rules.Exclusion
+	for _, e := range rules.Exclusions() {
+		exclusions = append(exclusions, e)
+	}
+	slices.SortFunc(exclusions, func(a, b rules.Exclusion) int { return strings.Compare(a.Title, b.Title) })
+	return pageView{Calendar: calendarFor(dates, now, requested), ScheduleStatus: schedule.Status, Excluded: exclusions}
 }

@@ -1,0 +1,206 @@
+{
+  "tracks": {
+    "tencent": [
+      {
+        "id": "mzc002006266llu",
+        "video": "x41025f9wo7",
+        "title": "多喜一家人",
+        "page": "https://v.qq.com/x/cover/mzc002006266llu/x41025f9wo7.html",
+        "poster": "https://pic5.iqiyipic.com/image/20260716/7b/12/a_101217618_m_601_260_360.webp"
+      },
+      {
+        "id": "mzc002007ircemz",
+        "video": "h4102rct868",
+        "title": "玫瑰战争",
+        "page": "https://v.qq.com/x/cover/mzc002007ircemz/h4102rct868.html",
+        "poster": "https://pic2.iqiyipic.com/image/20261109/db/b1/a_101784155_m_601_260_360.webp"
+      },
+      {
+        "id": "mzc00200zsqz54y",
+        "video": "v4102cvlyfo",
+        "title": "走马上任",
+        "page": "https://v.qq.com/x/cover/mzc00200zsqz54y/v4102cvlyfo.html",
+        "poster": "https://pic8.iqiyipic.com/image/20260530/57/6b/a_100844902_m_601_260_360.webp"
+      }
+    ],
+    "mango": [
+      {
+        "id": "860383",
+        "video": "24797483",
+        "title": "宝珠",
+        "page": "https://www.mgtv.com/b/860383/24797483.html",
+        "poster": "https://0img.hitv.com/preview/sp_images/2026/11/16/202611160905200594784.jpg"
+      },
+      {
+        "id": "817372",
+        "video": "24769759",
+        "title": "今天是太阳雨",
+        "page": "https://www.mgtv.com/h/817372.html",
+        "poster": "https://2img.hitv.com/preview/sp_images/2025/12/09/202512091024118835026.jpg"
+      }
+    ],
+    "iqiyi": [
+      {
+        "id": "5033289882239001",
+        "title": "折月亮",
+        "page": "https://www.iqiyi.com/v_1nj820ys5vg.html"
+      }
+    ],
+    "youku": [
+      {
+        "id": "aedc393daa324207acea",
+        "title": "谷雨",
+        "page": "https://v.youku.com/v_show/id_XNjU4NDA0NjMwNA==.html",
+        "poster": "https://pic1.iqiyipic.com/image/20260517/66/b3/a_100826406_m_601_260_360.webp"
+      }
+    ]
+  },
+  "episode_tmdb_ids": {
+    "tencent-episodes/mzc002006266llu": 294498,
+    "tencent-episodes/mzc002007ircemz": 299276,
+    "tencent-episodes/mzc00200zsqz54y": 275297,
+    "iqiyi-episodes/5033289882239001": 270431,
+    "mango-episodes/860383": 318349,
+    "mango-episodes/817372": 307853,
+    "youku-episodes/aedc393daa324207acea": 279155
+  },
+  "premiere_tmdb_ids": {
+    "iqiyi/3190714930072901": 203483,
+    "youku/cecdae482cad4e049926": 270429,
+    "mango/860383": 318349
+  },
+  "exclusions": {
+    "iqiyi/5695878872450501": {
+      "title": "超能足球",
+      "reason": "官方预告标注动画微短剧备案"
+    },
+    "iqiyi/2688559109420501": {
+      "title": "百草追凶",
+      "reason": "平台分类有冲突，真人剧格式待核实"
+    },
+    "iqiyi/2897924395674301": {
+      "title": "这里是火星",
+      "reason": "平台分类有冲突，真人剧格式待核实"
+    },
+    "iqiyi/1375413616741301": {
+      "title": "天地男儿",
+      "reason": "平台分类有冲突，真人剧格式待核实"
+    },
+    "iqiyi/5536247868759801": {
+      "title": "生化危机9420",
+      "reason": "平台分类有冲突，真人剧格式待核实"
+    },
+    "iqiyi/5241050836803501": {
+      "title": "怒火觉醒",
+      "reason": "平台分类有冲突，真人剧格式待核实"
+    },
+    "iqiyi/1691466960731101": {
+      "title": "杀敌",
+      "reason": "平台分类有冲突，真人剧格式待核实"
+    },
+    "tmdb/331441": {
+      "title": "大千小镇",
+      "reason": "爱奇艺分类为动画，TMDB 缺类型标记"
+    },
+    "tmdb/342148": {
+      "title": "李哪吒上学记",
+      "reason": "爱奇艺分类为少儿综艺，TMDB 缺类型标记"
+    }
+  },
+  "artwork": {
+    "iqiyi/4879274042147200": {
+      "id": 1604133,
+      "path": "/7L9ymMPeBo4hSPlBGPvlzO6102T.jpg"
+    },
+    "mango/823515": {
+      "id": 1604133,
+      "path": "/7L9ymMPeBo4hSPlBGPvlzO6102T.jpg"
+    },
+    "youku-movie/ceda4323c0f44a5f883f": {
+      "id": 1604133,
+      "path": "/7L9ymMPeBo4hSPlBGPvlzO6102T.jpg"
+    },
+    "maoyan/1552906": {
+      "id": 1439171,
+      "path": "/jfDFyAb9DW6QczgNeieSzPOz1cT.jpg"
+    },
+    "maoyan/1563514": {
+      "id": 1810158,
+      "path": "/rJIGUOU3xBAwYN0psHfy4vjRvz1.jpg"
+    },
+    "maoyan/1586199": {
+      "id": 1423191,
+      "path": "/oLLEEUq7In4Ob731KpjrValqM4A.jpg"
+    },
+    "maoyan/1604748": {
+      "id": 1563608,
+      "path": "/uofN38bDaG3qYeLoerXynlVRHRt.jpg"
+    },
+    "maoyan/1855087": {
+      "id": 1603262,
+      "path": "/cWbDLsCIChns73qh5Gd6u2e5zQ4.jpg"
+    },
+    "maoyan/1545360": {
+      "id": 1368337,
+      "path": "/Aj0Uykxj0vhwVsyrRJka0aM3SP1.jpg"
+    },
+    "maoyan/1462628": {
+      "id": 1391021,
+      "path": "/2OJX7udqqpk5c82pXXdL2hnny0D.jpg"
+    },
+    "maoyan/1566940": {
+      "id": 1821748,
+      "path": "/5ceN7TJ27djX29YtPYvliik9e1T.jpg"
+    },
+    "maoyan/1292": {
+      "id": 10376,
+      "path": "/bXk1kSDSiVPj06LtpESZK7C8HsL.jpg"
+    },
+    "maoyan/246966": {
+      "id": 245891,
+      "path": "/5m86tQWN5X1jJ8S3bKPE5D2Ahew.jpg"
+    },
+    "maoyan/1600025": {
+      "id": 1707626,
+      "path": "/vSnLnMbXnSJWOLAGAEGqffZslO0.jpg"
+    }
+  },
+  "movie_matches": {
+    "iqiyi/4879274042147200": "四渡",
+    "mango/823515": "四渡",
+    "youku-movie/ceda4323c0f44a5f883f": "四渡"
+  },
+  "movie_history": {
+    "iqiyi": {
+      "id": "4879274042147200",
+      "title": "四渡",
+      "scheduled_display": "2026年11月20日",
+      "page_url": "https://www.iqiyi.com/v_1ut79augwv4.html",
+      "movie": true,
+      "movie_schedule_history": true
+    },
+    "youku-movie": {
+      "id": "ceda4323c0f44a5f883f",
+      "title": "四渡",
+      "scheduled_display": "2026年11月20日 10:00",
+      "page_url": "https://v.youku.com/video?s=ceda4323c0f44a5f883f",
+      "movie": true,
+      "movie_schedule_history": true
+    },
+    "mango": {
+      "id": "823515",
+      "title": "四渡",
+      "scheduled_display": "2026年11月20日 10:00",
+      "page_url": "https://www.mgtv.com/b/823515",
+      "movie": true,
+      "movie_schedule_history": true
+    }
+  },
+  "verified_iqiyi_movies": {
+    "1082900": 8226712124414800,
+    "1604133": 4879274042147200,
+    "1828486": 4230321872282600,
+    "1829110": 8000501356513300,
+    "1314481": 1625689363975700
+  }
+}

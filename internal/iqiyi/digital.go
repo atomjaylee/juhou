@@ -11,19 +11,11 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/rules"
 )
 
-// These exact IDs were verified against the director, credits and synopsis.
-var mainlandMovies = map[int64]int64{
-	1082900: 8226712124414800, // 爱的暂停键
-	1604133: 4879274042147200, // 四渡
-	1828486: 4230321872282600, // 生死制暴
-	1829110: 8000501356513300, // 天机俑士
-	1314481: 1625689363975700, // 穿普拉达的女王2
-}
-
 func VerifyMainlandMovie(ctx context.Context, client *http.Client, item catalog.Item, now time.Time) (catalog.Item, bool, error) {
-	id := mainlandMovies[item.TMDBID]
+	id := rules.IQiyiMovie(item.TMDBID)
 	if id == 0 {
 		var err error
 		id, err = findDigitalMovie(ctx, client, item)

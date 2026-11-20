@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/rules"
 	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
@@ -66,6 +67,7 @@ type pageView struct {
 	MovieCalendar    *dramaCalendar
 	ScheduleStatus   string
 	DigitalStatus    string
+	Excluded         []rules.Exclusion
 }
 
 type listing struct {
@@ -74,18 +76,11 @@ type listing struct {
 	checked  time.Time
 }
 
-// The official listings for 四渡 identify the same film by plot and official trailers.
-var confirmedMatches = map[string]string{
-	"iqiyi/4879274042147200":           "四渡",
-	"youku-movie/ceda4323c0f44a5f883f": "四渡",
-	"mango/823515":                     "四渡",
-}
-
 func sameWork(a, b listing) bool {
 	if a.platform.ID == b.platform.ID || a.Movie != b.Movie || a.Title != b.Title {
 		return false
 	}
-	if match := confirmedMatches[a.platform.ID+"/"+a.ID]; match != "" && match == confirmedMatches[b.platform.ID+"/"+b.ID] {
+	if match := rules.Match(a.platform.ID + "/" + a.ID); match != "" && match == rules.Match(b.platform.ID+"/"+b.ID) {
 		return true
 	}
 	shared := map[string]bool{}
@@ -131,6 +126,14 @@ func mergeListings(rows []listing) [][]listing {
 	return groups
 }
 
+func statusFor(src source, snap snapshot) sourceStatus {
+	status := sourceStatus{Name: src.name, Logo: "/logos/" + strings.TrimSuffix(src.id, "-movie") + ".png", URL: src.url, Status: snap.Status}
+	if snap.LastSuccess != nil {
+		status.Updated = snap.LastSuccess.In(catalog.Beijing).Format("01月02日 15:04")
+	}
+	return status
+}
+
 func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 	v := pageView{Movies: movies}
 	var rows []listing
@@ -139,12 +142,11 @@ func buildView(snapshots []snapshot, movies bool, now time.Time) pageView {
 		if (movies && !src.movies) || (!movies && !src.drama) {
 			continue
 		}
-		logo := "/logos/" + strings.TrimSuffix(src.id, "-movie") + ".png"
-		status := sourceStatus{Name: src.name, Logo: logo, URL: src.url, Status: snap.Status}
+		status := statusFor(src, snap)
+		logo := status.Logo
 		reference := now
 		if snap.LastSuccess != nil {
 			reference = *snap.LastSuccess
-			status.Updated = reference.In(catalog.Beijing).Format("01月02日 15:04")
 		}
 		v.Sources = append(v.Sources, status)
 		for _, item := range snap.Items {

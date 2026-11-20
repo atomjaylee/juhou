@@ -14,7 +14,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-func DramaEpisodes(ctx context.Context, client *http.Client, showID, title, watchURL, poster string) ([]catalog.Item, error) {
+func DramaEpisodes(ctx context.Context, client *http.Client, showID, title, watchURL, poster string, previous []catalog.Episode, now time.Time) ([]catalog.Item, error) {
 	body, err := readWatchPage(ctx, client, watchURL)
 	if err != nil {
 		return nil, err
@@ -33,28 +33,34 @@ func DramaEpisodes(ctx context.Context, client *http.Client, showID, title, watc
 		maxNumber = max(maxNumber, n)
 	}
 	seen := map[int]bool{}
+	cache := catalog.EpisodeDetails(previous)
 	for _, m := range matches {
 		n, _ := strconv.Atoi(m[1])
 		if n < max(1, maxNumber-11) || seen[n] {
 			continue
 		}
 		seen[n] = true
+		var access string
+		switch m[2] {
+		case "VIP":
+			access = "会员"
+		case "SVIP":
+			access = "SVIP"
+		case "":
+		default:
+			access = "付费条件见平台"
+		}
+		if cached := cache[n]; catalog.ReuseEpisode(cached, m[3], n, maxNumber, now) {
+			cached.Access = access
+			item.Episodes = append(item.Episodes, cached)
+			continue
+		}
 		page, err := readWatchPage(ctx, client, "https://v.youku.com/v_show/id_"+m[3]+".html")
 		if err != nil {
 			return nil, err
 		}
 		if day, ok := publishedEpisode(page, title, n); ok {
-			var access string
-			switch m[2] {
-			case "VIP":
-				access = "会员"
-			case "SVIP":
-				access = "SVIP"
-			case "":
-			default:
-				access = "付费条件见平台"
-			}
-			item.Episodes = append(item.Episodes, catalog.Episode{Number: n, Access: access, Day: day})
+			item.Episodes = append(item.Episodes, catalog.Episode{Number: n, Access: access, Day: day, VideoKey: m[3], CheckedAt: now.Unix()})
 		}
 	}
 	if len(item.Episodes) == 0 {

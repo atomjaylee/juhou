@@ -11,9 +11,12 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -23,6 +26,7 @@ import (
 	"github.com/atomjaylee/juhou/internal/iqiyi"
 	"github.com/atomjaylee/juhou/internal/mango"
 	"github.com/atomjaylee/juhou/internal/maoyan"
+	"github.com/atomjaylee/juhou/internal/rules"
 	"github.com/atomjaylee/juhou/internal/tencent"
 	"github.com/atomjaylee/juhou/internal/tmdb"
 	"github.com/atomjaylee/juhou/internal/youku"
@@ -73,11 +77,28 @@ type snapshot struct {
 }
 
 func openDB(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path)
+	dsn := path
+	if path != ":memory:" {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		u := url.URL{Scheme: "file", Path: absolute, RawQuery: "_pragma=busy_timeout%285000%29"}
+		dsn = u.String()
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	if path != ":memory:" {
+		var mode string
+		if err := db.QueryRow(`PRAGMA journal_mode=WAL`).Scan(&mode); err != nil || !strings.EqualFold(mode, "wal") {
+			db.Close()
+			return nil, fmt.Errorf("enable SQLite WAL (mode %q): %v", mode, err)
+		}
+		db.SetMaxOpenConns(4)
+	}
 	if err := setupDB(db); err != nil {
 		db.Close()
 		return nil, err
@@ -120,7 +141,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	}
 	var partial *catalog.PartialError
 	isPartial := errors.As(err, &partial)
-	if err != nil && !isPartial {
+	if err != nil && (!isPartial || len(items) == 0) {
 		_, saveErr := db.ExecContext(ctx, `INSERT INTO source_snapshot (id, failed) VALUES (?, 1)
 			ON CONFLICT(id) DO UPDATE SET failed = 1`, src.id)
 		return errors.Join(err, saveErr)
@@ -215,7 +236,7 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 	}
 	items := s.Items[:0]
 	for _, item := range s.Items {
-		if item.Movie || (!item.ExcludedDrama && (src.id != "iqiyi" || iqiyi.IncludeDrama(item.ID))) {
+		if item.Movie || (!item.ExcludedDrama && !rules.Excluded(src.id+"/"+item.ID)) {
 			items = append(items, item)
 		}
 	}
@@ -342,8 +363,16 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:18081", "HTTP listen address")
 	path := flag.String("db", "juhou.db", "SQLite database path")
+	rulePath := flag.String("rules", os.Getenv("JUHOU_RULES"), "optional verified rules JSON")
 	flag.Parse()
 
+	if err := rules.Load(*rulePath); err != nil {
+		log.Fatalf("load verified rules: %v", err)
+	}
+	host, _, _ := net.SplitHostPort(*addr)
+	if host != "localhost" && !net.ParseIP(host).IsLoopback() {
+		log.Printf("WARNING: %s is not loopback; Juhou has no built-in authentication. Keep Docker port publishing bound to 127.0.0.1 or use an authenticated proxy.", *addr)
+	}
 	db, err := openDB(*path)
 	if err != nil {
 		log.Fatal(err)
@@ -392,7 +421,19 @@ func main() {
 						limit = 2 * time.Minute
 					}
 					fetchCtx, cancel := context.WithTimeout(ctx, limit)
-					items, err := src.fetch(fetchCtx, client, time.Now())
+					instant := time.Now()
+					var items []catalog.Item
+					var err error
+					switch src.id {
+					case "iqiyi-episodes", "youku-episodes":
+						var previous snapshot
+						previous, err = readSnapshot(fetchCtx, db, src, instant)
+						if err == nil {
+							items, err = fetchCachedEpisodes(fetchCtx, client, strings.TrimSuffix(src.id, "-episodes"), previous.Items, instant)
+						}
+					default:
+						items, err = src.fetch(fetchCtx, client, instant)
+					}
 					cancel()
 					if err == nil && (src.movies || src.id == theaterSource.id) {
 						artCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

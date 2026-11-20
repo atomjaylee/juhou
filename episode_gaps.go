@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/rules"
 )
 
 // Add only officially dated episodes that TMDB does not date at all. An
@@ -31,7 +32,7 @@ func addOfficialEpisodeGaps(groups map[time.Time][]card, snapshots []snapshot, s
 		src := episodeSources[i]
 		platform := strings.TrimSuffix(src.id, "-episodes")
 		for _, item := range snap.Items {
-			id := episodeTMDBID[src.id+"/"+item.ID]
+			id := rules.EpisodeID(src.id + "/" + item.ID)
 			if id == 0 || item.EvidenceStale || item.Page == "" {
 				continue
 			}

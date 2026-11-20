@@ -15,7 +15,7 @@ import (
 
 // The search index provides video IDs. Only the play metadata of a matching
 // full episode provides its publication date; the search snippet does not.
-func DramaEpisodes(ctx context.Context, client *http.Client, albumID, title string) ([]catalog.Item, error) {
+func DramaEpisodes(ctx context.Context, client *http.Client, albumID, title string, previous []catalog.Episode, now time.Time) ([]catalog.Item, error) {
 	var search struct {
 		Data struct {
 			Templates []struct {
@@ -44,6 +44,13 @@ func DramaEpisodes(ctx context.Context, client *http.Client, albumID, title stri
 		}
 		item := catalog.Item{ID: albumID, Title: title, Page: catalog.TrustedURL(a.Page, "iqiyi.com"), Poster: catalog.TrustedURL(a.Image, "iqiyipic.com")}
 		seen := map[int]bool{}
+		latest := 0
+		for _, video := range a.Videos {
+			if n, err := strconv.Atoi(video.Number); err == nil && video.ID > 0 {
+				latest = max(latest, n)
+			}
+		}
+		cache := catalog.EpisodeDetails(previous)
 		for _, video := range a.Videos {
 			n, err := strconv.Atoi(video.Number)
 			if err != nil || n < 1 || video.ID < 1 || seen[n] {
@@ -53,11 +60,17 @@ func DramaEpisodes(ctx context.Context, client *http.Client, albumID, title stri
 			if len(seen) > 40 {
 				return nil, fmt.Errorf("too many iQiyi episode IDs")
 			}
+			key := strconv.FormatInt(video.ID, 10)
+			if cached := cache[n]; catalog.ReuseEpisode(cached, key, n, latest, now) {
+				item.Episodes = append(item.Episodes, cached)
+				continue
+			}
 			ep, err := episodeMetadata(ctx, client, a.ID, video.ID, n)
 			if err != nil {
 				return nil, err
 			}
 			if ep.Number > 0 {
+				ep.VideoKey, ep.CheckedAt = key, now.Unix()
 				item.Episodes = append(item.Episodes, ep)
 			}
 		}

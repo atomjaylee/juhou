@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/rules"
 )
 
 const CalendarSource = "https://www.themoviedb.org/tv/on-the-air?view=calendar"
@@ -21,10 +22,6 @@ var excludedGenres = []int{16, 99, 10762, 10763, 10764, 10767}
 
 // TMDB keywords for AI-generated media, not for stories about AI.
 var generatedKeywords = []int{374887, 385701, 386289, 372737}
-
-// These entries lack TMDB genre tags; their official iQiyi pages classify
-// 大千小镇 as animation and 李哪吒上学记 as children's variety.
-var nonDramaOverrides = []int64{331441, 342148}
 
 type seasonRef struct {
 	Number int    `json:"season_number"`
@@ -132,7 +129,7 @@ func (c *Client) discoverCalendar(ctx context.Context, start, end string) ([]int
 }
 
 func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string) ([]catalog.Item, error) {
-	if slices.Contains(nonDramaOverrides, id) {
+	if rules.TMDBExcluded(id) {
 		return nil, nil
 	}
 	root := "tv/" + strconv.FormatInt(id, 10)

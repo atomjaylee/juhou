@@ -47,6 +47,9 @@ type Episode struct {
 	AccessOnDay *string `json:",omitempty"`
 	Archived    bool    `json:",omitempty"`
 	Observed    bool    `json:",omitempty"`
+	VideoKey    string  `json:",omitempty"`
+	CheckedAt   int64   `json:",omitempty"`
+	LastSeen    int64   `json:",omitempty"`
 }
 
 func NonLongDrama(category string) bool {

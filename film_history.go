@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/rules"
 )
 
 const movieLookback = 14
@@ -67,14 +68,6 @@ func preciseFilmDate(label string, reference time.Time) (string, time.Time, bool
 	return day.Format("2006年1月2日 15:04"), day, true
 }
 
-// The first archived release was verified against all three official listings
-// before this history was added. These are scheduled dates, not playback proof.
-var initialMovieHistory = map[string]catalog.Item{
-	"iqiyi":       {ID: "4879274042147200", Title: "四渡", Movie: true, MovieHistory: true, Date: "2026年11月20日", Page: "https://www.iqiyi.com/v_1ut79augwv4.html"},
-	"youku-movie": {ID: "ceda4323c0f44a5f883f", Title: "四渡", Movie: true, MovieHistory: true, Date: "2026年11月20日 10:00", Page: "https://v.youku.com/video?s=ceda4323c0f44a5f883f"},
-	"mango":       {ID: "823515", Title: "四渡", Movie: true, MovieHistory: true, Date: "2026年11月20日 10:00", Page: "https://www.mgtv.com/b/823515"},
-}
-
 func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, requested string) pageView {
 	byDay := map[time.Time][]snapshot{}
 	local := now.In(catalog.Beijing)
@@ -84,7 +77,7 @@ func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, reque
 			continue
 		}
 		items := snap.Items
-		if seed, ok := initialMovieHistory[sources[i].id]; ok && !slices.ContainsFunc(items, func(item catalog.Item) bool { return item.ID == seed.ID && item.Date != "" }) {
+		if seed, ok := rules.MovieHistory(sources[i].id); ok && !slices.ContainsFunc(items, func(item catalog.Item) bool { return item.ID == seed.ID && item.Date != "" }) {
 			day, _, minute := catalog.TimelineDate(seed.Date, now)
 			if day.Format(time.DateOnly) >= oldest && !day.After(now) && (minute == 24*60 || !now.Before(day.Add(time.Duration(minute)*time.Minute))) {
 				items = append(slices.Clone(items), seed)
@@ -116,8 +109,12 @@ func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, reque
 		dates = append(dates, buildView(daily, true, now).Dated...)
 	}
 	dates = mergeDigitalCalendar(dates, digital, now)
-	v := buildView(snapshots, true, now)
-	v.DigitalStatus = digital.Status
+	v := pageView{Movies: true, DigitalStatus: digital.Status}
+	for i, snap := range snapshots {
+		if sources[i].movies {
+			v.Sources = append(v.Sources, statusFor(sources[i], snap))
+		}
+	}
 	v.MovieCalendar = calendarByDate(dates, now, strings.TrimSpace(requested), movieLookback, "/?tab=movies&section=streaming&date=")
 	return v
 }
