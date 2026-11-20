@@ -50,12 +50,13 @@
   {{if .Page}}<a class="poster" href="{{.Page}}" target="_blank" rel="noopener" aria-label="查看《{{.Title}}》">{{else}}<div class="poster">{{end}}
     <span class="placeholder" aria-hidden="true">{{.Title}}</span>
     {{if .Poster}}<img src="{{.Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{.Fallback}}"{{end}} alt="" loading="lazy" decoding="async">{{end}}
-    {{if .UpdateState}}<span class="premiere-badge">{{.UpdateState}}</span>{{end}}
+    {{if .UpdateState}}<span class="premiere-badge" title="{{.UpdateState}}" aria-label="{{.UpdateState}}">新剧</span>{{end}}
+    {{if .UpdateLabels}}<span class="poster-episodes">{{range .UpdateLabels}}<strong class="episode-label">{{.}}</strong>{{end}}</span>{{end}}
   {{if .Page}}</a>{{else}}</div>{{end}}
   <h3>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h3>
   <div class="meta">
     <span class="logo-stack">{{range .Platforms}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener" title="{{.Name}} · {{if .Date}}{{.Date}}{{else}}待定档{{end}}">{{end}}<img class="platform-logo" src="{{.Logo}}" alt="{{.Name}}">{{if .Page}}</a>{{end}}{{end}}</span>
-    {{if .UpdateLabels}}<div>{{range .UpdateLabels}}<strong class="episode-label">{{.}}</strong>{{end}}</div>{{else if eq (len .Platforms) 1}}{{with index .Platforms 0}}{{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}{{end}}{{end}}
+    {{if and (not .UpdateLabels) (eq (len .Platforms) 1)}}{{with index .Platforms 0}}{{if .Date}}<strong>{{.Date}}</strong>{{else}}待定档{{end}}{{end}}{{end}}
   </div>
   {{if .ShowInfo}}<p class="platform-dates">{{.ShowInfo}}</p>{{end}}
   {{if .TMDBURL}}<p class="platform-dates"><a href="{{.TMDBURL}}" target="_blank" rel="noopener" aria-label="在 TMDB 查看《{{.Title}}》">TMDB ↗</a></p>{{end}}
