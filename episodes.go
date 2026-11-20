@@ -200,7 +200,7 @@ func premiereTime(show catalog.Item, src source, snap snapshot, day time.Time) (
 	return result, result.Date != ""
 }
 
-func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]snapshot, now time.Time, requested string) pageView {
+func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]snapshot, now time.Time, requested string, netflix ...snapshot) pageView {
 	firstEpisodes := map[int64]map[string]string{}
 	for i, snap := range snapshots {
 		if snap.Status != "ok" && snap.Status != "partial" {
@@ -258,6 +258,17 @@ func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]s
 		}
 	}
 	addOfficialEpisodeGaps(groups, snapshots, schedule, now)
+	var status []sourceStatus
+	for _, snap := range netflix {
+		status = append(status, netflixStatus(snap))
+		for _, item := range snap.Items {
+			if !item.Movie {
+				if day, c, ok := netflixCard(item, now, snap.Status == "stale"); ok {
+					groups[day] = append(groups[day], c)
+				}
+			}
+		}
+	}
 	var dates []dateGroup
 	for day, cards := range groups {
 		dates = append(dates, dateGroup{Day: day, Cards: cards})
@@ -268,5 +279,5 @@ func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]s
 		exclusions = append(exclusions, e)
 	}
 	slices.SortFunc(exclusions, func(a, b rules.Exclusion) int { return strings.Compare(a.Title, b.Title) })
-	return pageView{Calendar: calendarFor(dates, now, requested), ScheduleStatus: schedule.Status, Excluded: exclusions}
+	return pageView{Calendar: calendarFor(dates, now, requested), ScheduleStatus: schedule.Status, Excluded: exclusions, Sources: status}
 }

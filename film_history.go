@@ -68,7 +68,7 @@ func preciseFilmDate(label string, reference time.Time) (string, time.Time, bool
 	return day.Format("2006年1月2日 15:04"), day, true
 }
 
-func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, requested string) pageView {
+func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, requested string, netflix ...snapshot) pageView {
 	byDay := map[time.Time][]snapshot{}
 	local := now.In(catalog.Beijing)
 	oldest := local.AddDate(0, 0, -movieLookback).Format(time.DateOnly)
@@ -110,6 +110,24 @@ func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, reque
 	}
 	dates = mergeDigitalCalendar(dates, digital, now)
 	v := pageView{Movies: true, DigitalStatus: digital.Status}
+	for _, snap := range netflix {
+		v.Sources = append(v.Sources, netflixStatus(snap))
+		for _, item := range snap.Items {
+			if !item.Movie {
+				continue
+			}
+			day, c, ok := netflixCard(item, now, snap.Status == "stale")
+			if !ok {
+				continue
+			}
+			i := slices.IndexFunc(dates, func(group dateGroup) bool { return group.Day.Equal(day) })
+			if i < 0 {
+				dates = append(dates, dateGroup{Day: day, Label: day.Format("1月2日")})
+				i = len(dates) - 1
+			}
+			dates[i].Cards = append(dates[i].Cards, c)
+		}
+	}
 	for i, snap := range snapshots {
 		if sources[i].movies {
 			v.Sources = append(v.Sources, statusFor(sources[i], snap))

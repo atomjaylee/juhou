@@ -136,7 +136,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id && src.id != digitalSource.id {
+	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id && src.id != digitalSource.id && src.id != netflixSource.id {
 		err = errors.New("empty source snapshot")
 	}
 	var partial *catalog.PartialError
@@ -157,6 +157,17 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 				items = append(items, item)
 			}
 		}
+	}
+	if src.id == netflixSource.id {
+		previous, readErr := readSnapshot(ctx, db, src, checked)
+		if readErr != nil {
+			return readErr
+		}
+		var failed []string
+		if isPartial {
+			failed = partial.FailedKeys
+		}
+		items = rememberNetflixMonth(items, previous, checked, failed)
 	}
 	if src.id == digitalSource.id {
 		previous, readErr := readSnapshot(ctx, db, src, checked)
@@ -247,7 +258,7 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(assets, "web")
-	for _, path := range []string{"/style.css", "/showtime.css", "/drama-mark.svg", "/posters.js", "/refresh.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png"} {
+	for _, path := range []string{"/style.css", "/showtime.css", "/drama-mark.svg", "/posters.js", "/refresh.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png", "/logos/netflix.png"} {
 		mux.Handle("GET "+path, http.FileServer(http.FS(static)))
 	}
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))
@@ -327,7 +338,11 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 			if tasks != nil && tasks[calendarSource.id] == nil {
 				calendar.Status = "disabled"
 			}
-			view = buildUpdates(snapshots, calendar, live, instant, r.URL.Query().Get("date"))
+			netflix, ok := load(w, r, netflixSource, instant)
+			if !ok {
+				return
+			}
+			view = buildUpdates(snapshots, calendar, live, instant, r.URL.Query().Get("date"), netflix)
 		} else if r.URL.Query().Get("section") != "streaming" {
 			s, ok := load(w, r, theaterSource, instant)
 			if !ok {
@@ -350,7 +365,11 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 			if tasks != nil && tasks[digitalSource.id] == nil {
 				digital.Status = "disabled"
 			}
-			view = buildStreaming(snapshots, digital, instant, r.URL.Query().Get("date"))
+			netflix, ok := load(w, r, netflixSource, instant)
+			if !ok {
+				return
+			}
+			view = buildStreaming(snapshots, digital, instant, r.URL.Query().Get("date"), netflix)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := home.Execute(w, view); err != nil {
@@ -383,6 +402,11 @@ func main() {
 	client := &http.Client{Timeout: 15 * time.Second}
 	artwork := tmdb.Client{Token: strings.TrimSpace(os.Getenv("TMDB_READ_TOKEN")), HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	feeds := append(append(slices.Clone(sources), theaterSource), episodeSources...)
+	us := netflixSource
+	us.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
+		return fetchNetflix(ctx, c, &artwork, now)
+	}
+	feeds = append(feeds, us)
 	if artwork.Token != "" {
 		src := calendarSource
 		src.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
@@ -417,7 +441,7 @@ func main() {
 						return nil, ctx.Err()
 					}
 					limit := 35 * time.Second
-					if src.id == calendarSource.id || src.id == digitalSource.id {
+					if src.id == calendarSource.id || src.id == digitalSource.id || src.id == netflixSource.id {
 						limit = 2 * time.Minute
 					}
 					fetchCtx, cancel := context.WithTimeout(ctx, limit)

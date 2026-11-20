@@ -88,6 +88,7 @@
 .film-tabs a:hover:not([aria-current]) {background:#ffe9dc19}
 .film-list .calendar-day {margin-top:0}
 .excluded{margin:0 0 .65rem}.excluded summary{cursor:pointer}.excluded ul{padding-left:1.2rem;margin:.35rem 0}
+.market-label{color:#ffbf9d;font-size:11px;margin:.23rem 0 0}.feature-line .market-label{margin:0}
 .episode-source{margin:.2rem 0 0;color:var(--muted);font-size:11px}
 .film-calendar-note {margin:-.2rem 0 .85rem;color:var(--muted);font-size:12px}
 .film-reference {flex:none;color:var(--muted);font-size:11px}

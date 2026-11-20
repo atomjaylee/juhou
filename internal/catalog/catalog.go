@@ -38,6 +38,7 @@ type Item struct {
 	Episodes           []Episode `json:"episodes,omitempty"`
 	Season             int       `json:"season,omitempty"`
 	Platforms          []string  `json:"platforms,omitempty"`
+	Region             string    `json:"region,omitempty"`
 }
 
 type Episode struct {

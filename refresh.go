@@ -86,6 +86,7 @@ func (tasks refreshTasks) scope(name string) []*refreshTask {
 	}
 	switch name {
 	case "drama":
+		add(netflixSource.id)
 		add(calendarSource.id)
 		for _, src := range episodeSources {
 			add(src.id)
@@ -98,6 +99,7 @@ func (tasks refreshTasks) scope(name string) []*refreshTask {
 	case "theater":
 		add(theaterSource.id)
 	case "streaming":
+		add(netflixSource.id)
 		add(digitalSource.id)
 		for _, src := range sources {
 			if src.movies {

@@ -10,6 +10,7 @@
 !digital_films.go
 !episode_gaps.go
 !health.go
+!netflix_feed.go
 !internal/
 !internal/**
 !web/
