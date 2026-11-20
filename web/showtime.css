@@ -8,12 +8,12 @@
   content:""; position:absolute; pointer-events:none; z-index:-2; inset:0 0 auto; height:min(710px,100%);
   background:radial-gradient(ellipse 760px 310px at 50% 53%,#f47a36bf 0%,#ac421bc0 40%,#622a1890 64%,transparent 100%),linear-gradient(180deg,#24130d 0%,#391b11 40%,#2d1914 68%,#181210 94%);
 }
-.showtime .wrap {width:min(calc(100% - 2 * var(--gutter)),1060px)}
+.showtime .wrap {width:min(calc(100% - 2 * var(--gutter)),1060px);margin-inline:auto}
 .showtime .mast {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;width:min(calc(100% - 2 * var(--gutter)),650px);margin:15px auto 0;min-height:49px;padding-inline:11px;border:0;border-radius:12px;background:#fff0e211}
-.showtime .brand {min-height:44px;gap:7px;font-size:15px;font-weight:720;letter-spacing:.06em}
+.showtime .brand {display:flex;align-items:center;justify-self:start;white-space:nowrap;min-height:44px;gap:7px;font-size:15px;font-weight:720;letter-spacing:.06em}
 .showtime .brand img {flex:none}
-.showtime .tabs {gap:14px;align-self:center;white-space:nowrap}
-.showtime .tabs a {border:0;min-height:44px;min-width:0;color:var(--muted);font-size:12px}
+.showtime .tabs {display:flex;align-items:center;justify-self:center;gap:14px;white-space:nowrap}
+.showtime .tabs a {display:flex;align-items:center;min-height:44px;color:var(--muted);font-size:12px}
 .showtime .tabs a[aria-current],.showtime .tabs a:hover {color:var(--fg);font-weight:670}
 .showtime .refresh-bar {justify-self:end;min-height:0;margin:0;gap:5px;font-size:11px;flex-wrap:nowrap;white-space:nowrap}
 .showtime .refresh-status {max-width:9rem;overflow:hidden;text-overflow:ellipsis}
