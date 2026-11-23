@@ -90,6 +90,17 @@ func netflixCard(item catalog.Item, now time.Time, stale bool) (time.Time, card,
 	if item.Region != "US" || day.IsZero() || day.Format(time.DateOnly) < now.In(catalog.Beijing).AddDate(0, 0, -14).Format(time.DateOnly) {
 		return time.Time{}, card{}, false
 	}
+	const playable = "官方目录显示可看"
+	if stale || item.FilmAccess != playable {
+		item.Page = netflixSource.url
+	}
+	if item.ID == "81013505" {
+		// The regional title page returns 404. This Tudum article covers the show.
+		item.Page = "https://www.netflix.com/tudum/articles/what-to-watch-on-netflix-november-20-2026"
+	}
+	if stale && item.FilmAccess == playable {
+		item.FilmAccess = "上次核实：" + playable
+	}
 	c := card{Item: item, Platforms: []platformEntry{{ID: "netflix", Name: netflixSource.name, Logo: "/logos/netflix.png", Page: item.Page}}}
 	if item.TMDBID > 0 {
 		c.TMDBURL = "https://www.themoviedb.org/tv/" + strconv.FormatInt(item.TMDBID, 10) + "/season/" + strconv.Itoa(item.Season)
@@ -112,9 +123,6 @@ func netflixCard(item catalog.Item, now time.Time, stale bool) (time.Time, card,
 		if c.EpisodeRange == "" {
 			c.EpisodeSource = "暂未核实集数"
 		}
-	}
-	if stale && c.FilmAccess == "官方目录显示可看" {
-		c.FilmAccess = "上次核实：" + c.FilmAccess
 	}
 	return day, c, true
 }

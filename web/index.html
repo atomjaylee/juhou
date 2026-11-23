@@ -73,7 +73,7 @@
     <h2 id="feature-title">{{.Title}}</h2>
     <p class="feature-line">{{template "drama-logos" .}}{{if .EpisodeRange}}<strong>第 {{.Season}} 季 · 第 {{.EpisodeRange}} 集</strong>{{end}}{{if eq .Region "US"}}<span class="market-label">Netflix 美区</span>{{end}}</p>{{if and (eq .Region "US") .FilmAccess}}<p class="episode-source">{{.FilmAccess}}</p>{{end}}{{with .EpisodeSource}}<p class="episode-source">{{.}} · 补充记录</p>{{end}}
     {{template "premiere-times" .}}
-    <a class="feature-link" href="{{.Page}}" target="_blank" rel="noopener">{{if eq .Region "US"}}打开 Netflix 片页{{else}}查看分集排期{{end}} <span aria-hidden="true">↗</span></a>
+    <a class="feature-link" href="{{.Page}}" target="_blank" rel="noopener">{{if eq .Region "US"}}查看 Netflix 官方详情{{else}}查看分集排期{{end}} <span aria-hidden="true">↗</span></a>
   </div>
 </section>
 {{end}}

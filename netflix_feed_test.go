@@ -35,3 +35,25 @@ func TestNetflixMonthKeepsLastMonthWithoutClaimingItIsStillPlayable(t *testing.T
 		t.Fatalf("monthly history invalid: %+v", items)
 	}
 }
+
+func TestNetflixCardLinksToOfficialListingWhenPlaybackIsUnconfirmed(t *testing.T) {
+	now := time.Date(2026, 11, 23, 11, 0, 0, 0, catalog.Beijing)
+	for _, tc := range []struct {
+		name, id, access, want string
+		stale                  bool
+	}{
+		{"holiday show", "81013505", "", "https://www.netflix.com/tudum/articles/what-to-watch-on-netflix-november-20-2026", true},
+		{"scheduled", "101", "", netflixSource.url, false},
+		{"stale", "101", "官方目录显示可看", netflixSource.url, true},
+		{"historical", "101", "上次核实：官方目录显示可看", netflixSource.url, false},
+		{"confirmed", "101", "官方目录显示可看", "https://www.netflix.com/title/101", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := catalog.Item{ID: tc.id, Region: "US", Date: "2026年11月23日", Page: "https://www.netflix.com/title/" + tc.id, FilmAccess: tc.access}
+			_, c, ok := netflixCard(item, now, tc.stale)
+			if !ok || c.Page != tc.want || c.Platforms[0].Page != tc.want {
+				t.Fatalf("expected link %q, got %+v", tc.want, c)
+			}
+		})
+	}
+}
