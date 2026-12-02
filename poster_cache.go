@@ -1,0 +1,255 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	maxPosterBytes = 4 << 20
+	posterCacheTTL = 14 * 24 * time.Hour
+)
+
+var allowedPosterDomains = []string{
+	"image.tmdb.org",
+	"iqiyipic.com",
+	"ykimg.com",
+	"gtimg.com",
+	"hitv.com",
+	"maoyan.com",
+	"meituan.net",
+	"nflxso.net",
+	"nflximg.net",
+}
+
+func allowedPosterURL(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, domain := range allowedPosterDomains {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return u.String(), true
+		}
+	}
+	return "", false
+}
+
+// posterProxyURL routes trusted remote posters through the local disk cache
+// and downsizes TMDB grid posters from w780 to w342 for fast above-the-fold paint.
+func posterProxyURL(raw string, thumb bool) string {
+	clean, ok := allowedPosterURL(raw)
+	if !ok {
+		return raw
+	}
+	if thumb {
+		for _, prefix := range []string{
+			"https://image.tmdb.org/t/p/w780/",
+			"https://image.tmdb.org/t/p/original/",
+			"https://image.tmdb.org/t/p/w500/",
+		} {
+			if strings.HasPrefix(clean, prefix) {
+				clean = "https://image.tmdb.org/t/p/w342/" + strings.TrimPrefix(clean, prefix)
+				break
+			}
+		}
+	}
+	return "/img?u=" + url.QueryEscape(clean)
+}
+
+type posterFlight struct {
+	done chan struct{}
+	data []byte
+	ct   string
+	err  error
+}
+
+type posterCache struct {
+	dir    string
+	client *http.Client
+	mu     sync.Mutex
+	active map[string]*posterFlight
+}
+
+func newPosterCache(dir string, client *http.Client) *posterCache {
+	if client == nil {
+		client = &http.Client{
+			Timeout: 10 * time.Second,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 3 {
+					return errors.New("too many redirects")
+				}
+				if _, ok := allowedPosterURL(req.URL.String()); !ok {
+					return errors.New("untrusted redirect host")
+				}
+				return nil
+			},
+		}
+	}
+	if dir != "" {
+		_ = os.MkdirAll(dir, 0o755)
+	}
+	return &posterCache{dir: dir, client: client, active: map[string]*posterFlight{}}
+}
+
+func (p *posterCache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	target, ok := allowedPosterURL(r.URL.Query().Get("u"))
+	if !ok {
+		http.Error(w, "invalid poster url", http.StatusBadRequest)
+		return
+	}
+	sum := sha256.Sum256([]byte(target))
+	key := hex.EncodeToString(sum[:])
+
+	if data, ct, hit := p.readDisk(key); hit {
+		p.writeImage(w, r, key, ct, data)
+		return
+	}
+
+	data, ct, err := p.fetchSingleflight(r, key, target)
+	if err != nil {
+		http.Error(w, "poster unavailable", http.StatusBadGateway)
+		return
+	}
+	p.writeImage(w, r, key, ct, data)
+}
+
+func (p *posterCache) writeImage(w http.ResponseWriter, r *http.Request, etag, ct string, data []byte) {
+	quoted := `"` + etag[:16] + `"`
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+	w.Header().Set("ETag", quoted)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.Header.Get("If-None-Match") == quoted {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	_, _ = w.Write(data)
+}
+
+func (p *posterCache) readDisk(key string) ([]byte, string, bool) {
+	if p.dir == "" {
+		return nil, "", false
+	}
+	path := filepath.Join(p.dir, key)
+	info, err := os.Stat(path)
+	if err != nil || time.Since(info.ModTime()) > posterCacheTTL {
+		return nil, "", false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return nil, "", false
+	}
+	ct := detectAllowedImageType(data, "")
+	if ct == "" {
+		return nil, "", false
+	}
+	return data, ct, true
+}
+
+func (p *posterCache) writeDisk(key string, data []byte) {
+	if p.dir == "" || len(data) == 0 {
+		return
+	}
+	tmp, err := os.CreateTemp(p.dir, key+".tmp-*")
+	if err != nil {
+		return
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		_ = os.Remove(name)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(name)
+		return
+	}
+	if err := os.Rename(name, filepath.Join(p.dir, key)); err != nil {
+		_ = os.Remove(name)
+	}
+}
+
+func (p *posterCache) fetchSingleflight(r *http.Request, key, target string) ([]byte, string, error) {
+	p.mu.Lock()
+	if flight, ok := p.active[key]; ok {
+		p.mu.Unlock()
+		select {
+		case <-flight.done:
+			return flight.data, flight.ct, flight.err
+		case <-r.Context().Done():
+			return nil, "", r.Context().Err()
+		}
+	}
+	flight := &posterFlight{done: make(chan struct{})}
+	p.active[key] = flight
+	p.mu.Unlock()
+
+	defer func() {
+		close(flight.done)
+		p.mu.Lock()
+		delete(p.active, key)
+		p.mu.Unlock()
+	}()
+
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target, nil)
+	if err != nil {
+		flight.err = err
+		return nil, "", err
+	}
+	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		flight.err = err
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		flight.err = errors.New("upstream non-200")
+		return nil, "", flight.err
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxPosterBytes+1))
+	if err != nil || len(data) == 0 || len(data) > maxPosterBytes {
+		flight.err = errors.New("invalid poster payload")
+		return nil, "", flight.err
+	}
+	ct := detectAllowedImageType(data, resp.Header.Get("Content-Type"))
+	if ct == "" {
+		flight.err = errors.New("unsupported image content type")
+		return nil, "", flight.err
+	}
+	p.writeDisk(key, data)
+	flight.data, flight.ct = data, ct
+	return data, ct, nil
+}
+
+func detectAllowedImageType(data []byte, header string) string {
+	detected := http.DetectContentType(data)
+	switch detected {
+	case "image/jpeg", "image/png", "image/webp", "image/gif":
+		return detected
+	}
+	// AVIF isn't always sniffed by Go's DetectContentType; accept if header matches.
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(header)), "image/avif") {
+		return "image/avif"
+	}
+	return ""
+}

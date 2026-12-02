@@ -1,4 +1,5 @@
 /juhou
 /*.db
 /*.db-*
+/poster-cache/
 /.env

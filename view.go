@@ -2,26 +2,63 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/emby"
+	"github.com/atomjaylee/juhou/internal/moviepilot"
 	"github.com/atomjaylee/juhou/internal/rules"
 	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
 type card struct {
 	catalog.Item
-	Platforms     []platformEntry
-	TMDBURL       string
-	EpisodeRange  string
-	UpdateState   string
-	PremiereTimes []platformEntry
-	Digital       bool
-	Rescheduled   []platformEntry
-	EpisodeSource string
+	Platforms        []platformEntry
+	TMDBURL          string
+	EpisodeRange     string
+	UpdateState      string
+	PremiereTimes    []platformEntry
+	Digital          bool
+	Rescheduled      []platformEntry
+	EpisodeSource    string
+	Overseas         bool
+	RegionLabel      string
+	NetworkLabel     string
+	WorkKey          string
+	Followed         bool
+	Returning        bool
+	ReleaseNote      string
+	RatingText       string
+	GenresText       string
+	ScheduleData     string
+	SeasonDetailJSON string
+	WatchedEp        int
+	UnwatchedCount   int
+	NextAirLabel     string
+	NextAirDay       string
+	AiredMaxEp       int
+	MPSubscribed     bool
+	MPSubID          int
+	MPState          string
+	MPTotalEp        int
+	MPLackEp         int
+	MPDownloadedEp   int
+	MPAiredLack      int
+	MPBestVersion    bool
+	MPQuality        string
+	DoubanTotalEp    int
+	EmbyConfigured   bool
+	EmbyInLibrary    bool
+	EmbyItemID       string
+	EmbyEpCount      int
+	EmbyAiredLack    int
+	EmbyRemaining    int
+	EmbyResolution   string
+	EmbyHasZhSub     bool
 }
 
 func (c *card) useArtwork(a tmdb.Artwork) {
@@ -42,9 +79,14 @@ type platformEntry struct {
 }
 
 type dateGroup struct {
-	Label string
-	Day   time.Time
-	Cards []card
+	Label      string
+	DayNum     string
+	MonthShort string
+	Weekday    string
+	Relative   string
+	Day        time.Time
+	Today      bool
+	Cards      []card
 }
 
 type datedCard struct {
@@ -59,15 +101,52 @@ type sourceStatus struct {
 }
 
 type pageView struct {
-	Movies, Theater  bool
-	Dated            []dateGroup
-	Waiting, Showing []card
-	Sources          []sourceStatus
-	Calendar         *dramaCalendar
-	MovieCalendar    *dramaCalendar
-	ScheduleStatus   string
-	DigitalStatus    string
-	Excluded         []rules.Exclusion
+	Movies, Theater       bool
+	Premieres             bool
+	Following             bool
+	Dated                 []dateGroup
+	UpcomingPremieres     []dateGroup
+	RecentPremieres       []dateGroup
+	PremiereTotal         int
+	FollowingMissing      []card
+	FollowingToday        []card
+	FollowingUpcoming     []card
+	FollowingRecent       []card
+	FollowingOther        []card
+	FollowingTotal        int
+	MPConfigured          bool
+	MPStatus              string
+	MPURL                 string
+	MPLastSync            string
+	MPLastError           string
+	MPSubCount            int
+	MPLackTotal           int
+	MPDownloads           []moviepilot.DownloadTask
+	EmbyConfigured        bool
+	EmbyStatus            string
+	EmbyURL               string
+	EmbyServerName        string
+	EmbyLastSync          string
+	EmbyLastError         string
+	EmbySeriesCount       int
+	EmbyMovieCount        int
+	Waiting, Showing      []card
+	Sources               []sourceStatus
+	Calendar              *dramaCalendar
+	MovieCalendar         *dramaCalendar
+	ScheduleStatus        string
+	OverseasStatus        string
+	DigitalStatus         string
+	OverseasDigitalStatus string
+	DramaScope            string
+	DramaScopeAllURL      string
+	DramaScopeDomesticURL string
+	DramaScopeOverseasURL string
+	Excluded              []rules.Exclusion
+	HiddenWorks           []hiddenWork
+	NearestDateURL        string
+	NearestDateLabel      string
+	NearestDateCount      int
 }
 
 type listing struct {
@@ -215,12 +294,20 @@ type dramaCalendar struct {
 
 type calendarDay struct {
 	URL, Label, Weekday, Number string
-	Current, Today              bool
+	Current, Today, HasFollow   bool
 	Cards                       []card
 }
 
 func calendarFor(groups []dateGroup, now time.Time, requested string) *dramaCalendar {
-	calendar := calendarByDate(groups, now, requested, 7, "/?date=")
+	return calendarForScope(groups, now, requested, "all")
+}
+
+func calendarForScope(groups []dateGroup, now time.Time, requested, scope string) *dramaCalendar {
+	linkBase := "/?date="
+	if scope == "domestic" || scope == "overseas" {
+		linkBase = "/?scope=" + scope + "&date="
+	}
+	calendar := calendarByDate(groups, now, requested, 7, linkBase)
 	calendar.Spotlight, calendar.Remaining = spotlightFor(calendar.Selected.Cards)
 	return calendar
 }
@@ -299,8 +386,393 @@ func buildTheater(snap snapshot, now time.Time) pageView {
 		if item.ScreeningDay == day {
 			c := card{Item: item, Platforms: []platformEntry{{theaterSource.id, theaterSource.name, logo, item.Page, item.Date}}}
 			c.useArtwork(tmdb.ForItem(theaterSource.id, item))
+			enrichCardMeta(&c)
 			v.Showing = append(v.Showing, c)
 		}
 	}
 	return v
 }
+
+func enrichCardMeta(c *card) {
+	if c.WorkKey == "" {
+		c.WorkKey = workKeyForItem(c.Item)
+	}
+	if c.VoteAverage > 0 && c.RatingText == "" {
+		c.RatingText = strconv.FormatFloat(c.VoteAverage, 'f', 1, 64)
+	}
+	if len(c.Genres) > 0 && c.GenresText == "" {
+		c.GenresText = strings.Join(c.Genres[:min(3, len(c.Genres))], " / ")
+	}
+}
+
+func releaseNoteFor(numbers []int, total int) string {
+	if total <= 1 || len(numbers) == 0 {
+		return ""
+	}
+	if len(numbers) >= 3 && len(numbers) == total {
+		return "全季放出"
+	}
+	if slices.Contains(numbers, total) && len(numbers) < total {
+		return "季终"
+	}
+	return ""
+}
+
+func applyUserPrefs(v *pageView, prefs userPrefs) {
+	v.HiddenWorks = prefs.hiddenList()
+	filterCards := func(cards []card) ([]card, bool) {
+		out := make([]card, 0, len(cards))
+		hasFollow := false
+		for _, c := range cards {
+			enrichCardMeta(&c)
+			if _, hidden := prefs.Hidden[c.WorkKey]; hidden {
+				continue
+			}
+			if prefs.Follows[c.WorkKey] {
+				c.Followed = true
+				hasFollow = true
+			}
+			if w := prefs.Watched[c.WorkKey]; w > 0 {
+				c.WatchedEp = w
+				if c.Followed && c.AiredMaxEp > w {
+					c.UnwatchedCount = c.AiredMaxEp - w
+				}
+			}
+			out = append(out, c)
+		}
+		if hasFollow {
+			slices.SortStableFunc(out, func(a, b card) int {
+				if a.Followed == b.Followed {
+					return 0
+				}
+				if a.Followed {
+					return -1
+				}
+				return 1
+			})
+		}
+		return out, hasFollow
+	}
+	if len(v.Showing) > 0 {
+		v.Showing, _ = filterCards(v.Showing)
+	}
+	for _, cal := range []*dramaCalendar{v.Calendar, v.MovieCalendar} {
+		if cal == nil {
+			continue
+		}
+		for i := range cal.Days {
+			cal.Days[i].Cards, cal.Days[i].HasFollow = filterCards(cal.Days[i].Cards)
+			if cal.Days[i].Current {
+				cal.Selected = cal.Days[i]
+			}
+		}
+		cal.Spotlight, cal.Remaining = spotlightFor(cal.Selected.Cards)
+	}
+	filterGroups := func(groups []dateGroup) ([]dateGroup, int) {
+		var out []dateGroup
+		total := 0
+		for _, g := range groups {
+			cards, _ := filterCards(g.Cards)
+			if len(cards) == 0 {
+				continue
+			}
+			g.Cards = cards
+			total += len(cards)
+			out = append(out, g)
+		}
+		return out, total
+	}
+	if v.Premieres {
+		var n1, n2 int
+		v.UpcomingPremieres, n1 = filterGroups(v.UpcomingPremieres)
+		v.RecentPremieres, n2 = filterGroups(v.RecentPremieres)
+		v.PremiereTotal = n1 + n2
+	}
+}
+
+func (c card) EffectiveTotalEp() int {
+	return max(c.TotalEpisodes, c.MPTotalEp, c.DoubanTotalEp)
+}
+
+func (c card) HasReliableTotal() bool {
+	return c.EffectiveTotalEp() > 1
+}
+
+func (c card) ProgressCurrentEp() int {
+	if c.EmbyConfigured {
+		return c.EmbyEpCount
+	}
+	return c.MPDownloadedEp
+}
+
+func (c card) EffectiveAiredLack() int {
+	if c.EmbyConfigured {
+		return max(c.EmbyAiredLack, c.MPAiredLack)
+	}
+	return c.MPAiredLack
+}
+
+func (c card) MPBadgeTone() string {
+	if c.Movie {
+		if c.EmbyConfigured {
+			if c.EmbyInLibrary {
+				return "ok"
+			}
+			return "sub"
+		}
+		if c.MPLackEp == 0 {
+			return "ok"
+		}
+		return "sub"
+	}
+	if c.EffectiveAiredLack() > 0 {
+		return "alert"
+	}
+	if c.HasReliableTotal() && c.ProgressCurrentEp() >= c.EffectiveTotalEp() {
+		return "ok"
+	}
+	return "sub"
+}
+
+func (c card) MPBadgeText() string {
+	if c.Movie {
+		if c.EmbyConfigured {
+			if c.EmbyInLibrary {
+				return "Emby 已入库"
+			}
+			return "订阅中"
+		}
+		if c.MPLackEp == 0 {
+			return "MP 已入库"
+		}
+		return "订阅中"
+	}
+	if lack := c.EffectiveAiredLack(); lack > 0 {
+		return fmt.Sprintf("缺 %d 集", lack)
+	}
+	curr := c.ProgressCurrentEp()
+	total := c.EffectiveTotalEp()
+	if total > 1 {
+		if curr > total {
+			curr = total
+		}
+		return fmt.Sprintf("%d / %d", curr, total)
+	}
+	if curr > 0 {
+		if c.EmbyConfigured {
+			return fmt.Sprintf("已入库 %d 集", curr)
+		}
+		return fmt.Sprintf("已下 %d 集", curr)
+	}
+	return "待更"
+}
+
+func annotateCardWithMP(c *card, sub moviepilot.Subscription) {
+	c.MPSubscribed = true
+	c.MPSubID = sub.ID
+	c.MPState = sub.StateLabel()
+	c.MPTotalEp = sub.TotalEpisode
+	c.MPLackEp = sub.LackEpisode
+	c.MPDownloadedEp = sub.DownloadedEpisodes()
+	c.MPBestVersion = sub.BestVersion
+	c.MPQuality = formatMPQuality(sub)
+	c.Followed = true
+	if !c.Movie && c.AiredMaxEp > 0 {
+		if len(sub.Note) > 0 && len(c.SeasonEpisodes) > 0 {
+			todayKey := time.Now().In(catalog.Beijing).Format(time.DateOnly)
+			startEp := sub.StartEpisode
+			if startEp <= 0 {
+				startEp = 1
+			}
+			missing := 0
+			for _, ep := range c.SeasonEpisodes {
+				if ep.Number >= startEp && ep.Number <= c.AiredMaxEp && ep.Day != "" && ep.Day <= todayKey && !slices.Contains(sub.Note, ep.Number) {
+					missing++
+				}
+			}
+			if c.MPLackEp > 0 && missing > c.MPLackEp {
+				missing = c.MPLackEp
+			}
+			c.MPAiredLack = missing
+			return
+		}
+		if c.MPTotalEp > 0 {
+			missing := c.AiredMaxEp - c.MPDownloadedEp
+			if missing > 0 {
+				if c.MPLackEp > 0 && missing > c.MPLackEp {
+					missing = c.MPLackEp
+				}
+				c.MPAiredLack = missing
+			}
+		}
+	}
+}
+
+func applyMoviePilotStatus(v *pageView, mp mpViewState) {
+	v.MPConfigured = mp.Configured
+	v.MPStatus = mp.Status
+	v.MPURL = mp.BaseURL
+	v.MPLastError = mp.LastError
+	v.MPSubCount = len(mp.Subs)
+	v.MPDownloads = mp.Downloads
+	if !mp.LastSync.IsZero() {
+		v.MPLastSync = mp.LastSync.In(catalog.Beijing).Format("01月02日 15:04")
+	}
+	lackTotal := 0
+	for _, s := range mp.Subs {
+		if s.LackEpisode > 0 {
+			lackTotal++
+		}
+	}
+	v.MPLackTotal = lackTotal
+	if !mp.Configured || len(mp.Subs) == 0 {
+		return
+	}
+	idx := buildMPSubIndex(mp.Subs)
+	annotateSlice := func(cards []card) {
+		for i := range cards {
+			if sub, ok := idx.matchCard(cards[i].TMDBID, cards[i].Title, cards[i].Season, cards[i].Movie); ok {
+				annotateCardWithMP(&cards[i], sub)
+				if mp.DoubanTotals != nil && mp.DoubanTotals[sub.ID] > 0 {
+					cards[i].DoubanTotalEp = mp.DoubanTotals[sub.ID]
+				}
+			}
+		}
+	}
+	annotateSlice(v.Showing)
+	for _, cal := range []*dramaCalendar{v.Calendar, v.MovieCalendar} {
+		if cal == nil {
+			continue
+		}
+		for i := range cal.Days {
+			annotateSlice(cal.Days[i].Cards)
+		}
+	}
+	for i := range v.UpcomingPremieres {
+		annotateSlice(v.UpcomingPremieres[i].Cards)
+	}
+	for i := range v.RecentPremieres {
+		annotateSlice(v.RecentPremieres[i].Cards)
+	}
+}
+
+func bestResolutionRank(res string) int {
+	switch res {
+	case "4K":
+		return 4
+	case "1080p":
+		return 3
+	case "720p":
+		return 2
+	case "SD":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func annotateCardWithEmby(c *card, idx embyIndex, configured bool, todayKey string) {
+	c.EmbyConfigured = configured
+	if !configured {
+		return
+	}
+	it, eps, ok := idx.match(c.TMDBID, c.Title, c.Movie)
+	if !ok {
+		return
+	}
+	c.EmbyInLibrary = true
+	c.EmbyItemID = it.ID
+	if c.Movie {
+		c.EmbyResolution = it.Resolution
+		c.EmbyHasZhSub = it.HasChineseSub
+		c.EmbyRemaining = 0
+		return
+	}
+	targetSeason := c.Season
+	if targetSeason <= 0 {
+		targetSeason = 1
+	}
+	epSet := map[int]bool{}
+	bestRes := it.Resolution
+	hasZhSub := it.HasChineseSub
+	for _, ep := range eps {
+		if ep.Episode <= 0 {
+			continue
+		}
+		if ep.Season == targetSeason || (c.Season == 0 && ep.Season == 1) {
+			epSet[ep.Episode] = true
+			if bestResolutionRank(ep.Resolution) > bestResolutionRank(bestRes) {
+				bestRes = ep.Resolution
+			}
+			if ep.HasChineseSub {
+				hasZhSub = true
+			}
+		}
+	}
+	c.EmbyEpCount = len(epSet)
+	c.EmbyResolution = bestRes
+	c.EmbyHasZhSub = hasZhSub
+
+	total := max(c.TotalEpisodes, c.MPTotalEp, c.DoubanTotalEp)
+	if total > c.EmbyEpCount {
+		c.EmbyRemaining = total - c.EmbyEpCount
+	}
+	if c.AiredMaxEp > 0 {
+		if len(c.SeasonEpisodes) > 0 {
+			missing := 0
+			for _, ep := range c.SeasonEpisodes {
+				if ep.Number > 0 && ep.Number <= c.AiredMaxEp && ep.Day != "" && ep.Day <= todayKey && !epSet[ep.Number] {
+					missing++
+				}
+			}
+			c.EmbyAiredLack = missing
+		} else if c.AiredMaxEp > c.EmbyEpCount {
+			c.EmbyAiredLack = c.AiredMaxEp - c.EmbyEpCount
+		}
+	}
+}
+
+func applyEmbyStatus(v *pageView, es embyViewState) {
+	v.EmbyConfigured = es.Configured
+	v.EmbyStatus = es.Status
+	v.EmbyURL = es.BaseURL
+	v.EmbyServerName = es.ServerName
+	v.EmbyLastError = es.LastError
+	v.EmbySeriesCount = es.SeriesCount
+	v.EmbyMovieCount = es.MovieCount
+	if !es.LastSync.IsZero() {
+		v.EmbyLastSync = es.LastSync.In(catalog.Beijing).Format("01月02日 15:04")
+	}
+	if !es.Configured {
+		return
+	}
+	idx := buildEmbyIndex(es)
+	todayKey := time.Now().In(catalog.Beijing).Format(time.DateOnly)
+	annotateSlice := func(cards []card) {
+		for i := range cards {
+			annotateCardWithEmby(&cards[i], idx, true, todayKey)
+		}
+	}
+	annotateSlice(v.Showing)
+	for _, cal := range []*dramaCalendar{v.Calendar, v.MovieCalendar} {
+		if cal == nil {
+			continue
+		}
+		for i := range cal.Days {
+			annotateSlice(cal.Days[i].Cards)
+		}
+	}
+	for i := range v.UpcomingPremieres {
+		annotateSlice(v.UpcomingPremieres[i].Cards)
+	}
+	for i := range v.RecentPremieres {
+		annotateSlice(v.RecentPremieres[i].Cards)
+	}
+	annotateSlice(v.FollowingMissing)
+	annotateSlice(v.FollowingToday)
+	annotateSlice(v.FollowingUpcoming)
+	annotateSlice(v.FollowingRecent)
+	annotateSlice(v.FollowingOther)
+}
+
+var _ = emby.MediaItem{}

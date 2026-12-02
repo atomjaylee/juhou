@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
 )
 
@@ -160,5 +161,179 @@ func TestLegacySnapshotAndIndependentSources(t *testing.T) {
 	h.ServeHTTP(removed, httptest.NewRequest("GET", "/upcoming?source=tvmaze", nil))
 	if removed.Code != http.StatusNotFound {
 		t.Fatalf("retired source is still exposed: %d", removed.Code)
+	}
+}
+
+func TestDramaPageScopeSwitcherRendersOverseasAndDomestic(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "drama.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	clock := func() time.Time { return time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC) }
+	ctx := context.Background()
+	if err := refresh(ctx, db, calendarSource, func(context.Context) ([]catalog.Item, error) {
+		return []catalog.Item{{ID: "tv/1/1", TMDBID: 1, Title: "国产剧样本", Season: 1, Platforms: []string{"iqiyi"}, Page: "https://www.themoviedb.org/tv/1/season/1?language=zh-CN", Episodes: []catalog.Episode{{Number: 2, Day: "2026-12-01"}}}}, nil
+	}, clock); err != nil {
+		t.Fatal(err)
+	}
+	if err := refresh(ctx, db, overseasCalendarSource, func(context.Context) ([]catalog.Item, error) {
+		return []catalog.Item{{ID: "tv/2/4", TMDBID: 2, Title: "镀金时代", Season: 4, Region: "US", Platforms: []string{"HBO"}, Page: "https://www.themoviedb.org/tv/2/season/4?language=zh-CN", Episodes: []catalog.Episode{{Number: 5, Day: "2026-12-01"}}}}, nil
+	}, clock); err != nil {
+		t.Fatal(err)
+	}
+	h := handler(db, clock, refreshTasks{calendarSource.id: newRefreshTask(clock()), overseasCalendarSource.id: newRefreshTask(clock())})
+	for path, check := range map[string]struct{ want, forbid []string }{
+		"/": {
+			want:   []string{"国产剧样本", "镀金时代", "美剧 · HBO", `/?scope=domestic`, `/?scope=overseas`},
+			forbid: []string{"Netflix 美区"},
+		},
+		"/?scope=domestic": {
+			want:   []string{"国产剧样本", `href="/?scope=domestic" aria-current="page"`},
+			forbid: []string{"镀金时代"},
+		},
+		"/?scope=overseas": {
+			want:   []string{"镀金时代", "美剧 · HBO", `href="/?scope=overseas" aria-current="page"`},
+			forbid: []string{"国产剧样本"},
+		},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		body := w.Body.String()
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s returned %d", path, w.Code)
+		}
+		for _, want := range check.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s missing %q", path, want)
+			}
+		}
+		for _, forbid := range check.forbid {
+			if strings.Contains(body, forbid) {
+				t.Errorf("%s unexpectedly contained %q", path, forbid)
+			}
+		}
+	}
+}
+
+func TestPremieresPageRouteRendersUpcomingAndReturning(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "premieres.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	clock := func() time.Time { return time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC) }
+	ctx := context.Background()
+	if err := refresh(ctx, db, calendarSource, func(context.Context) ([]catalog.Item, error) {
+		return []catalog.Item{{ID: "tv/1/1", TMDBID: 1, Title: "全新国产剧", Season: 1, Platforms: []string{"iqiyi"}, Page: "https://www.themoviedb.org/tv/1/season/1", Episodes: []catalog.Episode{{Number: 1, Day: "2026-12-02"}, {Number: 2, Day: "2026-12-03"}}}}, nil
+	}, clock); err != nil {
+		t.Fatal(err)
+	}
+	if err := refresh(ctx, db, overseasCalendarSource, func(context.Context) ([]catalog.Item, error) {
+		return []catalog.Item{{ID: "tv/2/3", TMDBID: 2, Title: "重磅回归美剧", Season: 3, Region: "US", Platforms: []string{"HBO"}, Page: "https://www.themoviedb.org/tv/2/season/3", Episodes: []catalog.Episode{{Number: 1, Day: "2026-11-29"}, {Number: 2, Day: "2026-12-06"}}}}, nil
+	}, clock); err != nil {
+		t.Fatal(err)
+	}
+	h := handler(db, clock, refreshTasks{calendarSource.id: newRefreshTask(clock()), overseasCalendarSource.id: newRefreshTask(clock())})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?view=premieres", nil))
+	body := w.Body.String()
+	if w.Code != http.StatusOK {
+		t.Fatalf("/?view=premieres returned %d", w.Code)
+	}
+	for _, want := range []string{
+		"近期新剧与回归",
+		"今日与即将开播",
+		"近两周已开播",
+		"全新国产剧",
+		"重磅回归美剧",
+		`class="return-band"`,
+		`timeline-rail`,
+		`data-schedule="2026-11-29|第1集|1;2026-12-06|第2集|"`,
+		`href="/?view=premieres" aria-current="page"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/?view=premieres missing %q", want)
+		}
+	}
+}
+
+func TestFollowingViewSearchAndManifestAndOptionalTasks(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "features.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	clock := func() time.Time { return time.Date(2026, 12, 2, 6, 0, 0, 0, time.UTC) }
+	ctx := context.Background()
+
+	if err := refresh(ctx, db, calendarSource, func(context.Context) ([]catalog.Item, error) {
+		return []catalog.Item{
+			{
+				ID: "tv/1/1", TMDBID: 1, Title: "跨月在追剧", Season: 1, TotalEpisodes: 6, Platforms: []string{"iqiyi"},
+				Page: "https://www.themoviedb.org/tv/1/season/1",
+				Episodes: []catalog.Episode{
+					{Number: 1, Day: "2026-12-01", Name: "序章"},
+					{Number: 2, Day: "2026-12-02", Name: "第二幕"},
+					{Number: 3, Day: "2026-12-05"},
+				},
+				SeasonEpisodes: []catalog.Episode{
+					{Number: 1, Day: "2026-11-30", Name: "先导"},
+					{Number: 2, Day: "2026-12-02", Name: "第二幕", Runtime: 45, Overview: "单集剧情摘要"},
+					{Number: 3, Day: "2026-12-05"},
+					{Number: 4, Day: ""},
+				},
+			},
+			{
+				ID: "tv/2/1", TMDBID: 2, Title: "即将更新剧", Season: 1, Platforms: []string{"tencent"},
+				Episodes: []catalog.Episode{{Number: 1, Day: "2026-12-04"}},
+			},
+		}, nil
+	}, clock); err != nil {
+		t.Fatal(err)
+	}
+
+	// Follow and mark watched_ep = 1 on tv/1; follow tv/2.
+	if _, err := db.Exec(`INSERT INTO user_pref (work_key, state, title, watched_ep, updated_at) VALUES
+		('tmdb-tv:1', 'follow', '跨月在追剧', 1, '2026-12-02T00:00:00Z'),
+		('tmdb-tv:2', 'follow', '即将更新剧', 0, '2026-12-02T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+
+	optTask := newRefreshTask(clock())
+	optTask.optional = true
+	optTask.failed = true
+	reqTask := newRefreshTask(clock())
+	if st := scheduledStatus([]*refreshTask{optTask, reqTask}, clock); st.Failed {
+		t.Fatalf("optional failed task should not mark header status Failed: %+v", st)
+	}
+
+	h := handler(db, clock, refreshTasks{calendarSource.id: reqTask, "mango-episodes": optTask})
+
+	// 1. Test /?view=following
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?view=following", nil))
+	body := w.Body.String()
+	if w.Code != http.StatusOK {
+		t.Fatalf("/?view=following returned %d", w.Code)
+	}
+	for _, want := range []string{"我的在追", "今日更新", "即将更新", "跨月在追剧", "即将更新剧", "待看 1 集", "后天"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/?view=following missing %q", want)
+		}
+	}
+
+	// 2. Test GET /search?q=即将
+	sw := httptest.NewRecorder()
+	h.ServeHTTP(sw, httptest.NewRequest(http.MethodGet, "/search?q=%E5%8D%B3%E5%B0%86", nil))
+	if sw.Code != http.StatusOK || !strings.Contains(sw.Body.String(), "即将更新剧") || strings.Contains(sw.Body.String(), "跨月在追剧") {
+		t.Fatalf("unexpected /search output: %d %s", sw.Code, sw.Body.String())
+	}
+
+	// 3. Test GET /manifest.webmanifest
+	mw := httptest.NewRecorder()
+	h.ServeHTTP(mw, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil))
+	if mw.Code != http.StatusOK || !strings.Contains(mw.Body.String(), `"short_name": "剧候"`) {
+		t.Fatalf("unexpected manifest output: %d %s", mw.Code, mw.Body.String())
 	}
 }

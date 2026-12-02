@@ -1,0 +1,195 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atomjaylee/juhou/internal/catalog"
+)
+
+func TestEmbyConfigMaskingAndThreeWayReconciliation(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "emby.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	clock := func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }
+
+	// Seed TMDB snapshot where episodes 1..12 have already aired by 2026-12-02
+	items := []catalog.Item{
+		{
+			ID:            "292044",
+			TMDBID:        292044,
+			Title:         "不为人知的故事",
+			Season:        1,
+			TotalEpisodes: 21,
+			Platforms:     []string{"youku"},
+			SeasonEpisodes: []catalog.Episode{
+				{Number: 1, Day: "2026-11-26"},
+				{Number: 2, Day: "2026-11-26"},
+				{Number: 3, Day: "2026-11-26"},
+				{Number: 4, Day: "2026-11-26"},
+				{Number: 5, Day: "2026-11-27"},
+				{Number: 6, Day: "2026-11-27"},
+				{Number: 7, Day: "2026-11-28"},
+				{Number: 8, Day: "2026-11-28"},
+				{Number: 9, Day: "2026-11-29"},
+				{Number: 10, Day: "2026-11-30"},
+				{Number: 11, Day: "2026-12-01"},
+				{Number: 12, Day: "2026-12-02"},
+				{Number: 13, Day: "2026-12-03"},
+			},
+			Episodes: []catalog.Episode{
+				{Number: 12, Day: "2026-12-02"},
+			},
+		},
+	}
+	if err := refresh(context.Background(), db, calendarSource, func(context.Context) ([]catalog.Item, error) { return items, nil }, clock); err != nil {
+		t.Fatal(err)
+	}
+
+	// MP thinks 12 episodes are completed
+	mpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/subscribe/":
+			_, _ = w.Write([]byte(`[{
+				"id": 1,
+				"name": "不为人知的故事",
+				"type": "电视剧",
+				"media_source": "themoviedb",
+				"media_id": "292044",
+				"season": 1,
+				"total_episode": 21,
+				"lack_episode": 9,
+				"completed_episode": 12,
+				"state": "R",
+				"note": [1,2,3,4,5,6,7,8,9,10,11,12]
+			}]`))
+		case "/api/v1/download/":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mpSrv.Close()
+
+	// Emby only actually has E01..E10 (missing E11 & E12!)
+	embySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Emby-Token") != "emby-secret-key" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/emby/System/Info":
+			_, _ = w.Write([]byte(`{"ServerName":"Lensung","Version":"4.8.10.0","Id":"e1"}`))
+		case "/emby/Items":
+			_, _ = w.Write([]byte(`{"Items":[{"Id":"series1","Name":"不为人知的故事","Type":"Series","ProviderIds":{"Tmdb":"292044"}}]}`))
+		case "/emby/Items/series1/Refresh":
+			w.WriteHeader(http.StatusNoContent)
+		case "/emby/Shows/series1/Episodes":
+			_, _ = w.Write([]byte(`{"Items":[
+				{"Id":"ep1","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":1,"MediaStreams":[{"Type":"Video","Width":3840,"Height":2160},{"Type":"Subtitle","Language":"chi"}]},
+				{"Id":"ep2","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":2},
+				{"Id":"ep3","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":3},
+				{"Id":"ep4","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":4},
+				{"Id":"ep5","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":5},
+				{"Id":"ep6","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":6},
+				{"Id":"ep7","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":7},
+				{"Id":"ep8","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":8},
+				{"Id":"ep9","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":9},
+				{"Id":"ep10","SeriesId":"series1","ParentIndexNumber":1,"IndexNumber":10}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer embySrv.Close()
+
+	mp := newMPManager(db, clock)
+	if err := mp.SaveConfig(context.Background(), mpConfigPatch{URL: mpSrv.URL, APIKey: "mp-key"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mp.SyncNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	em := newEmbyManager(db, clock)
+	h := handlerWithServices(db, clock, nil, newPosterCache("", nil), "", mp, em)
+
+	// CSRF required on /api/emby/config
+	reqNoHdr := httptest.NewRequest(http.MethodPost, "/api/emby/config", strings.NewReader(`{"url":"`+embySrv.URL+`","api_key":"emby-secret-key"}`))
+	wNoHdr := httptest.NewRecorder()
+	h.ServeHTTP(wNoHdr, reqNoHdr)
+	if wNoHdr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without header, got %d", wNoHdr.Code)
+	}
+
+	// Test unsaved Emby credentials
+	reqTest := httptest.NewRequest(http.MethodPost, "/api/emby/test", strings.NewReader(`{"url":"`+embySrv.URL+`","api_key":"emby-secret-key"}`))
+	reqTest.Header.Set("X-Juhou-Action", "1")
+	wTest := httptest.NewRecorder()
+	h.ServeHTTP(wTest, reqTest)
+	if wTest.Code != 200 || !strings.Contains(wTest.Body.String(), `"server_name":"Lensung"`) {
+		t.Fatalf("unexpected /api/emby/test: %d %s", wTest.Code, wTest.Body.String())
+	}
+
+	// Save config & verify secret masking
+	reqSave := httptest.NewRequest(http.MethodPost, "/api/emby/config", strings.NewReader(`{"url":"`+embySrv.URL+`","api_key":"emby-secret-key"}`))
+	reqSave.Header.Set("X-Juhou-Action", "1")
+	wSave := httptest.NewRecorder()
+	h.ServeHTTP(wSave, reqSave)
+	if wSave.Code != 200 || strings.Contains(wSave.Body.String(), "emby-secret-key") || !strings.Contains(wSave.Body.String(), `"configured":true`) {
+		t.Fatalf("save leaked secret or failed: %d %s", wSave.Code, wSave.Body.String())
+	}
+
+	// Verify GET /api/mp/subscribe/detail?id=1 shows Emby real progress (10 episodes, 2 aired missing E11-E12)
+	wDet := httptest.NewRecorder()
+	h.ServeHTTP(wDet, httptest.NewRequest(http.MethodGet, "/api/mp/subscribe/detail?id=1", nil))
+	if wDet.Code != 200 {
+		t.Fatalf("detail failed: %d %s", wDet.Code, wDet.Body.String())
+	}
+	var det struct {
+		OK             bool              `json:"ok"`
+		EmbyConfigured bool              `json:"emby_configured"`
+		EmbyInLibrary  bool              `json:"emby_in_library"`
+		EmbyEpCount    int               `json:"emby_ep_count"`
+		EmbyAiredLack  int               `json:"emby_aired_lack"`
+		EmbyRes        string            `json:"emby_resolution"`
+		EmbyZhSub      bool              `json:"emby_zh_sub"`
+		Episodes       []mpDetailEpisode `json:"episodes"`
+	}
+	if err := json.Unmarshal(wDet.Body.Bytes(), &det); err != nil {
+		t.Fatal(err)
+	}
+	if !det.EmbyConfigured || !det.EmbyInLibrary || det.EmbyEpCount != 10 || det.EmbyAiredLack != 2 || det.EmbyRes != "4K" || !det.EmbyZhSub {
+		t.Fatalf("unexpected 3-way detail: %+v", det)
+	}
+	if !det.Episodes[0].Emby || det.Episodes[10].Emby || !det.Episodes[10].Downloaded {
+		t.Fatalf("expected E01 in Emby, E11 MP-only not in Emby; E01=%+v E11=%+v", det.Episodes[0], det.Episodes[10])
+	}
+
+	// Verify POST /api/emby/refresh works with CSRF header
+	reqRef := httptest.NewRequest(http.MethodPost, "/api/emby/refresh", strings.NewReader(`{"item_id":"series1"}`))
+	reqRef.Header.Set("X-Juhou-Action", "1")
+	wRef := httptest.NewRecorder()
+	h.ServeHTTP(wRef, reqRef)
+	if wRef.Code != 200 || !strings.Contains(wRef.Body.String(), `"ok":true`) {
+		t.Fatalf("emby refresh failed: %d %s", wRef.Code, wRef.Body.String())
+	}
+
+	// Disconnect clears DB & state
+	reqDisc := httptest.NewRequest(http.MethodPost, "/api/emby/config", strings.NewReader(`{"disconnect":true}`))
+	reqDisc.Header.Set("X-Juhou-Action", "1")
+	wDisc := httptest.NewRecorder()
+	h.ServeHTTP(wDisc, reqDisc)
+	if wDisc.Code != 200 || !strings.Contains(wDisc.Body.String(), `"configured":false`) {
+		t.Fatalf("disconnect failed: %d %s", wDisc.Code, wDisc.Body.String())
+	}
+}

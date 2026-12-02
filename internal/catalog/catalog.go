@@ -36,15 +36,25 @@ type Item struct {
 	TMDBID             int64     `json:"tmdb_id,omitempty"`
 	TMDBPosterPath     string    `json:"tmdb_poster_path,omitempty"`
 	Episodes           []Episode `json:"episodes,omitempty"`
+	SeasonEpisodes     []Episode `json:"season_episodes,omitempty"`
 	Season             int       `json:"season,omitempty"`
 	Platforms          []string  `json:"platforms,omitempty"`
 	Region             string    `json:"region,omitempty"`
+	Popularity         float64   `json:"popularity,omitempty"`
+	Overview           string    `json:"overview,omitempty"`
+	VoteAverage        float64   `json:"vote_average,omitempty"`
+	Year               int       `json:"year,omitempty"`
+	Genres             []string  `json:"genres,omitempty"`
+	TotalEpisodes      int       `json:"total_episodes,omitempty"`
 }
 
 type Episode struct {
 	Number      int
 	Access      string
 	Day         string
+	Name        string  `json:",omitempty"`
+	Overview    string  `json:",omitempty"`
+	Runtime     int     `json:",omitempty"`
 	AccessOnDay *string `json:",omitempty"`
 	Archived    bool    `json:",omitempty"`
 	Observed    bool    `json:",omitempty"`

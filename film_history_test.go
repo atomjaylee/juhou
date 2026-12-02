@@ -54,3 +54,18 @@ func TestStreamingCalendarKeepsExpiredScheduleAfterFeedDropsIt(t *testing.T) {
 		t.Fatalf("expired records not pruned: %+v (%v)", snap.Items, err)
 	}
 }
+
+func TestStreamingCalendarMergesOverseasDigitalAndNearestDate(t *testing.T) {
+	now := time.Date(2026, 12, 1, 14, 0, 0, 0, catalog.Beijing)
+	overseas := snapshot{Status: "ok", Items: []catalog.Item{
+		{ID: "overseas-digital-101", TMDBID: 101, Title: "街头霸王", Movie: true, Region: "OVERSEAS", Date: "2026年12月2日", FilmAccess: "海外数字发行 · 租售", VoteAverage: 6.4, Page: "https://www.themoviedb.org/movie/101?language=zh-CN"},
+	}}
+	emptyDay := buildStreamingWithOverseas(nil, snapshot{}, overseas, now, "2026-12-01")
+	if len(emptyDay.MovieCalendar.Selected.Cards) != 0 || emptyDay.NearestDateURL != "/?tab=movies&section=streaming&date=2026-12-02" || emptyDay.NearestDateCount != 1 {
+		t.Fatalf("expected nearest date suggestion on empty day: %+v", emptyDay)
+	}
+	nextDay := buildStreamingWithOverseas(nil, snapshot{}, overseas, now, "2026-12-02")
+	if len(nextDay.MovieCalendar.Selected.Cards) != 1 || nextDay.MovieCalendar.Selected.Cards[0].Title != "街头霸王" || nextDay.MovieCalendar.Selected.Cards[0].RatingText != "6.4" {
+		t.Fatalf("expected overseas digital movie on 2026-12-02: %+v", nextDay.MovieCalendar.Selected.Cards)
+	}
+}

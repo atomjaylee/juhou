@@ -1,0 +1,486 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/moviepilot"
+)
+
+func TestMoviePilotConfigMaskingAndEnvFallback(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "mp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	clock := func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }
+	mpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/subscribe/":
+			if r.Header.Get("X-API-KEY") != "mp-secret-token" {
+				http.Error(w, `{"detail":"Not authenticated"}`, http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"name":"小城大事","type":"电视剧","tmdbid":1001,"season":1,"total_episode":12,"lack_episode":2,"state":"R"}]`))
+		case "/api/v1/download/":
+			_, _ = w.Write([]byte(`[]`))
+		case "/api/v1/system/version":
+			_, _ = w.Write([]byte(`{"version":"v3.1.0"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mpSrv.Close()
+
+	mp := newMPManager(db, clock)
+	h := handlerWithAll(db, clock, nil, newPosterCache("", nil), "", mp)
+
+	// Unconfigured initially (unless env set)
+	t.Setenv("MOVIEPILOT_URL", "")
+	t.Setenv("MOVIEPILOT_API_KEY", "")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/mp/config", nil))
+	if w.Code != 200 || strings.Contains(w.Body.String(), "mp-secret-token") {
+		t.Fatalf("unexpected initial /api/mp/config: %d %s", w.Code, w.Body.String())
+	}
+
+	// CSRF header required on POST
+	reqNoHdr := httptest.NewRequest(http.MethodPost, "/api/mp/config", strings.NewReader(`{"url":"`+mpSrv.URL+`","api_key":"mp-secret-token"}`))
+	wNoHdr := httptest.NewRecorder()
+	h.ServeHTTP(wNoHdr, reqNoHdr)
+	if wNoHdr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without X-Juhou-Action, got %d", wNoHdr.Code)
+	}
+
+	// Test unsaved credentials via /api/mp/test
+	reqTest := httptest.NewRequest(http.MethodPost, "/api/mp/test", strings.NewReader(`{"url":"`+mpSrv.URL+`","api_key":"mp-secret-token"}`))
+	reqTest.Header.Set("X-Juhou-Action", "1")
+	wTest := httptest.NewRecorder()
+	h.ServeHTTP(wTest, reqTest)
+	if wTest.Code != 200 || !strings.Contains(wTest.Body.String(), `"ok":true`) || !strings.Contains(wTest.Body.String(), `"sub_count":1`) {
+		t.Fatalf("unexpected /api/mp/test response: %d %s", wTest.Code, wTest.Body.String())
+	}
+
+	// Save config & verify sync populates subscriptions while secret stays masked
+	reqSave := httptest.NewRequest(http.MethodPost, "/api/mp/config", strings.NewReader(`{"url":"`+mpSrv.URL+`","api_key":"mp-secret-token"}`))
+	reqSave.Header.Set("X-Juhou-Action", "1")
+	wSave := httptest.NewRecorder()
+	h.ServeHTTP(wSave, reqSave)
+	if wSave.Code != 200 || strings.Contains(wSave.Body.String(), "mp-secret-token") {
+		t.Fatalf("save leaked secret or failed: %d %s", wSave.Code, wSave.Body.String())
+	}
+	var cfgResp mpConfigPublicPayload
+	if err := json.Unmarshal(wSave.Body.Bytes(), &cfgResp); err != nil {
+		t.Fatalf("decode save response: %v", err)
+	}
+	if !cfgResp.Configured || !cfgResp.HasAPIKey || cfgResp.SubCount != 1 || cfgResp.Status != "ok" {
+		t.Fatalf("unexpected saved config payload: %+v", cfgResp)
+	}
+
+	// Update only URL (leave api_key blank) -> existing secret is preserved
+	reqSaveURL := httptest.NewRequest(http.MethodPost, "/api/mp/config", strings.NewReader(`{"url":"`+mpSrv.URL+`"}`))
+	reqSaveURL.Header.Set("X-Juhou-Action", "1")
+	wSaveURL := httptest.NewRecorder()
+	h.ServeHTTP(wSaveURL, reqSaveURL)
+	if wSaveURL.Code != 200 || !strings.Contains(wSaveURL.Body.String(), `"has_api_key":true`) {
+		t.Fatalf("secret should be preserved when omitted: %d %s", wSaveURL.Code, wSaveURL.Body.String())
+	}
+
+	// Following view shows MP subscription
+	wPage := httptest.NewRecorder()
+	h.ServeHTTP(wPage, httptest.NewRequest(http.MethodGet, "/?view=following", nil))
+	if wPage.Code != 200 || !strings.Contains(wPage.Body.String(), "小城大事") || !strings.Contains(wPage.Body.String(), "MoviePilot 订阅") {
+		t.Fatalf("expected MP subscription on /?view=following: %d", wPage.Code)
+	}
+
+	// Disconnect clears DB settings & falls back cleanly
+	reqDisc := httptest.NewRequest(http.MethodPost, "/api/mp/config", strings.NewReader(`{"disconnect":true}`))
+	reqDisc.Header.Set("X-Juhou-Action", "1")
+	wDisc := httptest.NewRecorder()
+	h.ServeHTTP(wDisc, reqDisc)
+	if wDisc.Code != 200 || !strings.Contains(wDisc.Body.String(), `"configured":false`) {
+		t.Fatalf("disconnect failed: %d %s", wDisc.Code, wDisc.Body.String())
+	}
+
+	// Env fallback works when DB is disconnected
+	t.Setenv("MOVIEPILOT_URL", mpSrv.URL)
+	t.Setenv("MOVIEPILOT_API_KEY", "mp-secret-token")
+	if err := mp.SyncNow(context.Background()); err != nil {
+		t.Fatalf("SyncNow with env fallback error: %v", err)
+	}
+	p := mp.publicPayload(context.Background())
+	if !p.Configured || p.Source != "env" || p.SubCount != 1 {
+		t.Fatalf("unexpected env fallback payload: %+v", p)
+	}
+}
+
+func TestTitleFallbackDetailStatusAndUpdate(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "mp-detail.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	clock := func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }
+
+	// Seed a Juhou drama snapshot with airing episodes
+	items := []catalog.Item{
+		{
+			ID:            "274660",
+			TMDBID:        274660,
+			Title:         "不为人知的故事",
+			Season:        1,
+			TotalEpisodes: 21,
+			Platforms:     []string{"tencent"},
+			SeasonEpisodes: []catalog.Episode{
+				{Number: 1, Name: "第一集", Day: "2026-11-30"},
+				{Number: 2, Name: "第二集", Day: "2026-12-01"},
+				{Number: 3, Name: "第三集", Day: "2026-12-02"},
+				{Number: 4, Name: "第四集", Day: "2026-12-05"},
+			},
+			Episodes: []catalog.Episode{
+				{Number: 3, Name: "第三集", Day: "2026-12-02"},
+			},
+		},
+	}
+	if err := refresh(context.Background(), db, calendarSource, func(context.Context) ([]catalog.Item, error) { return items, nil }, clock); err != nil {
+		t.Fatal(err)
+	}
+
+	subState := "R"
+	subRes := "4K"
+	mpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/subscribe/" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`[{
+				"id": 1,
+				"name": "不为人知的故事",
+				"type": "电视剧",
+				"tmdbid": 0,
+				"season": 1,
+				"total_episode": 21,
+				"lack_episode": 19,
+				"state": "` + subState + `",
+				"resolution": "` + subRes + `",
+				"note": [1, 2]
+			}]`))
+		case r.URL.Path == "/api/v1/subscribe/" && r.Method == http.MethodPut:
+			subRes = "1080p"
+			_, _ = w.Write([]byte(`{"success":true,"message":"已保存规则"}`))
+		case r.URL.Path == "/api/v1/subscribe/status/1" && r.Method == http.MethodPut:
+			subState = r.URL.Query().Get("state")
+			_, _ = w.Write([]byte(`{"success":true,"message":"状态已更新"}`))
+		case r.URL.Path == "/api/v1/subscribe/files/1" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"success":true,"data":{"files":[{"title":"S01E01.mkv","path":"/tv/S01E01.mkv","size":1048576,"episode":"E01"}]}}`))
+		case r.URL.Path == "/api/v1/download/":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mpSrv.Close()
+
+	mp := newMPManager(db, clock)
+	if err := mp.SaveConfig(context.Background(), mpConfigPatch{URL: mpSrv.URL, APIKey: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mp.SyncNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	h := handlerWithAll(db, clock, nil, newPosterCache("", nil), "", mp)
+
+	// Calendar / should reconcile tmdbid=0 subscription by title+season and show 缺 1 集 (E03 aired on 12-02, only [1,2] in note)
+	wCal := httptest.NewRecorder()
+	h.ServeHTTP(wCal, httptest.NewRequest(http.MethodGet, "/?date=2026-12-02", nil))
+	if wCal.Code != 200 || !strings.Contains(wCal.Body.String(), "缺 1 集") {
+		t.Fatalf("expected title+season fallback badge 缺 1 集 on /, got code=%d", wCal.Code)
+	}
+
+	// Detail API returns reconciled episodes + TMDB ID cleanly
+	wDet := httptest.NewRecorder()
+	h.ServeHTTP(wDet, httptest.NewRequest(http.MethodGet, "/api/mp/subscribe/detail?id=1", nil))
+	if wDet.Code != 200 {
+		t.Fatalf("detail failed: %d %s", wDet.Code, wDet.Body.String())
+	}
+	var det struct {
+		OK        bool              `json:"ok"`
+		TMDBID    int64             `json:"tmdb_id"`
+		AiredLack int               `json:"aired_lack"`
+		Episodes  []mpDetailEpisode `json:"episodes"`
+	}
+	if err := json.Unmarshal(wDet.Body.Bytes(), &det); err != nil {
+		t.Fatalf("decode detail: %v", err)
+	}
+	if !det.OK || det.TMDBID != 274660 || det.AiredLack != 1 || len(det.Episodes) != 21 {
+		t.Fatalf("unexpected detail payload: %+v", det)
+	}
+	if !det.Episodes[2].Aired || det.Episodes[2].Downloaded {
+		t.Fatalf("expected E03 aired=true downloaded=false, got %+v", det.Episodes[2])
+	}
+
+	// Status toggle
+	reqStatus := httptest.NewRequest(http.MethodPost, "/api/mp/subscribe/status", strings.NewReader(`{"id":1,"state":"S"}`))
+	reqStatus.Header.Set("X-Juhou-Action", "1")
+	wStatus := httptest.NewRecorder()
+	h.ServeHTTP(wStatus, reqStatus)
+	if wStatus.Code != 200 || !strings.Contains(wStatus.Body.String(), `"state_label":"已暂停"`) {
+		t.Fatalf("status toggle failed: %d %s", wStatus.Code, wStatus.Body.String())
+	}
+
+	// Update rule
+	reqUpd := httptest.NewRequest(http.MethodPost, "/api/mp/subscribe/update", strings.NewReader(`{"id":1,"resolution":"1080p"}`))
+	reqUpd.Header.Set("X-Juhou-Action", "1")
+	wUpd := httptest.NewRecorder()
+	h.ServeHTTP(wUpd, reqUpd)
+	if wUpd.Code != 200 || !strings.Contains(wUpd.Body.String(), `"resolution":"1080p"`) {
+		t.Fatalf("update failed: %d %s", wUpd.Code, wUpd.Body.String())
+	}
+}
+
+func TestMPEpisodeSearchAndDownloadHandlers(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var downloadCalled bool
+	var deleteCalled bool
+	var events []string
+	var gotSearchQuery string
+	var gotDeleteQuery string
+	var gotDownloadBody map[string]json.RawMessage
+	mpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/subscribe/":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":1,"name":"不为人知的故事","type":"电视剧","media_source":"themoviedb","media_id":"292044","season":1,"save_path":"/media/tv","completed_episode":12,"total_episode":21,"lack_episode":9,"state":"R"}]}`))
+		case r.URL.Path == "/api/v1/site/":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":3,"name":"天空","is_active":true,"pri":1},{"id":1,"name":"憨憨","is_active":true,"pri":2}]}`))
+		case r.URL.Path == "/api/v1/history/transfer" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"success":true,"data":{"total":1,"list":[{"id":88,"title":"不为人知的故事","seasons":"S01","episodes":"E12","status":true,"dest":"/media/E12.mkv","src":"/dl/E12.mkv","mode":"link","media_id":"292044","media_source":"themoviedb"}]}}`))
+		case r.URL.Path == "/api/v1/history/transfer" && r.Method == http.MethodDelete:
+			deleteCalled = true
+			gotDeleteQuery = r.URL.RawQuery
+			events = append(events, "delete")
+			_, _ = w.Write([]byte(`{"success":true,"message":"已删除"}`))
+		case r.URL.Path == "/api/v1/download/":
+			downloadCalled = true
+			events = append(events, "download")
+			_ = json.NewDecoder(r.Body).Decode(&gotDownloadBody)
+			_, _ = w.Write([]byte(`{"success":true,"message":"已添加单集下载"}`))
+		case r.URL.Path == "/api/v1/search/media/292044":
+			gotSearchQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"meta_info":{"org_string":"The Story Untold S01 E12 2160p","begin_season":1,"begin_episode":12,"season_episode":"S01 E12","episode_list":[12],"resource_pix":"2160p"},"media_info":{"media_source":"themoviedb","media_id":"292044","title":"不为人知的故事"},"torrent_info":{"site_name":"天空","site_cookie":"secret-cookie","title":"The.Story.Untold.S01E12.2160p","size":5315022029,"seeders":12,"downloadvolumefactor":0,"volume_factor":"免费"}}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
+		}
+	}))
+	defer mpSrv.Close()
+
+	clock := func() time.Time { return time.Date(2026, 12, 2, 14, 30, 0, 0, time.UTC) }
+	mp := newMPManager(db, clock)
+	if err := mp.SaveConfig(context.Background(), mpConfigPatch{URL: mpSrv.URL, APIKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mp.SyncNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithAll(db, clock, nil, newPosterCache("", nil), "", mp)
+
+	// Sites list endpoint
+	wSites := httptest.NewRecorder()
+	h.ServeHTTP(wSites, httptest.NewRequest(http.MethodGet, "/api/mp/sites", nil))
+	if wSites.Code != http.StatusOK || !strings.Contains(wSites.Body.String(), `"name":"天空"`) {
+		t.Fatalf("sites failed: %d %s", wSites.Code, wSites.Body.String())
+	}
+
+	// Episode transfer history endpoint
+	wHist := httptest.NewRecorder()
+	h.ServeHTTP(wHist, httptest.NewRequest(http.MethodGet, "/api/mp/episode/history?sub_id=1&season=1&episode=12", nil))
+	if wHist.Code != http.StatusOK || !strings.Contains(wHist.Body.String(), `"id":88`) {
+		t.Fatalf("history failed: %d %s", wHist.Code, wHist.Body.String())
+	}
+
+	// Standalone clear-history endpoint (must keep deletesrc=false)
+	reqClr := httptest.NewRequest(http.MethodPost, "/api/mp/episode/clear-history", strings.NewReader(`{"sub_id":1,"season":1,"episode":12,"delete_dest":false}`))
+	reqClr.Header.Set("X-Juhou-Action", "1")
+	wClr := httptest.NewRecorder()
+	h.ServeHTTP(wClr, reqClr)
+	if wClr.Code != http.StatusOK || !deleteCalled || !strings.Contains(gotDeleteQuery, "deletesrc=false") {
+		t.Fatalf("clear-history failed: code=%d deleted=%v query=%s body=%s", wClr.Code, deleteCalled, gotDeleteQuery, wClr.Body.String())
+	}
+	deleteCalled = false
+	events = nil
+
+	// Requires X-Juhou-Action header
+	wNoHdr := httptest.NewRecorder()
+	h.ServeHTTP(wNoHdr, httptest.NewRequest(http.MethodPost, "/api/mp/episode/search", strings.NewReader(`{"sub_id":1,"episode":12}`)))
+	if wNoHdr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without action header, got %d", wNoHdr.Code)
+	}
+
+	reqSearch := httptest.NewRequest(http.MethodPost, "/api/mp/episode/search", strings.NewReader(`{"sub_id":1,"episode":12,"sites":[3]}`))
+	reqSearch.Header.Set("X-Juhou-Action", "1")
+	wSearch := httptest.NewRecorder()
+	h.ServeHTTP(wSearch, reqSearch)
+	if wSearch.Code != http.StatusOK || !strings.Contains(gotSearchQuery, "sites=3") {
+		t.Fatalf("search failed: %d query=%s body=%s", wSearch.Code, gotSearchQuery, wSearch.Body.String())
+	}
+	if strings.Contains(wSearch.Body.String(), "secret-cookie") {
+		t.Fatalf("episode search leaked secret-cookie: %s", wSearch.Body.String())
+	}
+	var searchResp struct {
+		OK       bool                          `json:"ok"`
+		Token    string                        `json:"token"`
+		SavePath string                        `json:"save_path"`
+		Total    int                           `json:"total"`
+		Results  []moviepilot.TorrentSearchHit `json:"results"`
+	}
+	if err := json.Unmarshal(wSearch.Body.Bytes(), &searchResp); err != nil {
+		t.Fatal(err)
+	}
+	if !searchResp.OK || searchResp.Token == "" || searchResp.Total != 1 || searchResp.SavePath != "/media/tv" {
+		t.Fatalf("unexpected search response: %+v", searchResp)
+	}
+
+	// Reject invalid token
+	reqBadDL := httptest.NewRequest(http.MethodPost, "/api/mp/episode/download", strings.NewReader(`{"token":"nope","index":0}`))
+	reqBadDL.Header.Set("X-Juhou-Action", "1")
+	wBadDL := httptest.NewRecorder()
+	h.ServeHTTP(wBadDL, reqBadDL)
+	if wBadDL.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for invalid token, got %d", wBadDL.Code)
+	}
+
+	// Valid download with clear_history=true deletes history BEFORE download while keeping deletesrc=false
+	reqDL := httptest.NewRequest(http.MethodPost, "/api/mp/episode/download", strings.NewReader(`{"token":"`+searchResp.Token+`","index":0,"clear_history":true,"delete_dest":false}`))
+	reqDL.Header.Set("X-Juhou-Action", "1")
+	wDL := httptest.NewRecorder()
+	h.ServeHTTP(wDL, reqDL)
+	if wDL.Code != http.StatusOK || !downloadCalled || !deleteCalled || strings.Join(events, ",") != "delete,download" || !strings.Contains(wDL.Body.String(), `"cleared":1`) {
+		t.Fatalf("episode download failed: code=%d dl=%v del=%v events=%v body=%s", wDL.Code, downloadCalled, deleteCalled, events, wDL.Body.String())
+	}
+	if !strings.Contains(gotDeleteQuery, "deletesrc=false") {
+		t.Fatalf("expected deletesrc=false during download clear_history, got %s", gotDeleteQuery)
+	}
+	if !strings.Contains(string(gotDownloadBody["torrent_in"]), "secret-cookie") || !strings.Contains(string(gotDownloadBody["media_in"]), "292044") {
+		t.Fatalf("expected cached raw torrent_in + media_in forwarded, got %+v", gotDownloadBody)
+	}
+}
+
+func TestPosterBadgeMinimalistAndDoubanFallback(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	clock := func() time.Time { return time.Date(2026, 12, 2, 15, 0, 0, 0, time.UTC) }
+	mpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/subscribe/":
+			_, _ = w.Write([]byte(`{"success":true,"data":[
+				{"id":10,"name":"豆瓣补全剧","type":"电视剧","media_source":"themoviedb","media_id":"80001","season":1,"completed_episode":1,"total_episode":1,"lack_episode":0,"state":"R"},
+				{"id":11,"name":"未知总集新剧","type":"电视剧","media_source":"themoviedb","media_id":"80002","season":1,"completed_episode":1,"total_episode":1,"lack_episode":0,"state":"R"}
+			]}`))
+		case r.URL.Path == "/api/v1/media/search":
+			qTitle := r.URL.Query().Get("title")
+			if qTitle == "豆瓣补全剧" {
+				_, _ = w.Write([]byte(`{"success":true,"data":[{"media_source":"douban","type":"电视剧","title":"豆瓣补全剧","douban_id":"55501"}]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
+		case r.URL.Path == "/api/v1/douban/55501":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"title":"豆瓣补全剧","type":"电视剧","seasons":{"1":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40]}}}`))
+		default:
+			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
+		}
+	}))
+	defer mpSrv.Close()
+
+	mp := newMPManager(db, clock)
+	if err := mp.SaveConfig(context.Background(), mpConfigPatch{URL: mpSrv.URL, APIKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mp.SyncNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithAll(db, clock, nil, newPosterCache("", nil), "", mp)
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?view=following", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("following view failed: %d", w.Code)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "1 / 40") {
+		t.Fatalf("expected Douban-resolved badge 1 / 40 in body, got: %s", body)
+	}
+	if !strings.Contains(body, "已下 1 集") {
+		t.Fatalf("expected fallback badge 已下 1 集 when total <= 1, got: %s", body)
+	}
+	if strings.Contains(body, "1 / 1") {
+		t.Fatalf("must not render misleading 1 / 1 when total <= 1")
+	}
+
+	// Detail API should expose douban_total_ep=40 and effective_total_ep=40
+	wDet := httptest.NewRecorder()
+	h.ServeHTTP(wDet, httptest.NewRequest(http.MethodGet, "/api/mp/subscribe/detail?id=10", nil))
+	if wDet.Code != http.StatusOK || !strings.Contains(wDet.Body.String(), `"douban_total_ep":40`) || !strings.Contains(wDet.Body.String(), `"effective_total_ep":40`) {
+		t.Fatalf("expected douban_total_ep=40 in detail API, got %d %s", wDet.Code, wDet.Body.String())
+	}
+}
+
+func TestBuildMPSubscriptionDetailLongRunningAnime(t *testing.T) {
+	clock := func() time.Time { return time.Date(2026, 12, 2, 15, 0, 0, 0, time.UTC) }
+	mp := newMPManager(nil, clock)
+	em := newEmbyManager(nil, clock)
+
+	notes := make([]int, 0, 1119)
+	for ep := 1; ep <= 1120; ep++ {
+		if ep == 1118 {
+			continue
+		}
+		notes = append(notes, ep)
+	}
+	sub := moviepilot.Subscription{
+		ID:           77,
+		Name:         "海贼王",
+		Type:         "电视剧",
+		Season:       1,
+		TotalEpisode: 1150,
+		LackEpisode:  31,
+		StartEpisode: 1,
+		Note:         notes,
+		State:        "R",
+	}
+
+	detail := buildMPSubscriptionDetail(context.Background(), mp, em, mpViewState{
+		Configured: true,
+		Status:     "ok",
+		Subs:       []moviepilot.Subscription{sub},
+	}, sub)
+
+	eps, ok := detail["episodes"].([]mpDetailEpisode)
+	if !ok {
+		t.Fatalf("expected []mpDetailEpisode, got %T", detail["episodes"])
+	}
+	if len(eps) != 1150 {
+		t.Fatalf("expected 1150 episodes, got %d", len(eps))
+	}
+	if eps[1117].Number != 1118 || eps[1117].Downloaded {
+		t.Fatalf("expected ep 1118 not downloaded, got %+v", eps[1117])
+	}
+	if eps[1119].Number != 1120 || !eps[1119].Downloaded {
+		t.Fatalf("expected ep 1120 downloaded, got %+v", eps[1119])
+	}
+}

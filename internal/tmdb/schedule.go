@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -134,10 +135,17 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 	}
 	root := "tv/" + strconv.FormatInt(id, 10)
 	var show struct {
-		ID       int64
-		Name     string
-		Type     string
-		Adult    bool
+		ID          int64
+		Name        string
+		Type        string
+		Adult       bool
+		Overview    string
+		VoteAverage float64 `json:"vote_average"`
+		FirstAir    string  `json:"first_air_date"`
+		Genres      []struct {
+			ID   int
+			Name string
+		}
 		Poster   string `json:"poster_path"`
 		Backdrop string `json:"backdrop_path"`
 		Networks []struct{ ID int }
@@ -174,40 +182,84 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 	for _, ref := range calendarSeasons(show.Seasons, start, end) {
 		number := strconv.Itoa(ref.Number)
 		var season struct {
-			Number   int `json:"season_number"`
-			Episodes []struct {
-				Number int    `json:"episode_number"`
-				Season int    `json:"season_number"`
-				Date   string `json:"air_date"`
-			}
+			Number   int           `json:"season_number"`
+			Episodes []tmdbEpisode `json:"episodes"`
 		}
 		if !c.get(ctx, root+"/season/"+number+"?language=zh-CN", &season) || season.Number != ref.Number || season.Episodes == nil {
 			return nil, fmt.Errorf("TMDB series %d season %d unavailable", id, ref.Number)
 		}
 		page := "https://www.themoviedb.org/" + root + "/season/" + number + "?language=zh-CN"
-		item := catalog.Item{ID: root + "/" + number, Title: show.Name, Page: page, Poster: (Artwork{ID: id, Path: show.Poster}).URL(), TMDBID: id, Season: ref.Number, Platforms: platforms}
+		var genres []string
+		for _, g := range show.Genres {
+			if name := localizeGenre(g.Name); name != "" && !slices.Contains(genres, name) {
+				genres = append(genres, name)
+			}
+		}
+		windowEps, seasonEps := collectSeasonEpisodes(season.Episodes, ref.Number, start, end)
+		item := catalog.Item{
+			ID:             root + "/" + number,
+			Title:          show.Name,
+			Page:           page,
+			Poster:         (Artwork{ID: id, Path: show.Poster}).URL(),
+			TMDBID:         id,
+			Season:         ref.Number,
+			Platforms:      platforms,
+			Overview:       trimOverview(show.Overview),
+			VoteAverage:    roundRating(show.VoteAverage),
+			Year:           parseYearPrefix(show.FirstAir),
+			Genres:         genres,
+			TotalEpisodes:  len(season.Episodes),
+			Episodes:       windowEps,
+			SeasonEpisodes: seasonEps,
+		}
 		for _, actor := range show.Credits.Cast[:min(12, len(show.Credits.Cast))] {
 			item.Cast = append(item.Cast, actor.Name, actor.OriginalName)
 		}
 		if posterPath.MatchString(show.Backdrop) {
 			item.Backdrop = "https://image.tmdb.org/t/p/w1280" + show.Backdrop
 		}
-		seen := map[int]bool{}
-		for _, ep := range season.Episodes {
-			if ep.Number <= 0 || ep.Season != ref.Number || ep.Date < start || ep.Date > end || seen[ep.Number] {
-				continue
-			}
-			if _, err := time.Parse(time.DateOnly, ep.Date); err != nil {
-				continue
-			}
-			seen[ep.Number] = true
-			item.Episodes = append(item.Episodes, catalog.Episode{Number: ep.Number, Day: ep.Date})
-		}
 		if len(item.Episodes) != 0 {
 			items = append(items, item)
 		}
 	}
 	return items, nil
+}
+
+type tmdbEpisode struct {
+	Number   int    `json:"episode_number"`
+	Season   int    `json:"season_number"`
+	Date     string `json:"air_date"`
+	Name     string `json:"name"`
+	Overview string `json:"overview"`
+	Runtime  int    `json:"runtime"`
+}
+
+// collectSeasonEpisodes preserves both the active calendar window episodes and
+// the complete season episode list (including undated TBA episodes).
+func collectSeasonEpisodes(raw []tmdbEpisode, seasonNum int, start, end string) (windowEps, fullEps []catalog.Episode) {
+	seen := map[int]bool{}
+	for _, ep := range raw {
+		if ep.Number <= 0 || ep.Season != seasonNum || seen[ep.Number] {
+			continue
+		}
+		seen[ep.Number] = true
+		day := ""
+		if _, err := time.Parse(time.DateOnly, ep.Date); err == nil {
+			day = ep.Date
+		}
+		entry := catalog.Episode{
+			Number:   ep.Number,
+			Day:      day,
+			Name:     strings.TrimSpace(ep.Name),
+			Overview: trimEpisodeOverview(ep.Overview),
+			Runtime:  max(0, ep.Runtime),
+		}
+		fullEps = append(fullEps, entry)
+		if day != "" && day >= start && day <= end {
+			windowEps = append(windowEps, entry)
+		}
+	}
+	return windowEps, fullEps
 }
 
 func calendarSeasons(refs []seasonRef, start, end string) []seasonRef {

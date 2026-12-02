@@ -69,6 +69,10 @@ func preciseFilmDate(label string, reference time.Time) (string, time.Time, bool
 }
 
 func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, requested string, netflix ...snapshot) pageView {
+	return buildStreamingWithOverseas(snapshots, digital, snapshot{}, now, requested, netflix...)
+}
+
+func buildStreamingWithOverseas(snapshots []snapshot, digital, overseasDigital snapshot, now time.Time, requested string, netflix ...snapshot) pageView {
 	byDay := map[time.Time][]snapshot{}
 	local := now.In(catalog.Beijing)
 	oldest := local.AddDate(0, 0, -movieLookback).Format(time.DateOnly)
@@ -109,17 +113,57 @@ func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, reque
 		dates = append(dates, buildView(daily, true, now).Dated...)
 	}
 	dates = mergeDigitalCalendar(dates, digital, now)
-	v := pageView{Movies: true, DigitalStatus: digital.Status}
+	seenTMDB := map[int64]bool{}
+	for _, g := range dates {
+		for _, c := range g.Cards {
+			if c.TMDBID > 0 {
+				seenTMDB[c.TMDBID] = true
+			}
+		}
+	}
+	for _, item := range overseasDigital.Items {
+		if !item.Movie || (item.TMDBID > 0 && seenTMDB[item.TMDBID]) {
+			continue
+		}
+		day, label, _ := catalog.TimelineDate(item.Date, now)
+		if day.IsZero() || day.Format(time.DateOnly) < oldest {
+			continue
+		}
+		c := card{
+			Item:         item,
+			TMDBURL:      item.Page,
+			Digital:      true,
+			Overseas:     true,
+			RegionLabel:  "海外数字发行",
+			NetworkLabel: strings.Join(item.Platforms, " / "),
+		}
+		for _, p := range item.Platforms {
+			logo := ""
+			if p == "Netflix" {
+				logo = "/logos/netflix.png"
+			}
+			c.Platforms = append(c.Platforms, platformEntry{ID: strings.ToLower(p), Name: p, Logo: logo, Date: item.Date})
+		}
+		enrichCardMeta(&c)
+		idx := slices.IndexFunc(dates, func(g dateGroup) bool { return g.Day.Equal(day) })
+		if idx < 0 {
+			dates = append(dates, dateGroup{Day: day, Label: label})
+			idx = len(dates) - 1
+		}
+		dates[idx].Cards = append(dates[idx].Cards, c)
+	}
+	v := pageView{Movies: true, DigitalStatus: digital.Status, OverseasDigitalStatus: overseasDigital.Status}
 	for _, snap := range netflix {
 		v.Sources = append(v.Sources, netflixStatus(snap))
 		for _, item := range snap.Items {
-			if !item.Movie {
+			if !item.Movie || (item.TMDBID > 0 && seenTMDB[item.TMDBID]) {
 				continue
 			}
 			day, c, ok := netflixCard(item, now, snap.Status == "stale")
 			if !ok {
 				continue
 			}
+			enrichCardMeta(&c)
 			i := slices.IndexFunc(dates, func(group dateGroup) bool { return group.Day.Equal(day) })
 			if i < 0 {
 				dates = append(dates, dateGroup{Day: day, Label: day.Format("1月2日")})
@@ -128,11 +172,38 @@ func buildStreaming(snapshots []snapshot, digital snapshot, now time.Time, reque
 			dates[i].Cards = append(dates[i].Cards, c)
 		}
 	}
+	for i := range dates {
+		for j := range dates[i].Cards {
+			enrichCardMeta(&dates[i].Cards[j])
+		}
+	}
+	slices.SortFunc(dates, func(a, b dateGroup) int { return a.Day.Compare(b.Day) })
 	for i, snap := range snapshots {
 		if sources[i].movies {
 			v.Sources = append(v.Sources, statusFor(sources[i], snap))
 		}
 	}
-	v.MovieCalendar = calendarByDate(dates, now, strings.TrimSpace(requested), movieLookback, "/?tab=movies&section=streaming&date=")
+	cal := calendarByDate(dates, now, strings.TrimSpace(requested), movieLookback, "/?tab=movies&section=streaming&date=")
+	v.Dated = dates
+	v.MovieCalendar = cal
+	if len(cal.Selected.Cards) == 0 && len(dates) > 0 {
+		selectedDay, _ := time.ParseInLocation(time.DateOnly, strings.TrimPrefix(cal.Selected.URL, "/?tab=movies&section=streaming&date="), catalog.Beijing)
+		var best *dateGroup
+		var bestDist time.Duration
+		for i := range dates {
+			if len(dates[i].Cards) == 0 {
+				continue
+			}
+			dist := dates[i].Day.Sub(selectedDay).Abs()
+			if best == nil || dist < bestDist {
+				best, bestDist = &dates[i], dist
+			}
+		}
+		if best != nil {
+			v.NearestDateURL = "/?tab=movies&section=streaming&date=" + best.Day.Format(time.DateOnly)
+			v.NearestDateLabel = best.Day.Format("1月2日")
+			v.NearestDateCount = len(best.Cards)
+		}
+	}
 	return v
 }

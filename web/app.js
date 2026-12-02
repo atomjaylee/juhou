@@ -1,0 +1,3946 @@
+(() => {
+  const toastEl = document.getElementById('toast');
+  let activeToast;
+  let toastTimer;
+
+  function showToast(text) {
+    const toast = mpEpSearchDialog?.open
+      ? mpEpSearchToast
+      : mpDialog?.open
+        ? mpModalToast
+        : dialog?.open
+          ? modalToast
+          : toastEl;
+    if (!toast) return;
+    if (activeToast && activeToast !== toast) activeToast.hidden = true;
+    activeToast = toast;
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.hidden = true;
+    }, 2400);
+  }
+
+  async function copyText(text) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`已复制：${text}`);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      (mpDialog?.open ? mpDialog : dialog?.open ? dialog : document.body).append(ta);
+      ta.select();
+      try {
+        showToast(document.execCommand('copy') ? `已复制：${text}` : '复制失败');
+      } finally {
+        ta.remove();
+      }
+    }
+  }
+
+  async function savePref(key, state, title, watchedEp) {
+    const payload = {key, state, title};
+    if (typeof watchedEp === 'number') payload.watched_ep = watchedEp;
+    const resp = await fetch('/prefs', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Juhou-Action': '1',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) throw new Error('保存失败');
+    return resp.json();
+  }
+
+  let applyFilter = () => {};
+  let syncFollowToggle = () => {};
+
+  function renderHiddenDrawer(hiddenItems) {
+    const hiddenDrawer = document.querySelector('[data-hidden-drawer]');
+    const hiddenCountEl = document.querySelector('[data-hidden-count]');
+    const hiddenListEl = document.querySelector('[data-hidden-list]');
+    if (!hiddenDrawer || !hiddenCountEl || !hiddenListEl) return;
+    hiddenCountEl.textContent = String(hiddenItems.length);
+    hiddenDrawer.hidden = hiddenItems.length === 0;
+    hiddenListEl.replaceChildren();
+    for (const item of hiddenItems) {
+      const li = document.createElement('li');
+      li.dataset.hiddenKey = item.key;
+      const span = document.createElement('span');
+      span.textContent = item.title || item.key;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'restore-btn';
+      btn.dataset.unhideKey = item.key;
+      btn.textContent = '恢复显示';
+      li.append(span, btn);
+      hiddenListEl.append(li);
+    }
+  }
+
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-unhide-key]');
+    if (!btn) return;
+    const key = btn.dataset.unhideKey;
+    try {
+      const data = await savePref(key, 'clear', '');
+      renderHiddenDrawer(data.hidden || []);
+      showToast('已恢复显示');
+      void navigateTo(location.href, false);
+    } catch {
+      showToast('操作失败，请重试');
+    }
+  });
+
+  function filterStorageKey() {
+    const p = new URLSearchParams(location.search);
+    if (p.get('tab') === 'movies') {
+      return p.get('section') === 'streaming' ? 'juhou.filter.streaming' : 'juhou.filter.theater';
+    }
+    if (p.get('view') === 'following') return 'juhou.filter.following';
+    const rawScope = (p.get('scope') || '').toLowerCase();
+    const scope = rawScope === 'domestic' || rawScope === 'overseas' ? rawScope : 'all';
+    if (p.get('view') === 'premieres') return 'juhou.filter.premieres.' + scope;
+    return 'juhou.filter.calendar.' + scope;
+  }
+
+  function loadSavedFilters(key) {
+    try {
+      const raw = sessionStorage.getItem(key);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveFilters(key, state) {
+    try {
+      const empty = !state.region && !state.platform && !state.onlyPremiere && !state.onlyReturning && !state.onlyFollowed && !state.onlyHighRated && !state.onlyFullSeason;
+      if (empty) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota / privacy mode failures.
+    }
+  }
+
+  function initPage() {
+    applyFilter = () => {};
+    syncFollowToggle = () => {};
+
+    const singleGrid = document.querySelector('[data-filterable-grid]');
+    const multiContainer = document.querySelector('[data-filterable-container]');
+    const container = singleGrid || multiContainer;
+    if (!container) return;
+
+    const cards = singleGrid
+      ? Array.from(singleGrid.querySelectorAll(':scope > .card'))
+      : Array.from(multiContainer.querySelectorAll('.card'));
+    const dateGroups = multiContainer ? Array.from(multiContainer.querySelectorAll('[data-date-group]')) : [];
+    const premiereSections = multiContainer ? Array.from(multiContainer.querySelectorAll('[data-premiere-section]')) : [];
+
+    const regionRow = document.querySelector('[data-facet-region-row]');
+    const regionWrap = document.querySelector('[data-facet-region]');
+    const platformRow = document.querySelector('[data-facet-platform-row]');
+    const platformWrap = document.querySelector('[data-facet-platform]');
+    const mpFilterPills = Array.from(document.querySelectorAll('[data-mp-filter]'));
+    const followToggle = document.querySelector('[data-follow-toggle]');
+    const premiereToggle = document.querySelector('[data-premiere-toggle]');
+    const returningToggle = document.querySelector('[data-returning-toggle]');
+    const highRatedToggle = document.querySelector('[data-high-rated-toggle]');
+    const fullSeasonToggle = document.querySelector('[data-full-season-toggle]');
+    const searchInput = document.querySelector('[data-grid-search]');
+    const resetBtn = document.querySelector('[data-filter-reset]');
+    const countBadge = document.querySelector('.day-count');
+    const filterEmpty = document.querySelector('.filter-empty');
+
+    const storageKey = filterStorageKey();
+    const saved = loadSavedFilters(storageKey);
+    const defaultCountText = countBadge ? countBadge.textContent : '';
+
+    let selectedRegion = typeof saved.region === 'string' ? saved.region : '';
+    let selectedPlatform = typeof saved.platform === 'string' ? saved.platform : '';
+    let selectedMPFilter = '';
+    let onlyPremiere = Boolean(saved.onlyPremiere);
+    let onlyReturning = Boolean(saved.onlyReturning);
+    let onlyFollowed = Boolean(saved.onlyFollowed);
+    let onlyHighRated = Boolean(saved.onlyHighRated);
+    let onlyFullSeason = Boolean(saved.onlyFullSeason);
+    let platformsExpanded = false;
+
+    function persistCurrentFilters() {
+      saveFilters(storageKey, {
+        region: selectedRegion,
+        platform: selectedPlatform,
+        onlyPremiere,
+        onlyReturning,
+        onlyFollowed,
+        onlyHighRated,
+        onlyFullSeason,
+      });
+    }
+
+    function makePill(label, count, active, onClick) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'facet-pill';
+      btn.setAttribute('aria-pressed', String(active));
+      btn.append(document.createTextNode(label));
+      if (count !== null && count !== undefined) {
+        const s = document.createElement('small');
+        s.textContent = String(count);
+        btn.append(s);
+      }
+      btn.addEventListener('click', onClick);
+      return btn;
+    }
+
+    function getActiveCards() {
+      return cards.filter((c) => c.dataset.removed !== '1');
+    }
+
+    const regionOrder = ['国产剧', '美剧', '日剧', '韩剧', '英剧', '德剧', '法剧', '西剧', '加剧', '澳剧', '泰剧', '印剧', '北欧剧', '海外剧'];
+
+    function computeRegionStats() {
+      const counts = new Map();
+      for (const card of getActiveCards()) {
+        const r = (card.dataset.region || '').trim();
+        if (r) counts.set(r, (counts.get(r) || 0) + 1);
+      }
+      const sorted = Array.from(counts.entries()).sort((a, b) => {
+        const ia = regionOrder.indexOf(a[0]);
+        const ib = regionOrder.indexOf(b[0]);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return b[1] - a[1];
+      });
+      return {counts, sorted};
+    }
+
+    function computePlatformStats(regionFilter) {
+      const counts = new Map();
+      for (const card of getActiveCards()) {
+        if (regionFilter && (card.dataset.region || '').trim() !== regionFilter) continue;
+        for (const raw of (card.dataset.platforms || '').split('/')) {
+          const p = raw.trim();
+          if (p) counts.set(p, (counts.get(p) || 0) + 1);
+        }
+      }
+      const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      return {counts, sorted};
+    }
+
+    let prunedSaved = false;
+    const initialRegions = computeRegionStats();
+    if (selectedRegion && !initialRegions.counts.has(selectedRegion)) {
+      selectedRegion = '';
+      prunedSaved = true;
+    }
+    const initialPlatforms = computePlatformStats(selectedRegion);
+    if (selectedPlatform && !initialPlatforms.counts.has(selectedPlatform)) {
+      selectedPlatform = '';
+      prunedSaved = true;
+    }
+    if (prunedSaved) {
+      persistCurrentFilters();
+    }
+
+    const maxInlinePlatforms = 9;
+
+    function selectRegion(nextRegion) {
+      selectedRegion = nextRegion;
+      const nextPlatforms = computePlatformStats(selectedRegion);
+      if (selectedPlatform && !nextPlatforms.counts.has(selectedPlatform)) {
+        selectedPlatform = '';
+      }
+      platformsExpanded = false;
+      persistCurrentFilters();
+      renderRegions();
+      renderPlatforms();
+      applyFilter();
+    }
+
+    function renderRegions() {
+      if (!regionWrap || !regionRow) return;
+      const {sorted: sortedRegions} = computeRegionStats();
+      if (sortedRegions.length <= 1) {
+        regionRow.hidden = true;
+        regionWrap.replaceChildren();
+        return;
+      }
+      regionRow.hidden = false;
+      regionWrap.replaceChildren();
+      regionWrap.append(makePill('全部', null, selectedRegion === '', () => {
+        selectRegion('');
+      }));
+      for (const [label, count] of sortedRegions) {
+        regionWrap.append(makePill(label, count, selectedRegion === label, () => {
+          selectRegion(selectedRegion === label ? '' : label);
+        }));
+      }
+    }
+
+    function renderPlatforms() {
+      if (!platformWrap || !platformRow) return;
+      const {sorted: sortedPlatforms} = computePlatformStats(selectedRegion);
+      if (sortedPlatforms.length <= 1 && !selectedPlatform) {
+        platformRow.hidden = true;
+        platformWrap.replaceChildren();
+        return;
+      }
+      platformRow.hidden = false;
+      platformWrap.replaceChildren();
+      platformWrap.append(makePill('全部', null, selectedPlatform === '', () => {
+        selectedPlatform = '';
+        persistCurrentFilters();
+        renderPlatforms();
+        applyFilter();
+      }));
+      const visibleList = platformsExpanded ? sortedPlatforms : sortedPlatforms.slice(0, maxInlinePlatforms);
+      if (!platformsExpanded && selectedPlatform && !visibleList.some(([p]) => p === selectedPlatform)) {
+        const match = sortedPlatforms.find(([p]) => p === selectedPlatform);
+        if (match) visibleList.push(match);
+      }
+      for (const [label, count] of visibleList) {
+        platformWrap.append(makePill(label, count, selectedPlatform === label, () => {
+          selectedPlatform = selectedPlatform === label ? '' : label;
+          persistCurrentFilters();
+          renderPlatforms();
+          applyFilter();
+        }));
+      }
+      const hiddenCount = sortedPlatforms.length - maxInlinePlatforms;
+      if (hiddenCount > 0) {
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'facet-pill facet-more';
+        moreBtn.textContent = platformsExpanded ? '收起 ▴' : `展开 +${hiddenCount} ▾`;
+        moreBtn.addEventListener('click', () => {
+          platformsExpanded = !platformsExpanded;
+          renderPlatforms();
+        });
+        platformWrap.append(moreBtn);
+      }
+    }
+
+    renderRegions();
+    renderPlatforms();
+    if (regionRow && regionRow.hidden && platformRow && !platformRow.hidden) {
+      const topRow = regionRow.closest('.facet-row--top');
+      if (topRow) {
+        platformRow.className = 'facet-group';
+        topRow.prepend(platformRow);
+      }
+    }
+
+    syncFollowToggle = () => {
+      if (!followToggle) return;
+      const followedCount = cards.filter((c) => !c.dataset.removed && c.dataset.followed === '1').length;
+      if (followedCount > 0 || onlyFollowed) {
+        followToggle.textContent = `★ 在追 (${followedCount})`;
+        followToggle.setAttribute('aria-pressed', String(onlyFollowed));
+        followToggle.hidden = false;
+      } else {
+        onlyFollowed = false;
+        followToggle.setAttribute('aria-pressed', 'false');
+        followToggle.hidden = true;
+      }
+    };
+
+    if (followToggle) {
+      syncFollowToggle();
+      followToggle.addEventListener('click', () => {
+        onlyFollowed = !onlyFollowed;
+        followToggle.setAttribute('aria-pressed', String(onlyFollowed));
+        persistCurrentFilters();
+        applyFilter();
+      });
+    }
+
+    if (premiereToggle) {
+      const premiereCount = cards.filter((c) => c.dataset.premiere === '1').length;
+      if ((premiereCount > 0 && premiereCount < cards.length) || onlyPremiere) {
+        premiereToggle.textContent = `仅看新剧 (${premiereCount})`;
+        premiereToggle.setAttribute('aria-pressed', String(onlyPremiere));
+        premiereToggle.hidden = false;
+        premiereToggle.addEventListener('click', () => {
+          onlyPremiere = !onlyPremiere;
+          if (onlyPremiere && onlyReturning) {
+            onlyReturning = false;
+            returningToggle?.setAttribute('aria-pressed', 'false');
+          }
+          premiereToggle.setAttribute('aria-pressed', String(onlyPremiere));
+          persistCurrentFilters();
+          applyFilter();
+        });
+      }
+    }
+
+    if (returningToggle) {
+      const returningCount = cards.filter((c) => c.dataset.returning === '1').length;
+      if ((returningCount > 0 && returningCount < cards.length) || onlyReturning) {
+        returningToggle.textContent = `仅看回归 (${returningCount})`;
+        returningToggle.setAttribute('aria-pressed', String(onlyReturning));
+        returningToggle.hidden = false;
+        returningToggle.addEventListener('click', () => {
+          onlyReturning = !onlyReturning;
+          if (onlyReturning && onlyPremiere) {
+            onlyPremiere = false;
+            premiereToggle?.setAttribute('aria-pressed', 'false');
+          }
+          returningToggle.setAttribute('aria-pressed', String(onlyReturning));
+          persistCurrentFilters();
+          applyFilter();
+        });
+      }
+    }
+
+    if (highRatedToggle) {
+      const highCount = cards.filter((c) => Number(c.dataset.rating || 0) >= 7.5).length;
+      if (highCount > 0 || onlyHighRated) {
+        highRatedToggle.textContent = `★ 7.5+ (${highCount})`;
+        highRatedToggle.setAttribute('aria-pressed', String(onlyHighRated));
+        highRatedToggle.hidden = false;
+        highRatedToggle.addEventListener('click', () => {
+          onlyHighRated = !onlyHighRated;
+          highRatedToggle.setAttribute('aria-pressed', String(onlyHighRated));
+          persistCurrentFilters();
+          applyFilter();
+        });
+      }
+    }
+
+    if (fullSeasonToggle) {
+      const fullCount = cards.filter((c) => c.dataset.fullSeason === '1').length;
+      if (fullCount > 0 || onlyFullSeason) {
+        fullSeasonToggle.textContent = `全季放出 (${fullCount})`;
+        fullSeasonToggle.setAttribute('aria-pressed', String(onlyFullSeason));
+        fullSeasonToggle.hidden = false;
+        fullSeasonToggle.addEventListener('click', () => {
+          onlyFullSeason = !onlyFullSeason;
+          fullSeasonToggle.setAttribute('aria-pressed', String(onlyFullSeason));
+          persistCurrentFilters();
+          applyFilter();
+        });
+      }
+    }
+
+    if (mpFilterPills.length > 0) {
+      for (const pill of mpFilterPills) {
+        pill.addEventListener('click', () => {
+          selectedMPFilter = pill.dataset.mpFilter || '';
+          for (const p of mpFilterPills) {
+            p.setAttribute('aria-pressed', String((p.dataset.mpFilter || '') === selectedMPFilter));
+          }
+          applyFilter();
+        });
+      }
+    }
+
+    applyFilter = () => {
+      const q = (searchInput?.value || '').trim().toLowerCase();
+      const filtered = Boolean(selectedRegion || selectedPlatform || selectedMPFilter || onlyPremiere || onlyReturning || onlyFollowed || onlyHighRated || onlyFullSeason || q);
+      if (resetBtn) resetBtn.hidden = !filtered;
+
+      let shown = 0;
+      let totalActive = 0;
+      for (const card of cards) {
+        if (card.dataset.removed === '1') {
+          card.hidden = true;
+          continue;
+        }
+        totalActive++;
+        const matchRegion = !selectedRegion || (card.dataset.region || '') === selectedRegion;
+        const matchPlatform = !selectedPlatform || (card.dataset.platforms || '').split('/').map((s) => s.trim()).includes(selectedPlatform);
+        const matchPremiere = !onlyPremiere || card.dataset.premiere === '1';
+        const matchReturning = !onlyReturning || card.dataset.returning === '1';
+        const matchFollowed = !onlyFollowed || card.dataset.followed === '1';
+        const matchHighRated = !onlyHighRated || Number(card.dataset.rating || 0) >= 7.5;
+        const matchFullSeason = !onlyFullSeason || card.dataset.fullSeason === '1';
+        let matchMP = true;
+        if (selectedMPFilter === 'aired-lack') {
+          matchMP = Number(card.dataset.mpAiredLack || 0) > 0 || (isEmbyConfigured() && Number(card.dataset.embyAiredLack || 0) > 0);
+        }
+        else if (selectedMPFilter === 'drama') matchMP = card.dataset.kind === 'drama';
+        else if (selectedMPFilter === 'movie') matchMP = card.dataset.kind === 'movie';
+        else if (selectedMPFilter === 'best') matchMP = card.dataset.mpBest === '1';
+        const hay = `${card.dataset.title || ''} ${card.dataset.region || ''} ${card.dataset.platforms || ''} ${card.dataset.genres || ''}`.toLowerCase();
+        const matchQuery = !q || hay.includes(q);
+        const visible = matchRegion && matchPlatform && matchPremiere && matchReturning && matchFollowed && matchHighRated && matchFullSeason && matchMP && matchQuery;
+        card.hidden = !visible;
+        if (visible) shown++;
+      }
+
+      if (dateGroups.length > 0) {
+        for (const group of dateGroups) {
+          const groupCards = Array.from(group.querySelectorAll('.card'));
+          const visibleInGroup = groupCards.filter((c) => !c.hidden).length;
+          group.hidden = visibleInGroup === 0;
+          const badge = group.querySelector('[data-group-count]');
+          if (badge) badge.textContent = `${visibleInGroup} 部`;
+        }
+        for (const sec of premiereSections) {
+          const anyVisible = Array.from(sec.querySelectorAll('[data-date-group]')).some((g) => !g.hidden);
+          sec.hidden = !anyVisible;
+        }
+      }
+
+      if (filterEmpty) filterEmpty.hidden = shown > 0;
+      if (countBadge) {
+        const origTotal = Number(countBadge.dataset.total || cards.length);
+        if (filtered || totalActive !== origTotal) {
+          countBadge.textContent = filtered ? `显示 ${shown} / ${totalActive} 部` : `${totalActive} 部`;
+        } else {
+          countBadge.textContent = defaultCountText;
+        }
+      }
+    };
+
+    searchInput?.addEventListener('input', applyFilter);
+    resetBtn?.addEventListener('click', () => {
+      selectedRegion = '';
+      selectedPlatform = '';
+      selectedMPFilter = '';
+      for (const p of mpFilterPills) {
+        p.setAttribute('aria-pressed', String((p.dataset.mpFilter || '') === ''));
+      }
+      onlyPremiere = false;
+      onlyReturning = false;
+      onlyFollowed = false;
+      onlyHighRated = false;
+      onlyFullSeason = false;
+      if (searchInput) searchInput.value = '';
+      premiereToggle?.setAttribute('aria-pressed', 'false');
+      returningToggle?.setAttribute('aria-pressed', 'false');
+      followToggle?.setAttribute('aria-pressed', 'false');
+      highRatedToggle?.setAttribute('aria-pressed', 'false');
+      fullSeasonToggle?.setAttribute('aria-pressed', 'false');
+      persistCurrentFilters();
+      renderRegions();
+      renderPlatforms();
+      applyFilter();
+    });
+
+    if (selectedRegion || selectedPlatform || onlyPremiere || onlyReturning || onlyFollowed || onlyHighRated || onlyFullSeason) {
+      applyFilter();
+    }
+  }
+
+  // Smooth SPA-like Navigation (Zero-Flicker Main Swap + View Transitions)
+  let navController = null;
+
+  async function navigateTo(href, push = true) {
+    let targetURL;
+    try {
+      targetURL = new URL(href, location.href);
+    } catch {
+      location.href = href;
+      return;
+    }
+    if (targetURL.origin !== location.origin) {
+      location.href = href;
+      return;
+    }
+
+    const prevPathAndTab = location.search;
+    navController?.abort();
+    const controller = navController = new AbortController();
+
+    try {
+      const resp = await fetch(targetURL.href, {
+        signal: controller.signal,
+        headers: {'X-Requested-With': 'fetch'},
+      });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('text/html')) {
+        location.href = targetURL.href;
+        return;
+      }
+      const html = await resp.text();
+      if (controller.signal.aborted) return;
+
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const nextMain = doc.querySelector('main.page-main');
+      const currMain = document.querySelector('main.page-main');
+      if (!nextMain || !currMain) {
+        location.href = targetURL.href;
+        return;
+      }
+
+      const nextTitle = doc.title;
+      const nextTabHrefs = new Set(
+        Array.from(doc.querySelectorAll('.tabs a[aria-current]')).map((a) => a.getAttribute('href'))
+      );
+      const nextScope = nextMain.dataset.pageScope;
+
+      const commitSwap = () => {
+        if (confirmDialog?.open) confirmDialog.close();
+        if (dialog?.open) dialog.close();
+        if (mpDialog?.open) mpDialog.close();
+        if (cmdDialog?.open) cmdDialog.close();
+        currMain.replaceWith(nextMain);
+        if (nextTitle) document.title = nextTitle;
+        for (const a of document.querySelectorAll('.tabs a')) {
+          if (nextTabHrefs.has(a.getAttribute('href'))) {
+            a.setAttribute('aria-current', 'page');
+          } else {
+            a.removeAttribute('aria-current');
+          }
+        }
+        window.initPosters?.(nextMain);
+        initPage();
+      };
+
+      if (push && targetURL.href !== location.href) {
+        history.pushState({}, '', targetURL.href);
+      }
+
+      if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.startViewTransition(commitSwap);
+      } else {
+        commitSwap();
+      }
+      if (nextScope) window.setRefreshScope?.(nextScope);
+      if (targetURL.search !== prevPathAndTab && window.scrollY > 120) {
+        window.scrollTo({top: 0, behavior: 'instant'});
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      location.href = targetURL.href;
+    }
+  }
+
+  window.juhouNavigate = navigateTo;
+
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const link = e.target.closest('.brand, .tabs a, .seg-tabs a, .compact-week a, .today-link, .empty--rich a');
+    if (!link) return;
+    if (link.target && link.target !== '_self') return;
+    const href = link.getAttribute('href');
+    if (!href || href.startsWith('#')) return;
+    e.preventDefault();
+    void navigateTo(link.href, true);
+  });
+
+  window.addEventListener('popstate', () => {
+    void navigateTo(location.href, false);
+  });
+
+  // Unified Warm Editorial Modal + Full-Season Interactive Brushed Calendar + Progress Tracking
+  const dialog = document.getElementById('detail-modal');
+  const modalPoster = document.getElementById('modal-poster');
+  const modalBadges = document.getElementById('modal-badges');
+  const modalTitle = document.getElementById('modal-title');
+  const modalPlatform = document.getElementById('modal-platform');
+  const modalMeta = document.getElementById('modal-meta');
+  const modalSub = document.getElementById('modal-sub');
+  const modalScroll = document.getElementById('modal-scroll');
+  const modalContent = document.getElementById('modal-content');
+  const modalHeadOverview = document.getElementById('modal-head-overview');
+  const modalOverviewToggle = document.getElementById('modal-overview-toggle');
+  const modalOverview = document.getElementById('modal-overview');
+  const modalSchedule = document.getElementById('modal-schedule');
+  const modalExtra = document.getElementById('modal-extra');
+  const modalActions = document.getElementById('modal-actions');
+  const modalFooterActions = document.getElementById('modal-footer-actions');
+  const modalCopyFull = document.getElementById('modal-copy-full');
+  const modalFollow = document.getElementById('modal-follow');
+  const modalMpAction = document.getElementById('modal-mp-action');
+  const modalHide = document.getElementById('modal-hide');
+  const modalOpen = document.getElementById('modal-open');
+  const modalTmdb = document.getElementById('modal-tmdb');
+  const modalDouban = document.getElementById('modal-douban');
+  const modalClose = document.getElementById('modal-close');
+  const modalDone = document.getElementById('modal-done');
+  const modalToast = document.getElementById('modal-toast');
+
+  // Dedicated MoviePilot Subscription Workbench Modal (#mp-detail-modal)
+  const mpDialog = document.getElementById('mp-detail-modal');
+  const mpModalPoster = document.getElementById('mp-modal-poster');
+  const mpModalTitle = document.getElementById('mp-modal-title');
+  const mpModalState = document.getElementById('mp-modal-state');
+  const mpModalMeta = document.getElementById('mp-modal-meta');
+  const mpModalUpdated = document.getElementById('mp-modal-updated');
+  const mpModalClose = document.getElementById('mp-modal-close');
+  const mpModalBody = document.getElementById('mp-modal-body');
+  const mpModalProgressCard = document.getElementById('mp-modal-progress-card');
+  const mpModalRulesCard = document.getElementById('mp-modal-rules-card');
+  const mpModalSearchBtn = document.getElementById('mp-modal-search');
+  const mpModalToggleStateBtn = document.getElementById('mp-modal-toggle-state');
+  const mpModalCopyBtn = document.getElementById('mp-modal-copy');
+  const mpModalDeleteBtn = document.getElementById('mp-modal-delete');
+  const mpModalToast = document.getElementById('mp-modal-toast');
+
+  const mpEpSearchDialog = document.getElementById('mp-ep-search-modal');
+  const mpEpSearchTitle = document.getElementById('mp-ep-search-title');
+  const mpEpSearchSub = document.getElementById('mp-ep-search-sub');
+  const mpEpSearchClose = document.getElementById('mp-ep-search-close');
+  const mpEpHistoryBox = document.getElementById('mp-ep-history-box');
+  const mpEpSitesBar = document.getElementById('mp-ep-sites-bar');
+  const mpEpSitesList = document.getElementById('mp-ep-sites-list');
+  const mpEpSearchGo = document.getElementById('mp-ep-search-go');
+  const mpEpSearchBar = document.getElementById('mp-ep-search-bar');
+  const mpEpResSelect = document.getElementById('mp-ep-res-select');
+  const mpEpQualSelect = document.getElementById('mp-ep-qual-select');
+  const mpEpSiteSelect = document.getElementById('mp-ep-site-select');
+  const mpEpExactToggle = document.getElementById('mp-ep-exact-toggle');
+  const mpEpFreeToggle = document.getElementById('mp-ep-free-toggle');
+  const mpEpKeywordInput = document.getElementById('mp-ep-keyword');
+  const mpEpSortSelect = document.getElementById('mp-ep-sort');
+  const mpEpSearchCount = document.getElementById('mp-ep-search-count');
+  const mpEpSearchBody = document.getElementById('mp-ep-search-body');
+  const mpEpSearchToast = document.getElementById('mp-ep-search-toast');
+
+  const confirmDialog = document.getElementById('confirm-modal');
+  const confirmTitle = document.getElementById('confirm-title');
+  const confirmDesc = document.getElementById('confirm-desc');
+  const confirmCancel = document.getElementById('confirm-cancel');
+  const confirmOk = document.getElementById('confirm-ok');
+
+  let activeCard = null;
+  let activeWork = null;
+  let mpDetailController = null;
+  let mpCurrentDetail = null;
+  let mpRulesEditing = false;
+  let mpSitesCache = null;
+  let mpEpSearchController = null;
+  let mpEpHistoryController = null;
+  const MP_SITES_STORAGE_KEY = 'juhou_mp_search_sites';
+  let mpEpSearchState = {
+    work: null,
+    detail: null,
+    ep: null,
+    token: '',
+    savePath: '',
+    selectedSites: [],
+    history: [],
+    clearHistory: false,
+    deleteDest: false,
+    results: [],
+    searched: false,
+    exactOnly: false,
+    freeOnly: false,
+    resFilter: 'all',
+    qualFilter: 'all',
+    siteFilter: 'all',
+    keyword: '',
+    sort: 'default',
+    pushed: new Set(),
+  };
+  let confirmResolver = null;
+  let confirmAccepted = false;
+
+  function confirmAction({title, message, confirmText = '确认', cancelText = '取消', danger = false}) {
+    if (!confirmDialog || !confirmDialog.showModal) {
+      return Promise.resolve(window.confirm(`${title}\n${message || ''}`));
+    }
+    if (confirmResolver) {
+      const prev = confirmResolver;
+      confirmResolver = null;
+      prev(false);
+    }
+    confirmAccepted = false;
+    if (confirmTitle) confirmTitle.textContent = title || '确认操作';
+    if (confirmDesc) {
+      confirmDesc.textContent = message || '';
+      confirmDesc.hidden = !message;
+    }
+    if (confirmCancel) confirmCancel.textContent = cancelText;
+    if (confirmOk) {
+      confirmOk.textContent = confirmText;
+      confirmOk.classList.toggle('btn--danger', Boolean(danger));
+      confirmOk.classList.toggle('btn--primary', !danger);
+    }
+    confirmDialog.showModal();
+    if (danger) {
+      confirmCancel?.focus({preventScroll: true});
+    } else {
+      confirmOk?.focus({preventScroll: true});
+    }
+    return new Promise((resolve) => {
+      confirmResolver = resolve;
+    });
+  }
+
+  if (confirmDialog) {
+    confirmOk?.addEventListener('click', () => {
+      confirmAccepted = true;
+      confirmDialog.close();
+    });
+    confirmCancel?.addEventListener('click', () => {
+      confirmAccepted = false;
+      confirmDialog.close();
+    });
+    confirmDialog.addEventListener('click', (e) => {
+      if (e.target === confirmDialog) {
+        confirmAccepted = false;
+        confirmDialog.close();
+      }
+    });
+    confirmDialog.addEventListener('close', () => {
+      const resolve = confirmResolver;
+      confirmResolver = null;
+      const ok = confirmAccepted;
+      confirmAccepted = false;
+      if (resolve) resolve(ok);
+    });
+  }
+
+  function isMPConfigured() {
+    return document.querySelector('main.page-main')?.dataset.mpConfigured === '1';
+  }
+
+  function isEmbyConfigured() {
+    return document.querySelector('main.page-main')?.dataset.embyConfigured === '1';
+  }
+
+  const MP_RESOLUTION_OPTIONS = [
+    {label: '全部（跟随默认）', value: ''},
+    {label: '4K', value: '4K|2160p|x2160'},
+    {label: '1080p', value: '1080[pi]|x1080'},
+    {label: '720p', value: '720[pi]|x720'},
+  ];
+
+  const MP_QUALITY_OPTIONS = [
+    {label: '全部（跟随默认）', value: ''},
+    {label: '蓝光原盘', value: 'Blu-?Ray.+?BMDV|BDMV|ISO'},
+    {label: 'Remux', value: 'Remux'},
+    {label: 'BluRay', value: 'Blu-?Ray'},
+    {label: 'UHD', value: 'UHD|UltraHD'},
+    {label: 'WEB-DL', value: 'WEB-?DL|WEB-?Rip'},
+    {label: 'HDTV', value: 'HDTV'},
+    {label: 'H265', value: '[Hx].?265|HEVC'},
+    {label: 'H264', value: '[Hx].?264|AVC'},
+  ];
+
+  const MP_EFFECT_OPTIONS = [
+    {label: '不限（跟随默认）', value: ''},
+    {label: '杜比视界', value: 'Dolby[\\s.]*Vision|DOVI|[\\s.]DV[\\s.]'},
+    {label: '杜比全景声', value: 'Dolby[\\s.]*Atmos|Atmos'},
+    {label: 'HDR', value: '[\\s.]HDR|HDR10\\+?'},
+    {label: 'SDR', value: '[\\s.]SDR[\\s.]'},
+  ];
+
+  function findRuleOptionLabel(options, value) {
+    const raw = (value || '').trim();
+    if (!raw) return '';
+    const exact = options.find((opt) => opt.value === raw);
+    if (exact) return exact.label;
+    const byLabel = options.find((opt) => opt.value && opt.label.toLowerCase() === raw.toLowerCase());
+    if (byLabel) return byLabel.label;
+    return raw.replaceAll('|', ' / ');
+  }
+
+  function syncCardBadges(card, {followed, watchedEp, airedMax, mpSubscribed, mpSubId, mpState, mpTotal, mpLack, mpDownloaded, mpAiredLack, mpBest, mpQuality, doubanTotal, effectiveTotal, embyInLibrary, embyEp, embyAiredLack, embyRemaining, embyRes, embyZh}) {
+    if (!card) return;
+    if (typeof followed === 'boolean') {
+      card.dataset.followed = followed ? '1' : '';
+    }
+    if (typeof watchedEp === 'number') {
+      card.dataset.watchedEp = String(watchedEp);
+    }
+    if (typeof mpSubscribed === 'boolean') {
+      card.dataset.mpSubscribed = mpSubscribed ? '1' : '';
+      if (mpSubscribed) card.dataset.followed = '1';
+    }
+    if (typeof mpSubId === 'number') card.dataset.mpSubId = String(mpSubId);
+    if (typeof mpState === 'string') card.dataset.mpState = mpState;
+    if (typeof mpTotal === 'number') card.dataset.mpTotal = String(mpTotal);
+    if (typeof mpLack === 'number') card.dataset.mpLack = String(mpLack);
+    if (typeof mpDownloaded === 'number') card.dataset.mpDownloaded = String(mpDownloaded);
+    if (typeof mpAiredLack === 'number') card.dataset.mpAiredLack = String(mpAiredLack);
+    if (typeof mpBest === 'boolean') card.dataset.mpBest = mpBest ? '1' : '';
+    if (typeof mpQuality === 'string') card.dataset.mpQuality = mpQuality;
+    if (typeof doubanTotal === 'number') card.dataset.doubanTotal = String(doubanTotal);
+    if (typeof effectiveTotal === 'number') card.dataset.effectiveTotal = String(effectiveTotal);
+    if (typeof embyInLibrary === 'boolean') card.dataset.embyInLibrary = embyInLibrary ? '1' : '';
+    if (typeof embyEp === 'number') card.dataset.embyEp = String(embyEp);
+    if (typeof embyAiredLack === 'number') card.dataset.embyAiredLack = String(embyAiredLack);
+    if (typeof embyRemaining === 'number') card.dataset.embyRemaining = String(embyRemaining);
+    if (typeof embyRes === 'string') card.dataset.embyRes = embyRes;
+    if (typeof embyZh === 'boolean') card.dataset.embyZh = embyZh ? '1' : '';
+
+    const maxAired = typeof airedMax === 'number' ? airedMax : Number(card.dataset.airedMax || 0);
+    const currWatched = Number(card.dataset.watchedEp || 0);
+    const currFollowed = card.dataset.followed === '1';
+    const currMPSub = card.dataset.mpSubscribed === '1';
+
+    const pic = card.querySelector('.card-picture');
+    if (!pic) return;
+    let badges = pic.querySelector('.card-badges');
+    if (!badges && (currFollowed || currWatched > 0 || currMPSub)) {
+      badges = document.createElement('span');
+      badges.className = 'card-badges';
+      pic.append(badges);
+    }
+    if (!badges) return;
+
+    for (const old of badges.querySelectorAll('.mp-band')) old.remove();
+
+    if (currMPSub) {
+      const existingFollow = badges.querySelector('.follow-band');
+      if (existingFollow) existingFollow.remove();
+      const existingUnwatched = badges.querySelector('.unwatched-band');
+      if (existingUnwatched) existingUnwatched.remove();
+
+      const total = Math.max(
+        Number(card.dataset.effectiveTotal || 0),
+        Number(card.dataset.totalEp || 0),
+        Number(card.dataset.mpTotal || 0),
+        Number(card.dataset.doubanTotal || 0),
+      );
+      const lack = Number(card.dataset.mpLack || 0);
+      const isMovie = card.dataset.kind === 'movie';
+      const embyOn = isEmbyConfigured();
+      const embyInLib = card.dataset.embyInLibrary === '1';
+      const curr = embyOn ? Number(card.dataset.embyEp || 0) : Number(card.dataset.mpDownloaded || 0);
+      const effLack = embyOn
+        ? Math.max(Number(card.dataset.embyAiredLack || 0), Number(card.dataset.mpAiredLack || 0))
+        : Number(card.dataset.mpAiredLack || 0);
+
+      const band = document.createElement('span');
+      if (isMovie) {
+        if (embyOn) {
+          band.className = 'mp-band ' + (embyInLib ? 'mp-band--ok' : 'mp-band--sub');
+          band.textContent = embyInLib ? 'Emby 已入库' : '订阅中';
+        } else {
+          band.className = 'mp-band ' + (lack === 0 ? 'mp-band--ok' : 'mp-band--sub');
+          band.textContent = lack === 0 ? 'MP 已入库' : '订阅中';
+        }
+      } else if (effLack > 0) {
+        band.className = 'mp-band mp-band--alert';
+        band.textContent = `缺 ${effLack} 集`;
+      } else if (total > 1) {
+        const shownCurr = Math.min(curr, total);
+        band.className = 'mp-band ' + (curr >= total ? 'mp-band--ok' : 'mp-band--sub');
+        band.textContent = `${shownCurr} / ${total}`;
+      } else if (curr > 0) {
+        band.className = 'mp-band mp-band--sub';
+        band.textContent = `${embyOn ? '已入库' : '已下'} ${curr} 集`;
+      } else {
+        band.className = 'mp-band mp-band--sub';
+        band.textContent = '待更';
+      }
+      badges.prepend(band);
+      if (card.dataset.mpBest === '1') {
+        const wash = document.createElement('span');
+        wash.className = 'mp-band mp-band--wash';
+        wash.textContent = '洗版';
+        band.after(wash);
+      }
+      return;
+    }
+
+    const existingFollow = badges.querySelector('.follow-band');
+    if (currFollowed && !existingFollow) {
+      const el = document.createElement('span');
+      el.className = 'follow-band';
+      el.textContent = '★ 在追';
+      badges.prepend(el);
+    } else if (!currFollowed && existingFollow) {
+      existingFollow.remove();
+    }
+
+    const unwatched = currFollowed && currWatched > 0 && maxAired > currWatched ? maxAired - currWatched : 0;
+    const existingUnwatched = badges.querySelector('.unwatched-band');
+    if (unwatched > 0) {
+      const el = existingUnwatched || document.createElement('span');
+      el.className = 'unwatched-band';
+      el.textContent = `待看 ${unwatched} 集`;
+      if (!existingUnwatched) {
+        const followEl = badges.querySelector('.follow-band');
+        if (followEl) followEl.after(el);
+        else badges.prepend(el);
+      }
+    } else if (existingUnwatched) {
+      existingUnwatched.remove();
+    }
+  }
+
+  function syncModalFollowButton(followed) {
+    if (!modalFollow) return;
+    modalFollow.textContent = followed ? '★ 已在追' : '★ 追更';
+    modalFollow.classList.toggle('btn--followed', followed);
+    modalFollow.setAttribute('aria-pressed', String(followed));
+  }
+
+  function parseISODateUTC(str) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+    if (!m) return null;
+    return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  }
+
+  function createAiringRun(startCol, endCol) {
+    const run = document.createElement('div');
+    run.className = 'sched-cal-run';
+    run.setAttribute('aria-hidden', 'true');
+    run.style.gridColumn = `${startCol + 1} / ${endCol + 2}`;
+    return run;
+  }
+
+  function formatPendingList(tbaList, totalEp, maxScheduledEp, fullSeason) {
+    if (fullSeason) {
+      if (!tbaList || tbaList.length === 0) return '';
+      if (tbaList.length <= 8) {
+        return `待定：${tbaList.map((n) => `E${n}`).join('、')}`;
+      }
+      return `待定：E${tbaList[0]}、E${tbaList[1]}、E${tbaList[2]} … E${tbaList[tbaList.length - 1]}（共 ${tbaList.length} 集）`;
+    }
+    if (!totalEp || !maxScheduledEp || totalEp <= maxScheduledEp) return '';
+    const rem = totalEp - maxScheduledEp;
+    if (rem <= 8) {
+      const list = Array.from({length: rem}, (_, i) => `E${maxScheduledEp + 1 + i}`);
+      return `待定：${list.join('、')}`;
+    }
+    return `待定：E${maxScheduledEp + 1}、E${maxScheduledEp + 2}、E${maxScheduledEp + 3} … E${totalEp}（共 ${rem} 集）`;
+  }
+
+  function formatEpisodeRangeNums(nums) {
+    if (!nums || nums.length === 0) return '';
+    const minEp = nums[0];
+    const maxEp = nums[nums.length - 1];
+    return minEp === maxEp ? String(minEp) : `${minEp}–${maxEp}`;
+  }
+
+  function parseScheduleData(rawSchedule, rawDetail) {
+    const dayMap = new Map();
+    const monthKeys = new Set();
+    const months = [];
+    let currMonthKey = '';
+    let maxScheduledEp = 0;
+    let tbaList = [];
+    let fullSeason = false;
+
+    if (rawDetail) {
+      try {
+        const parsed = JSON.parse(rawDetail);
+        if (parsed && parsed.d && typeof parsed.d === 'object') {
+          fullSeason = Boolean(parsed.full);
+          if (Array.isArray(parsed.tba)) tbaList = parsed.tba;
+          const currDay = parsed.curr || '';
+          for (const [isoDay, eps] of Object.entries(parsed.d)) {
+            const dt = parseISODateUTC(isoDay);
+            if (!dt || !Array.isArray(eps) || eps.length === 0) continue;
+            const nums = eps.map((e) => Number(e.n)).filter((n) => n > 0).sort((a, b) => a - b);
+            const epLabel = formatEpisodeRangeNums(nums);
+            const isCurr = isoDay === currDay;
+            dayMap.set(isoDay, {epLabel, isCurr, maxEp: nums[nums.length - 1] || 0, eps});
+            const ym = isoDay.slice(0, 7);
+            if (!monthKeys.has(ym)) {
+              monthKeys.add(ym);
+              months.push({year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1, key: ym});
+            }
+            if (isCurr) currMonthKey = ym;
+            if (nums.length) maxScheduledEp = Math.max(maxScheduledEp, nums[nums.length - 1]);
+          }
+        }
+      } catch {
+        // Fallback to rawSchedule below.
+      }
+    }
+
+    if (dayMap.size === 0 && rawSchedule) {
+      for (const entry of rawSchedule.split(';').map((s) => s.trim()).filter(Boolean)) {
+        const [isoDay, epStr, isCurr] = entry.split('|');
+        if (!isoDay || !epStr) continue;
+        const dt = parseISODateUTC(isoDay);
+        if (!dt) continue;
+        const epLabel = epStr.replace(/^第/, '').replace(/集$/, '');
+        const tailNum = /(\d+)\s*$/.exec(epLabel);
+        const maxEp = tailNum ? Number(tailNum[1]) : 0;
+        dayMap.set(isoDay, {epLabel, isCurr: isCurr === '1', maxEp, eps: maxEp ? [{n: maxEp}] : []});
+        const ym = isoDay.slice(0, 7);
+        if (!monthKeys.has(ym)) {
+          monthKeys.add(ym);
+          months.push({year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1, key: ym});
+        }
+        if (isCurr === '1') currMonthKey = ym;
+        if (maxEp > maxScheduledEp) maxScheduledEp = maxEp;
+      }
+    }
+
+    months.sort((a, b) => a.key.localeCompare(b.key));
+    return {dayMap, months, currMonthKey, maxScheduledEp, tbaList, fullSeason};
+  }
+
+  function renderModalSchedule(work) {
+    if (!modalSchedule) return false;
+    modalSchedule.replaceChildren();
+    const {dayMap, months, currMonthKey, maxScheduledEp, tbaList, fullSeason} = parseScheduleData(work.schedule, work.seasonDetail);
+    const minRequired = fullSeason ? 1 : 2;
+    if (dayMap.size < minRequired || months.length === 0) {
+      modalSchedule.hidden = true;
+      return false;
+    }
+
+    let defaultIdx = currMonthKey ? months.findIndex((m) => m.key === currMonthKey) : months.length - 1;
+    if (defaultIdx < 0) defaultIdx = months.length - 1;
+
+    const beijingToday = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Shanghai'});
+    const pendingText = formatPendingList(tbaList, work.totalEp, maxScheduledEp, fullSeason);
+    let activeMonth = defaultIdx;
+    let selectedDay = '';
+
+    const bar = document.createElement('div');
+    bar.className = 'sched-cal-month-bar';
+    const title = document.createElement('h3');
+    title.className = 'sched-cal-month-title';
+    title.id = 'modal-schedule-month';
+    title.setAttribute('aria-live', 'polite');
+
+    const monthButtons = months.length > 1 ? [
+      [-1, '‹', '上一个有排期的月份'],
+      [1, '›', '下一个有排期的月份'],
+    ].map(([step, icon, label]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sched-cal-nav-btn';
+      button.textContent = icon;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-controls', 'modal-schedule-grid');
+      button.addEventListener('click', () => {
+        const next = activeMonth + step;
+        if (months[next]) renderMonth(next);
+      });
+      return button;
+    }) : [];
+    if (monthButtons.length) bar.append(monthButtons[0], title, monthButtons[1]);
+    else bar.append(title);
+
+    const grid = document.createElement('div');
+    grid.id = 'modal-schedule-grid';
+    grid.className = 'sched-cal-grid';
+    grid.setAttribute('role', 'table');
+    grid.setAttribute('aria-labelledby', title.id);
+    const weekdays = document.createElement('div');
+    weekdays.className = 'sched-cal-weekdays';
+    weekdays.setAttribute('role', 'row');
+    for (const weekday of ['周日', '周一', '周二', '周三', '周四', '周五', '周六']) {
+      const header = document.createElement('span');
+      header.setAttribute('role', 'columnheader');
+      header.textContent = weekday;
+      weekdays.append(header);
+    }
+    const weeksWrap = document.createElement('div');
+    weeksWrap.className = 'sched-cal-weeks';
+    weeksWrap.setAttribute('role', 'rowgroup');
+    grid.append(weekdays, weeksWrap);
+
+    const drawer = document.createElement('div');
+    drawer.className = 'sched-ep-drawer';
+    drawer.hidden = true;
+
+    modalSchedule.append(bar, grid, drawer);
+    if (pendingText) {
+      const pending = document.createElement('p');
+      pending.className = 'sched-cal-pending';
+      pending.textContent = pendingText;
+      modalSchedule.append(pending);
+    }
+
+    function renderDrawer() {
+      drawer.replaceChildren();
+      if (!selectedDay || !dayMap.has(selectedDay)) {
+        drawer.hidden = true;
+        return;
+      }
+      const info = dayMap.get(selectedDay);
+      const dt = parseISODateUTC(selectedDay);
+      const dateTitle = dt ? `${dt.getUTCMonth() + 1}月${dt.getUTCDate()}日` : selectedDay;
+
+      const head = document.createElement('div');
+      head.className = 'sched-ep-drawer-head';
+      const label = document.createElement('span');
+      label.className = 'sched-ep-drawer-date';
+      label.textContent = `${dateTitle} · 第 ${info.epLabel} 集`;
+      head.append(label);
+
+      if (info.maxEp > 0) {
+        const progBtn = document.createElement('button');
+        progBtn.type = 'button';
+        const currWatched = work.watchedEp || 0;
+        const alreadyDone = currWatched >= info.maxEp;
+        progBtn.className = 'sched-ep-progress-btn' + (alreadyDone ? ' is-done' : '');
+        progBtn.textContent = alreadyDone ? `已看至第 ${currWatched} 集 ✓` : `标记看到第 ${info.maxEp} 集`;
+        progBtn.addEventListener('click', async () => {
+          const nextWatched = currWatched >= info.maxEp ? Math.max(0, info.maxEp - (info.eps?.length || 1)) : info.maxEp;
+          try {
+            await savePref(work.key, 'progress', work.title, nextWatched);
+            work.watchedEp = nextWatched;
+            work.followed = true;
+            syncModalFollowButton(true);
+            syncCardBadges(activeCard, {followed: true, watchedEp: nextWatched, airedMax: work.airedMax});
+            syncFollowToggle();
+            applyFilter();
+            renderMonth(activeMonth);
+            renderDrawer();
+            showToast(nextWatched > 0 ? `已标记《${work.title}》看到第 ${nextWatched} 集` : `已清除观影进度`);
+          } catch {
+            showToast('保存进度失败');
+          }
+        });
+        head.append(progBtn);
+      }
+
+      const list = document.createElement('div');
+      list.className = 'sched-ep-list';
+      const eps = info.eps && info.eps.length ? info.eps : [];
+      for (const ep of eps) {
+        const item = document.createElement('div');
+        item.className = 'sched-ep-item';
+        const row = document.createElement('div');
+        row.className = 'sched-ep-item-title';
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = ep.t ? `E${String(ep.n).padStart(2, '0')} · ${ep.t}` : `第 ${ep.n} 集`;
+        row.append(nameSpan);
+        if (ep.r > 0) {
+          const rt = document.createElement('span');
+          rt.className = 'sched-ep-item-runtime';
+          rt.textContent = `${ep.r} 分钟`;
+          row.append(rt);
+        }
+        item.append(row);
+        if (ep.o) {
+          const ov = document.createElement('p');
+          ov.className = 'sched-ep-item-overview';
+          ov.textContent = ep.o;
+          item.append(ov);
+        }
+        list.append(item);
+      }
+
+      drawer.append(head);
+      if (list.children.length > 0) drawer.append(list);
+      drawer.hidden = false;
+    }
+
+    function renderMonth(idx) {
+      activeMonth = idx;
+      weeksWrap.replaceChildren();
+      const {year, month} = months[idx];
+      const ymPrefix = `${year}-${String(month).padStart(2, '0')}`;
+      title.textContent = `${year}年${month}月`;
+      if (monthButtons.length) {
+        monthButtons[0].setAttribute('aria-disabled', String(idx === 0));
+        monthButtons[1].setAttribute('aria-disabled', String(idx === months.length - 1));
+      }
+
+      const watchedEp = work.watchedEp || 0;
+      const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      for (let weekStart = 1 - firstDow; weekStart <= daysInMonth; weekStart += 7) {
+        const weekRow = document.createElement('div');
+        weekRow.className = 'sched-cal-week';
+        weekRow.setAttribute('role', 'row');
+        let runStart = -1;
+
+        for (let col = 0; col < 7; col++) {
+          const dayNum = weekStart + col;
+          const inMonth = dayNum > 0 && dayNum <= daysInMonth;
+          const iso = inMonth ? `${ymPrefix}-${String(dayNum).padStart(2, '0')}` : '';
+          const info = dayMap.get(iso);
+          if (info) {
+            if (runStart < 0) runStart = col;
+          } else if (runStart >= 0) {
+            weekRow.append(createAiringRun(runStart, col - 1));
+            runStart = -1;
+          }
+
+          const cell = document.createElement('div');
+          const isWatched = Boolean(info && watchedEp > 0 && info.maxEp > 0 && info.maxEp <= watchedEp);
+          const isSelected = Boolean(info && selectedDay === iso);
+          cell.className = 'sched-cal-cell'
+            + (info ? (info.isCurr ? ' is-air is-current' : ' is-air') : '')
+            + (isWatched ? ' is-watched' : '')
+            + (isSelected ? ' is-selected' : '');
+          cell.style.gridColumn = String(col + 1);
+          cell.setAttribute('role', 'cell');
+          weekRow.append(cell);
+          if (!inMonth) continue;
+
+          const isToday = iso === beijingToday;
+          cell.setAttribute('aria-label', `${dayNum}日${info ? `，第${info.epLabel}集，点击查看详情` : ''}${isToday ? '，今天' : ''}`);
+          if (isToday) cell.setAttribute('aria-current', 'date');
+
+          const dayEl = document.createElement('span');
+          dayEl.className = 'sched-cal-day';
+          dayEl.textContent = String(dayNum);
+          cell.append(dayEl);
+
+          if (info) {
+            const epEl = document.createElement('span');
+            epEl.className = 'sched-cal-ep';
+            epEl.textContent = info.epLabel;
+            cell.append(epEl);
+            cell.tabIndex = 0;
+            const toggleDay = () => {
+              selectedDay = selectedDay === iso ? '' : iso;
+              renderMonth(activeMonth);
+              renderDrawer();
+            };
+            cell.addEventListener('click', toggleDay);
+            cell.addEventListener('keydown', (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleDay();
+              }
+            });
+          }
+        }
+        if (runStart >= 0) weekRow.append(createAiringRun(runStart, 6));
+        weeksWrap.append(weekRow);
+      }
+    }
+
+    renderMonth(defaultIdx);
+    modalSchedule.hidden = false;
+    return true;
+  }
+
+  function workFromCard(card) {
+    const gridImgSrc = card.querySelector('.card-picture > img')?.currentSrc || card.querySelector('.card-picture > img')?.getAttribute('src') || '';
+    const logos = Array.from(card.querySelectorAll('.card-meta .logos img, .market-label .mini-logo')).map((el) => el.cloneNode());
+    return {
+      key: card.dataset.key || '',
+      tmdbId: Number(card.dataset.tmdbId || 0),
+      kind: card.dataset.kind || 'drama',
+      title: card.dataset.title || '',
+      season: card.dataset.season || '',
+      episodes: card.dataset.episodes || '',
+      totalEp: Number(card.dataset.totalEp || 0),
+      releaseNote: card.dataset.releaseNote || '',
+      rating: card.dataset.rating || '',
+      year: card.dataset.year || '',
+      genres: card.dataset.genres || '',
+      overview: card.dataset.overview || '',
+      schedule: card.dataset.schedule || '',
+      seasonDetail: card.dataset.seasonDetail || '',
+      watchedEp: Number(card.dataset.watchedEp || 0),
+      airedMax: Number(card.dataset.airedMax || 0),
+      region: card.dataset.region || '',
+      platforms: card.dataset.platforms || '',
+      state: card.dataset.state || '',
+      source: card.dataset.source || '',
+      page: card.dataset.page || '',
+      tmdb: card.dataset.tmdb || '',
+      poster: gridImgSrc || card.dataset.poster || '',
+      info: card.dataset.info || '',
+      date: card.dataset.date || '',
+      followed: card.dataset.followed === '1',
+      mpSubscribed: card.dataset.mpSubscribed === '1',
+      mpSubId: Number(card.dataset.mpSubId || 0),
+      mpState: card.dataset.mpState || '',
+      mpTotalEp: Number(card.dataset.mpTotal || 0),
+      mpLackEp: Number(card.dataset.mpLack || 0),
+      mpDownloadedEp: Number(card.dataset.mpDownloaded || 0),
+      mpAiredLack: Number(card.dataset.mpAiredLack || 0),
+      mpBestVersion: card.dataset.mpBest === '1',
+      mpQuality: card.dataset.mpQuality || '',
+      doubanTotalEp: Number(card.dataset.doubanTotal || 0),
+      effectiveTotalEp: Number(card.dataset.effectiveTotal || 0),
+      embyInLibrary: card.dataset.embyInLibrary === '1',
+      embyEpCount: Number(card.dataset.embyEp || 0),
+      embyAiredLack: Number(card.dataset.embyAiredLack || 0),
+      embyRemaining: Number(card.dataset.embyRemaining || 0),
+      embyResolution: card.dataset.embyRes || '',
+      embyHasZhSub: card.dataset.embyZh === '1',
+      logos,
+    };
+  }
+
+  function syncModalMPControls(work) {
+    const mpOn = isMPConfigured();
+    const hasTmdb = Number(work.tmdbId || 0) > 0;
+    const subbed = Boolean(work.mpSubscribed);
+
+    if (mpOn && hasTmdb) {
+      if (modalFollow) modalFollow.hidden = true;
+      if (modalMpAction) {
+        modalMpAction.hidden = subbed;
+        modalMpAction.disabled = false;
+        modalMpAction.textContent = '+ MP 订阅';
+      }
+    } else {
+      if (modalMpAction) modalMpAction.hidden = true;
+      if (modalFollow) modalFollow.hidden = false;
+    }
+    return false;
+  }
+
+  const MP_SVG_NS = 'http://www.w3.org/2000/svg';
+  const MP_PLATFORM_LOGO_MAP = [
+    ['优酷', '/logos/youku.png', '优酷'],
+    ['youku', '/logos/youku.png', '优酷'],
+    ['爱奇艺', '/logos/iqiyi.png', '爱奇艺'],
+    ['iqiyi', '/logos/iqiyi.png', '爱奇艺'],
+    ['腾讯', '/logos/tencent.png', '腾讯视频'],
+    ['tencent', '/logos/tencent.png', '腾讯视频'],
+    ['芒果', '/logos/mango.png', '芒果TV'],
+    ['mango', '/logos/mango.png', '芒果TV'],
+    ['netflix', '/logos/netflix.png', 'Netflix'],
+    ['猫眼', '/logos/maoyan.png', '猫眼'],
+    ['maoyan', '/logos/maoyan.png', '猫眼'],
+  ];
+  const MP_EP_PAGE_SIZE = 50;
+  let mpProgressViewState = {subId: 0, pageIdx: -1, missingOnly: false, highlightEp: 0, hasDetail: false};
+
+  function createMPSvgEl(tag, attrs = {}) {
+    const el = document.createElementNS(MP_SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      el.setAttribute(k, String(v));
+    }
+    return el;
+  }
+
+  function createMPHeaderIcon(kind) {
+    const svg = createMPSvgEl('svg', {
+      viewBox: '0 0 16 16',
+      width: 13,
+      height: 13,
+      fill: 'none',
+      'aria-hidden': 'true',
+    });
+    if (kind === 'tv') {
+      svg.append(
+        createMPSvgEl('rect', {x: 2, y: 3, width: 12, height: 8.5, rx: 1.7, stroke: 'currentColor', 'stroke-width': 1.35}),
+        createMPSvgEl('path', {d: 'M5.5 13.5h5', stroke: 'currentColor', 'stroke-width': 1.35, 'stroke-linecap': 'round'}),
+      );
+      return svg;
+    }
+    if (kind === 'movie') {
+      svg.append(
+        createMPSvgEl('rect', {x: 2, y: 2.5, width: 12, height: 11, rx: 1.7, stroke: 'currentColor', 'stroke-width': 1.35}),
+        createMPSvgEl('path', {d: 'M5 2.5v11M11 2.5v11M2 6h3M2 10h3M11 6h3M11 10h3', stroke: 'currentColor', 'stroke-width': 1.2}),
+      );
+      return svg;
+    }
+    if (kind === 'calendar') {
+      svg.append(
+        createMPSvgEl('rect', {x: 2.2, y: 3, width: 11.6, height: 10.6, rx: 1.8, stroke: 'currentColor', 'stroke-width': 1.35}),
+        createMPSvgEl('path', {d: 'M5.2 1.8v2.2M10.8 1.8v2.2M2.4 6.2h11.2', stroke: 'currentColor', 'stroke-width': 1.3, 'stroke-linecap': 'round'}),
+      );
+      return svg;
+    }
+    if (kind === 'star') {
+      svg.append(
+        createMPSvgEl('path', {
+          d: 'M8 1.8l1.85 3.76 4.15.6-3 2.93.71 4.13L8 11.27l-3.71 1.95.71-4.13-3-2.93 4.15-.6L8 1.8z',
+          fill: '#D97706',
+        }),
+      );
+      return svg;
+    }
+    if (kind === 'emby') {
+      svg.append(
+        createMPSvgEl('rect', {
+          x: 2.3,
+          y: 2.3,
+          width: 11.4,
+          height: 11.4,
+          rx: 2.6,
+          transform: 'rotate(45 8 8)',
+          fill: '#52B54B',
+        }),
+        createMPSvgEl('polygon', {
+          points: '6.7,5.2 11.1,8 6.7,10.8',
+          fill: '#FFFFFF',
+        }),
+      );
+      return svg;
+    }
+    if (kind === 'clock') {
+      svg.append(
+        createMPSvgEl('circle', {cx: 8, cy: 8, r: 5.8, stroke: 'currentColor', 'stroke-width': 1.35}),
+        createMPSvgEl('path', {d: 'M8 4.8v3.4l2.2 1.4', stroke: 'currentColor', 'stroke-width': 1.35, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'}),
+      );
+      return svg;
+    }
+    svg.append(
+      createMPSvgEl('circle', {cx: 8, cy: 8, r: 5.8, stroke: 'currentColor', 'stroke-width': 1.3}),
+      createMPSvgEl('polygon', {points: '6.6,5.5 10.6,8 6.6,10.5', fill: 'currentColor'}),
+    );
+    return svg;
+  }
+
+  function resolveMPHeaderPlatforms(work, platformStr) {
+    const logos = [];
+    const texts = [];
+    const seenSrc = new Set();
+    const seenText = new Set();
+
+    const addLogo = (src, name) => {
+      if (!src || seenSrc.has(src)) return;
+      seenSrc.add(src);
+      logos.push({src, name: name || ''});
+      if (name) seenText.add(name.toLowerCase());
+    };
+
+    if (Array.isArray(work?.logos)) {
+      for (const el of work.logos) {
+        const src = el?.getAttribute?.('src') || el?.src || '';
+        const name = (el?.alt || '').trim();
+        addLogo(src, name);
+      }
+    }
+
+    if (platformStr) {
+      const parts = String(platformStr)
+        .split(/[\/,、·]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const part of parts) {
+        const lower = part.toLowerCase();
+        const match = MP_PLATFORM_LOGO_MAP.find(([needle]) => lower.includes(needle));
+        if (match) {
+          addLogo(match[1], part || match[2]);
+        } else if (!seenText.has(lower)) {
+          seenText.add(lower);
+          texts.push(part);
+        }
+      }
+    }
+
+    return {logos, texts};
+  }
+
+  function formatMPShortTimestamp(raw) {
+    const s = String(raw || '').trim();
+    const m = /^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}):\d{2}$/.exec(s);
+    return m ? m[1] : s;
+  }
+
+  function appendMPMetaChip(parent, {icon, text, className = '', title = '', ariaLabel = ''}) {
+    if (!parent) return null;
+    const chip = document.createElement('span');
+    chip.className = className ? `mp-meta-chip ${className}` : 'mp-meta-chip';
+    if (title) chip.title = title;
+    if (ariaLabel) chip.setAttribute('aria-label', ariaLabel);
+    if (icon) chip.append(createMPHeaderIcon(icon));
+    if (text) {
+      const span = document.createElement('span');
+      span.textContent = text;
+      chip.append(span);
+    }
+    parent.append(chip);
+    return chip;
+  }
+
+  function renderMPHeader(work, detail) {
+    const sub = detail?.subscription;
+    const title = sub?.name || work.title || '';
+    const isMovie = work.kind === 'movie' || sub?.type === '电影';
+    const season = sub?.season || (work.season ? Number(work.season) : 0);
+    const year = sub?.year || work.year || '';
+    const vote = sub?.vote > 0 ? sub.vote.toFixed(1) : work.rating;
+    const subId = sub?.id || work.mpSubId || 0;
+    const rawState = (sub?.state || (work.mpState === '已暂停' ? 'S' : 'R')).toUpperCase();
+    const stateLabel = detail?.state_label || work.mpState || (rawState === 'S' ? '已暂停' : '订阅中');
+
+    if (mpModalPoster) {
+      mpModalPoster.replaceChildren();
+      const posterURL = work.poster || sub?.poster || '';
+      if (posterURL) {
+        const img = document.createElement('img');
+        img.src = posterURL;
+        img.alt = '';
+        mpModalPoster.append(img);
+      }
+    }
+    if (mpModalTitle) mpModalTitle.textContent = title;
+    if (mpModalState) {
+      mpModalState.textContent = stateLabel || '订阅中';
+      mpModalState.className = 'mp-modal-state ' + (rawState === 'S' ? 'is-paused' : 'is-running');
+    }
+
+    const platform = detail?.card_meta?.platforms || (work.platforms && !work.platforms.includes('订阅') ? work.platforms : '');
+    if (mpModalMeta) {
+      mpModalMeta.replaceChildren();
+      if (isMovie) {
+        appendMPMetaChip(mpModalMeta, {icon: 'movie', text: '电影', title: '类型：电影'});
+      } else if (season > 0) {
+        appendMPMetaChip(mpModalMeta, {icon: 'tv', text: `第 ${season} 季`, title: `电视剧 · 第 ${season} 季`});
+      } else {
+        appendMPMetaChip(mpModalMeta, {icon: 'tv', text: '剧集', title: '类型：电视剧'});
+      }
+      if (year) {
+        appendMPMetaChip(mpModalMeta, {icon: 'calendar', text: String(year), title: `年份：${year}`});
+      }
+      const {logos, texts} = resolveMPHeaderPlatforms(work, platform);
+      for (const lg of logos) {
+        const chip = document.createElement('span');
+        chip.className = 'mp-meta-chip is-logo';
+        const label = lg.name || '播出平台';
+        chip.title = label;
+        chip.setAttribute('aria-label', label);
+        const img = document.createElement('img');
+        img.className = 'mp-meta-logo';
+        img.src = lg.src;
+        img.alt = label;
+        img.width = 14;
+        img.height = 14;
+        chip.append(img);
+        mpModalMeta.append(chip);
+      }
+      for (const pName of texts) {
+        appendMPMetaChip(mpModalMeta, {icon: 'platform', text: pName, title: `平台：${pName}`});
+      }
+      if (vote) {
+        appendMPMetaChip(mpModalMeta, {icon: 'star', text: String(vote), className: 'is-rating', title: `评分：${vote}`});
+      }
+      if (detail?.emby_configured && detail?.emby_in_library) {
+        const embyText = detail.emby_resolution
+          ? (detail.emby_zh_sub ? `${detail.emby_resolution} · 中字` : detail.emby_resolution)
+          : (detail.emby_zh_sub ? '已入库 · 中字' : '已入库');
+        appendMPMetaChip(mpModalMeta, {
+          icon: 'emby',
+          text: embyText,
+          className: 'is-emby',
+          title: `Emby 已入库（${embyText}）`,
+        });
+      }
+    }
+
+    if (mpModalUpdated) {
+      const upd = sub?.last_update || sub?.date || '';
+      if (upd) {
+        mpModalUpdated.replaceChildren(
+          createMPHeaderIcon('clock'),
+          document.createTextNode(formatMPShortTimestamp(upd)),
+        );
+        mpModalUpdated.title = `更新于 ${upd}`;
+        mpModalUpdated.setAttribute('aria-label', `更新于 ${upd}`);
+        mpModalUpdated.hidden = false;
+      } else {
+        mpModalUpdated.replaceChildren();
+        mpModalUpdated.hidden = true;
+      }
+    }
+
+    if (mpModalToggleStateBtn) {
+      const paused = rawState === 'S';
+      mpModalToggleStateBtn.textContent = paused ? '恢复订阅' : '暂停订阅';
+      mpModalToggleStateBtn.dataset.targetState = paused ? 'R' : 'S';
+      mpModalToggleStateBtn.disabled = !(subId > 0);
+    }
+    if (mpModalSearchBtn) mpModalSearchBtn.disabled = !(subId > 0);
+    if (mpModalDeleteBtn) mpModalDeleteBtn.disabled = !(subId > 0);
+  }
+
+  function renderMPProgressCard(work, detail) {
+    if (!mpModalProgressCard) return;
+    mpModalProgressCard.replaceChildren();
+    const sub = detail?.subscription;
+    const isMovie = work.kind === 'movie' || sub?.type === '电影';
+    const embyOn = Boolean(detail?.emby_configured ?? isEmbyConfigured());
+
+    if (isMovie) {
+      const lack = sub ? Number(sub.lack_episode || 0) : Number(work.mpLackEp || 0);
+      const inEmby = Boolean(detail?.emby_in_library ?? work.embyInLibrary);
+      const top = document.createElement('div');
+      top.className = 'mp-prog-head';
+      const title = document.createElement('span');
+      title.className = 'mp-prog-title';
+      title.textContent = '影片状态';
+      const row = document.createElement('div');
+      row.className = 'mp-stat-row';
+      const pill = document.createElement('span');
+      pill.className = 'mp-stat-pill ' + (lack > 0 ? 'is-muted' : 'is-done');
+      pill.textContent = lack > 0 ? '等待检索' : 'MP 已完成';
+      row.append(pill);
+      if (embyOn && inEmby) {
+        const embyPill = document.createElement('span');
+        embyPill.className = 'mp-stat-pill is-emby-dot';
+        const spec = detail?.emby_resolution || work.embyResolution;
+        const zh = detail?.emby_zh_sub ?? work.embyHasZhSub;
+        embyPill.textContent = spec ? `Emby 已入库 · ${spec}${zh ? ' · 中字' : ''}` : `Emby 已入库${zh ? ' · 中字' : ''}`;
+        row.append(embyPill);
+      }
+      top.append(title, row);
+      mpModalProgressCard.append(top);
+      return;
+    }
+
+    let eps = Array.isArray(detail?.episodes) ? detail.episodes : [];
+    const total = Math.max(
+      detail?.effective_total_ep || 0,
+      detail?.douban_total_ep || 0,
+      sub?.total_episode || 0,
+      work.effectiveTotalEp || 0,
+      work.doubanTotalEp || 0,
+      work.mpTotalEp || 0,
+      work.totalEp || 0,
+      eps.length,
+    );
+    const reliableTotal = total > 1;
+    const downloaded = detail?.downloaded_ep ?? work.mpDownloadedEp ?? 0;
+    const airedLack = detail?.aired_lack ?? work.mpAiredLack ?? 0;
+    const totalLack = sub?.lack_episode ?? work.mpLackEp ?? Math.max(0, total - downloaded);
+
+    if (eps.length === 0 && total > 0 && total <= 5000) {
+      const startEp = sub?.start_episode > 0 ? sub.start_episode : 1;
+      const airedMax = detail?.aired_max || work.airedMax || 0;
+      const embyCount = detail?.emby_ep_count ?? work.embyEpCount ?? 0;
+      eps = Array.from({length: Math.max(0, total - startEp + 1)}, (_, i) => {
+        const n = startEp + i;
+        return {
+          number: n,
+          aired: airedMax > 0 && n <= airedMax,
+          downloaded: n < startEp + downloaded,
+          emby: embyOn && embyCount > 0 && n < startEp + embyCount,
+        };
+      });
+    }
+
+    const doneCount = eps.length > 0 ? eps.filter((e) => e.downloaded).length : downloaded;
+    const airedMissingCount = eps.length > 0 ? eps.filter((e) => e.aired && !e.downloaded).length : airedLack;
+    const upcomingCount = eps.length > 0
+      ? eps.filter((e) => !e.downloaded && !e.aired).length
+      : Math.max(0, totalLack - airedLack);
+    const embyDoneCount = embyOn
+      ? (eps.length > 0 ? eps.filter((e) => e.emby).length : (detail?.emby_ep_count ?? work.embyEpCount ?? 0))
+      : 0;
+    const denom = reliableTotal ? total : Math.max(1, doneCount + airedMissingCount);
+    const pct = reliableTotal ? Math.min(100, Math.round((doneCount / denom) * 100)) : 0;
+
+    const head = document.createElement('div');
+    head.className = 'mp-prog-head';
+    const leftTitle = document.createElement('span');
+    leftTitle.className = 'mp-prog-title';
+    leftTitle.textContent = '更新进度';
+    const rightSummary = document.createElement('span');
+    rightSummary.className = 'mp-prog-fraction';
+    rightSummary.textContent = reliableTotal ? `${doneCount} / ${total} 集 · ${pct}%` : `已下 ${doneCount} 集 · 总集数待定`;
+    head.append(leftTitle, rightSummary);
+
+    const statsRow = document.createElement('div');
+    statsRow.className = 'mp-stat-row';
+    const sDone = document.createElement('span');
+    sDone.className = 'mp-stat-pill is-done';
+    sDone.textContent = `MP 已下 ${doneCount}`;
+    statsRow.append(sDone);
+    if (airedMissingCount > 0) {
+      const sMiss = document.createElement('span');
+      sMiss.className = 'mp-stat-pill is-missing';
+      sMiss.textContent = `已播缺 ${airedMissingCount}`;
+      statsRow.append(sMiss);
+    }
+    const remainingCount = upcomingCount > 0 ? upcomingCount : (airedMissingCount === 0 ? totalLack : 0);
+    if (reliableTotal && remainingCount > 0) {
+      const sUp = document.createElement('span');
+      sUp.className = 'mp-stat-pill is-muted';
+      sUp.textContent = `待播 ${remainingCount} 集`;
+      statsRow.append(sUp);
+    }
+    if (embyOn) {
+      const sEmby = document.createElement('span');
+      sEmby.className = 'mp-stat-pill is-emby-dot';
+      sEmby.textContent = `Emby 入库 ${embyDoneCount}`;
+      statsRow.append(sEmby);
+    }
+    if (detail?.douban_total_ep > 1 && (sub?.total_episode || 0) <= 1) {
+      const sDouban = document.createElement('span');
+      sDouban.className = 'mp-stat-pill is-muted';
+      sDouban.textContent = `豆瓣共 ${detail.douban_total_ep} 集`;
+      statsRow.append(sDouban);
+    }
+    if (detail?.next_air_label) {
+      const sNext = document.createElement('span');
+      sNext.className = 'mp-stat-pill is-muted';
+      sNext.textContent = detail.next_air_label;
+      statsRow.append(sNext);
+    }
+
+    const bar = document.createElement('div');
+    bar.className = 'mp-prog-bar';
+    const segDone = document.createElement('span');
+    segDone.className = 'mp-prog-seg is-done';
+    segDone.style.width = `${Math.min(100, (doneCount / denom) * 100)}%`;
+    const segMiss = document.createElement('span');
+    segMiss.className = 'mp-prog-seg is-missing';
+    segMiss.style.width = `${Math.min(100, (airedMissingCount / denom) * 100)}%`;
+    bar.append(segDone, segMiss);
+
+    mpModalProgressCard.append(head, statsRow, bar);
+
+    if (eps.length > 0) {
+      const subId = Number(sub?.id || work.mpSubId || 0);
+      const hasDetail = Boolean(detail);
+      if (mpProgressViewState.subId !== subId || (hasDetail && !mpProgressViewState.hasDetail)) {
+        mpProgressViewState = {subId, pageIdx: -1, missingOnly: false, highlightEp: 0, hasDetail};
+      }
+      const isMissingEp = (e) => (e.aired && !e.downloaded) || (embyOn && e.downloaded && !e.emby);
+      const missingEps = eps.filter(isMissingEp);
+      if (missingEps.length === 0) {
+        mpProgressViewState.missingOnly = false;
+      }
+
+      const epSection = document.createElement('div');
+      epSection.className = 'mp-ep-section';
+      mpModalProgressCard.append(epSection);
+
+      function renderEpisodeGrid() {
+        epSection.replaceChildren();
+        const sourceEps = mpProgressViewState.missingOnly ? missingEps : eps;
+        const ranges = [];
+        for (let i = 0; i < sourceEps.length; i += MP_EP_PAGE_SIZE) {
+          const slice = sourceEps.slice(i, i + MP_EP_PAGE_SIZE);
+          ranges.push({
+            startIdx: i,
+            endIdx: i + slice.length,
+            firstNum: slice[0].number,
+            lastNum: slice[slice.length - 1].number,
+            missingCount: slice.filter(isMissingEp).length,
+          });
+        }
+
+        if (mpProgressViewState.pageIdx < 0 && sourceEps.length > 0) {
+          let focusIdx = -1;
+          for (let i = sourceEps.length - 1; i >= 0; i--) {
+            if (sourceEps[i].aired && !sourceEps[i].downloaded) {
+              focusIdx = i;
+              break;
+            }
+          }
+          if (focusIdx < 0) {
+            for (let i = sourceEps.length - 1; i >= 0; i--) {
+              if (sourceEps[i].downloaded || sourceEps[i].emby || sourceEps[i].aired) {
+                focusIdx = i;
+                break;
+              }
+            }
+          }
+          if (focusIdx < 0) focusIdx = 0;
+          mpProgressViewState.pageIdx = Math.floor(focusIdx / MP_EP_PAGE_SIZE);
+        }
+
+        const maxPageIdx = Math.max(0, ranges.length - 1);
+        if (mpProgressViewState.pageIdx < 0) mpProgressViewState.pageIdx = 0;
+        if (mpProgressViewState.pageIdx > maxPageIdx) mpProgressViewState.pageIdx = maxPageIdx;
+
+        const currRange = ranges[mpProgressViewState.pageIdx];
+        const pageEps = currRange ? sourceEps.slice(currRange.startIdx, currRange.endIdx) : [];
+
+        if (eps.length > MP_EP_PAGE_SIZE) {
+          const pager = document.createElement('div');
+          pager.className = 'mp-ep-pager';
+
+          const nav = document.createElement('div');
+          nav.className = 'mp-ep-pager-nav';
+
+          if (!mpProgressViewState.missingOnly && ranges.length <= 4) {
+            const tabs = document.createElement('div');
+            tabs.className = 'mp-ep-range-tabs';
+            ranges.forEach((rg, idx) => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'mp-ep-range-btn';
+              btn.setAttribute('aria-pressed', String(idx === mpProgressViewState.pageIdx));
+              btn.textContent = `${rg.firstNum}–${rg.lastNum}`;
+              if (rg.missingCount > 0) {
+                const dot = document.createElement('span');
+                dot.className = 'gap-dot';
+                dot.title = `该区间有 ${rg.missingCount} 集缺失`;
+                btn.append(dot);
+              }
+              btn.addEventListener('click', () => {
+                mpProgressViewState.pageIdx = idx;
+                mpProgressViewState.highlightEp = 0;
+                renderEpisodeGrid();
+              });
+              tabs.append(btn);
+            });
+            nav.append(tabs);
+          } else if (ranges.length > 1) {
+            const prevBtn = document.createElement('button');
+            prevBtn.type = 'button';
+            prevBtn.className = 'mp-ep-nav-btn';
+            prevBtn.textContent = '‹';
+            prevBtn.setAttribute('aria-label', '上一区间');
+            prevBtn.disabled = mpProgressViewState.pageIdx <= 0;
+            prevBtn.addEventListener('click', () => {
+              if (mpProgressViewState.pageIdx > 0) {
+                mpProgressViewState.pageIdx -= 1;
+                mpProgressViewState.highlightEp = 0;
+                renderEpisodeGrid();
+              }
+            });
+
+            const rangeSelect = document.createElement('select');
+            rangeSelect.className = 'mp-ep-range-select';
+            rangeSelect.setAttribute('aria-label', '选择集数区间');
+            ranges.forEach((rg, idx) => {
+              const opt = document.createElement('option');
+              opt.value = String(idx);
+              opt.textContent = !mpProgressViewState.missingOnly && rg.missingCount > 0
+                ? `${rg.firstNum}–${rg.lastNum} 集 · 缺 ${rg.missingCount}`
+                : `${rg.firstNum}–${rg.lastNum} 集`;
+              rangeSelect.append(opt);
+            });
+            rangeSelect.value = String(mpProgressViewState.pageIdx);
+            rangeSelect.addEventListener('change', () => {
+              mpProgressViewState.pageIdx = Number(rangeSelect.value) || 0;
+              mpProgressViewState.highlightEp = 0;
+              renderEpisodeGrid();
+            });
+
+            const nextBtn = document.createElement('button');
+            nextBtn.type = 'button';
+            nextBtn.className = 'mp-ep-nav-btn';
+            nextBtn.textContent = '›';
+            nextBtn.setAttribute('aria-label', '下一区间');
+            nextBtn.disabled = mpProgressViewState.pageIdx >= maxPageIdx;
+            nextBtn.addEventListener('click', () => {
+              if (mpProgressViewState.pageIdx < maxPageIdx) {
+                mpProgressViewState.pageIdx += 1;
+                mpProgressViewState.highlightEp = 0;
+                renderEpisodeGrid();
+              }
+            });
+
+            nav.append(prevBtn, rangeSelect, nextBtn);
+          } else if (mpProgressViewState.missingOnly) {
+            const countNote = document.createElement('span');
+            countNote.className = 'mp-ep-pager-summary';
+            countNote.textContent = `共 ${sourceEps.length} 集缺集`;
+            nav.append(countNote);
+          }
+
+          const tools = document.createElement('div');
+          tools.className = 'mp-ep-pager-tools';
+
+          if (missingEps.length > 0) {
+            const missToggle = document.createElement('button');
+            missToggle.type = 'button';
+            missToggle.className = 'mp-ep-pager-chip';
+            missToggle.setAttribute('aria-pressed', String(mpProgressViewState.missingOnly));
+            missToggle.textContent = `仅缺集 ${missingEps.length}`;
+            missToggle.addEventListener('click', () => {
+              mpProgressViewState.missingOnly = !mpProgressViewState.missingOnly;
+              mpProgressViewState.pageIdx = 0;
+              mpProgressViewState.highlightEp = 0;
+              renderEpisodeGrid();
+            });
+            tools.append(missToggle);
+          }
+
+          if (!mpProgressViewState.missingOnly) {
+            const jumpForm = document.createElement('form');
+            jumpForm.className = 'mp-ep-jump-form';
+            const jumpInput = document.createElement('input');
+            jumpInput.type = 'number';
+            jumpInput.inputMode = 'numeric';
+            jumpInput.className = 'mp-ep-jump-input';
+            jumpInput.placeholder = '跳集';
+            jumpInput.min = '1';
+            jumpInput.setAttribute('aria-label', '输入集号快速跳转');
+            jumpForm.append(jumpInput);
+            jumpForm.addEventListener('submit', (ev) => {
+              ev.preventDefault();
+              const rawNum = Number(jumpInput.value.trim());
+              if (!Number.isInteger(rawNum) || rawNum <= 0) return;
+              let targetIdx = eps.findIndex((x) => x.number === rawNum);
+              let outOfRange = false;
+              if (targetIdx < 0) {
+                outOfRange = true;
+                if (rawNum < eps[0].number) targetIdx = 0;
+                else if (rawNum > eps[eps.length - 1].number) targetIdx = eps.length - 1;
+                else {
+                  targetIdx = eps.findIndex((x) => x.number >= rawNum);
+                  if (targetIdx < 0) targetIdx = eps.length - 1;
+                }
+              }
+              const targetEp = eps[targetIdx];
+              if (!targetEp) return;
+              if (outOfRange) {
+                showToast(`未找到第 ${rawNum} 集，已定位至第 ${targetEp.number} 集`);
+              }
+              mpProgressViewState.pageIdx = Math.floor(targetIdx / MP_EP_PAGE_SIZE);
+              mpProgressViewState.highlightEp = targetEp.number;
+              renderEpisodeGrid();
+              const hitCell = epSection.querySelector(`.mp-ep-cell[data-ep="${targetEp.number}"]`);
+              hitCell?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+              hitCell?.focus({preventScroll: true});
+            });
+            tools.append(jumpForm);
+          }
+
+          pager.append(nav, tools);
+          epSection.append(pager);
+        }
+
+        const maxVisibleNum = pageEps.reduce((acc, e) => Math.max(acc, Number(e.number || 0)), 0);
+        const matrix = document.createElement('div');
+        matrix.className = maxVisibleNum >= 1000
+          ? 'mp-ep-matrix is-wide-4'
+          : maxVisibleNum >= 100
+            ? 'mp-ep-matrix is-wide-3'
+            : 'mp-ep-matrix';
+
+        for (const ep of pageEps) {
+          const cell = document.createElement('button');
+          cell.type = 'button';
+          cell.dataset.ep = String(ep.number);
+          const cellState = ep.downloaded ? 'is-done' : ep.aired ? 'is-missing' : 'is-upcoming';
+          const isJumpHit = mpProgressViewState.highlightEp > 0 && ep.number === mpProgressViewState.highlightEp;
+          cell.className = 'mp-ep-cell ' + cellState + (isJumpHit ? ' is-jump-hit' : '');
+          cell.append(document.createTextNode(String(ep.number).padStart(2, '0')));
+          if (embyOn && ep.emby) {
+            const dot = document.createElement('span');
+            dot.className = 'mp-ep-emby-dot';
+            dot.setAttribute('aria-hidden', 'true');
+            cell.append(dot);
+          }
+          const mpDesc = ep.downloaded ? 'MP 已下' : ep.aired ? '已播缺集' : '待播';
+          let embyDesc = '';
+          if (embyOn) {
+            if (ep.emby) {
+              const specs = [ep.emby_resolution, ep.emby_zh_sub ? '中字' : ''].filter(Boolean);
+              embyDesc = specs.length > 0 ? ` · Emby 已入库 (${specs.join(' · ')})` : ' · Emby 已入库';
+            } else {
+              embyDesc = ' · Emby 未入库';
+            }
+          }
+          cell.title = `第 ${ep.number} 集${ep.air_date ? ` (${ep.air_date})` : ''} · ${mpDesc}${embyDesc} · 点击检索下载`;
+          cell.addEventListener('click', () => {
+            void openMPEpisodeSearchModal(work, detail, ep);
+          });
+          matrix.append(cell);
+        }
+
+        const legend = document.createElement('div');
+        legend.className = 'mp-ep-legend';
+        legend.innerHTML = '<span><i class="dot is-done"></i>MP 已下</span><span><i class="dot is-missing"></i>已播缺集</span><span><i class="dot is-upcoming"></i>待播</span>'
+          + (embyOn ? '<span><i class="dot is-emby-dot"></i>Emby 有此集</span>' : '')
+          + '<small>点击集号单集检索下载</small>';
+        epSection.append(matrix, legend);
+      }
+
+      renderEpisodeGrid();
+    }
+  }
+
+  function formatTorrentBytes(bytes) {
+    const n = Number(bytes || 0);
+    if (!n || n <= 0) return '';
+    if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (n >= 1024 * 1024) return `${Math.round(n / (1024 * 1024))} MB`;
+    return `${Math.round(n / 1024)} KB`;
+  }
+
+  function renderMPEpSearchMessage(kind, text) {
+    if (!mpEpSearchBody) return;
+    mpEpSearchBody.replaceChildren();
+    const box = document.createElement('div');
+    box.className = 'mp-ep-search-state ' + kind;
+    box.textContent = text;
+    mpEpSearchBody.append(box);
+  }
+
+  function getSavedMPSites() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(MP_SITES_STORAGE_KEY) || '[]');
+      if (Array.isArray(raw)) {
+        return raw.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  }
+
+  function saveSelectedMPSites(ids) {
+    try {
+      localStorage.setItem(MP_SITES_STORAGE_KEY, JSON.stringify(ids || []));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function renderMPEpSitesBar() {
+    if (!mpEpSitesList) return;
+    mpEpSitesList.replaceChildren();
+    const sites = Array.isArray(mpSitesCache) ? mpSitesCache : [];
+    const selected = mpEpSearchState.selectedSites || [];
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'mp-filter-chip';
+    allBtn.textContent = '全部站点';
+    allBtn.setAttribute('aria-pressed', String(selected.length === 0));
+    allBtn.addEventListener('click', () => {
+      mpEpSearchState.selectedSites = [];
+      saveSelectedMPSites([]);
+      renderMPEpSitesBar();
+    });
+    mpEpSitesList.append(allBtn);
+
+    for (const site of sites) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mp-filter-chip';
+      btn.textContent = site.name;
+      btn.dataset.siteId = String(site.id);
+      const isActive = selected.includes(site.id);
+      btn.setAttribute('aria-pressed', String(isActive));
+      btn.addEventListener('click', () => {
+        const next = new Set(mpEpSearchState.selectedSites);
+        if (next.has(site.id)) next.delete(site.id);
+        else next.add(site.id);
+        mpEpSearchState.selectedSites = Array.from(next);
+        saveSelectedMPSites(mpEpSearchState.selectedSites);
+        renderMPEpSitesBar();
+      });
+      mpEpSitesList.append(btn);
+    }
+  }
+
+  async function loadMPSites() {
+    if (Array.isArray(mpSitesCache)) {
+      renderMPEpSitesBar();
+      return;
+    }
+    renderMPEpSitesBar();
+    try {
+      const resp = await fetch('/api/mp/sites', {cache: 'no-store'});
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.ok !== false && Array.isArray(data.sites)) {
+        mpSitesCache = data.sites;
+        const validSet = new Set(mpSitesCache.map((s) => s.id));
+        mpEpSearchState.selectedSites = (mpEpSearchState.selectedSites || []).filter((id) => validSet.has(id));
+        saveSelectedMPSites(mpEpSearchState.selectedSites);
+        renderMPEpSitesBar();
+      }
+    } catch {
+      // leave empty fallback ("全部站点")
+    }
+  }
+
+  function updateMPEpSearchHeaderSub() {
+    if (!mpEpSearchSub) return;
+    const {ep} = mpEpSearchState;
+    if (!ep) return;
+    const subParts = [];
+    if (ep.air_date) subParts.push(ep.air_date);
+    if (isEmbyConfigured()) subParts.push(ep.emby ? 'Emby 已入库' : 'Emby 未入库');
+    subParts.push(ep.downloaded ? 'MP 已下' : 'MP 未下');
+    mpEpSearchSub.textContent = subParts.join(' · ');
+  }
+
+  function renderMPEpHistoryBox() {
+    if (!mpEpHistoryBox) return;
+    mpEpHistoryBox.replaceChildren();
+    const records = mpEpSearchState.history || [];
+    const {work, detail, ep} = mpEpSearchState;
+    const embyOn = isEmbyConfigured();
+    if (records.length === 0) {
+      mpEpHistoryBox.hidden = true;
+      return;
+    }
+
+    const isMismatch = embyOn && ep && !ep.emby;
+    mpEpHistoryBox.className = 'mp-ep-history-box ' + (isMismatch ? 'is-warn' : 'is-info');
+    mpEpHistoryBox.hidden = false;
+
+    const first = records[0];
+    const destTip = [first?.mode, first?.dest, first?.date].filter(Boolean).join(' · ');
+
+    const left = document.createElement('div');
+    left.className = 'mp-ep-history-left';
+
+    const statusTag = document.createElement('span');
+    statusTag.className = 'mp-ep-history-msg';
+    statusTag.textContent = isMismatch ? 'MP 已整理 · Emby 未入库' : `MP 已整理 (${records.length})`;
+    if (destTip) statusTag.title = destTip;
+    left.append(statusTag);
+
+    const clearLabel = document.createElement('label');
+    clearLabel.className = 'mp-ep-history-chk';
+    const clearChk = document.createElement('input');
+    clearChk.type = 'checkbox';
+    clearChk.id = 'mp-ep-clear-history';
+    clearChk.checked = Boolean(mpEpSearchState.clearHistory);
+    const clearSpan = document.createElement('span');
+    clearSpan.textContent = '重下前清旧记录';
+    clearLabel.title = '清除 MP 整理记录以允许重新整理（不删做种源文件）';
+    clearLabel.append(clearChk, clearSpan);
+
+    const destLabel = document.createElement('label');
+    destLabel.className = 'mp-ep-history-chk';
+    destLabel.hidden = !clearChk.checked;
+    const destChk = document.createElement('input');
+    destChk.type = 'checkbox';
+    destChk.id = 'mp-ep-delete-dest';
+    destChk.checked = Boolean(mpEpSearchState.deleteDest);
+    const destSpan = document.createElement('span');
+    destSpan.textContent = '删旧目标文件';
+    destLabel.append(destChk, destSpan);
+
+    clearChk.addEventListener('change', () => {
+      mpEpSearchState.clearHistory = clearChk.checked;
+      destLabel.hidden = !clearChk.checked;
+      if (!clearChk.checked) {
+        destChk.checked = false;
+        mpEpSearchState.deleteDest = false;
+      }
+    });
+    destChk.addEventListener('change', () => {
+      mpEpSearchState.deleteDest = destChk.checked;
+    });
+
+    left.append(clearLabel, destLabel);
+
+    const acts = document.createElement('div');
+    acts.className = 'mp-ep-history-acts';
+
+    const clearOnlyBtn = document.createElement('button');
+    clearOnlyBtn.type = 'button';
+    clearOnlyBtn.className = 'mp-inline-edit-btn';
+    clearOnlyBtn.textContent = '清记录';
+    clearOnlyBtn.addEventListener('click', async () => {
+      const sub = detail?.subscription || {};
+      const season = Number(sub.season || work?.season || 1) || 1;
+      const delDest = Boolean(mpEpSearchState.deleteDest);
+      const confirmed = await confirmAction({
+        title: '确认清除该集 MP 整理记录？',
+        message: delDest
+          ? `将删除该集 ${records.length} 条 MP 整理记录，并删除已整理目标文件（保留做种源文件），之后重新下载才会触发整理。`
+          : `将清除该集 ${records.length} 条 MP 整理记录（保留源文件与目标文件），之后重新下载可重新进入整理流程。`,
+        confirmText: '确认清除',
+        danger: delDest,
+      });
+      if (!confirmed) return;
+      clearOnlyBtn.disabled = true;
+      clearOnlyBtn.textContent = '清除中…';
+      try {
+        const res = await callMPAPI('/api/mp/episode/clear-history', {
+          sub_id: Number(sub.id || work?.mpSubId || 0),
+          tmdbid: Number(sub.tmdbid || detail?.tmdb_id || work?.tmdbId || 0),
+          media_source: sub.media_source || '',
+          media_id: sub.mediaid || '',
+          title: sub.name || work?.title || '',
+          season,
+          episode: Number(ep?.number || 0),
+          history_ids: records.map((r) => r.id).filter((id) => id > 0),
+          delete_dest: delDest,
+        });
+        showToast(res.cleared > 0 ? `已清除 ${res.cleared} 条旧整理记录` : '已清除旧整理记录');
+        await loadMPEpisodeHistory();
+      } catch (err) {
+        showToast(err.message || '清除整理记录失败');
+        clearOnlyBtn.disabled = false;
+        clearOnlyBtn.textContent = '清记录';
+      }
+    });
+    acts.append(clearOnlyBtn);
+
+    if (embyOn) {
+      const embyRefreshBtn = document.createElement('button');
+      embyRefreshBtn.type = 'button';
+      embyRefreshBtn.className = 'mp-inline-edit-btn';
+      embyRefreshBtn.textContent = '扫 Emby';
+      embyRefreshBtn.title = '通知 Emby 重新扫描媒体库';
+      embyRefreshBtn.addEventListener('click', async () => {
+        const subId = Number(detail?.subscription?.id || work?.mpSubId || 0);
+        embyRefreshBtn.disabled = true;
+        embyRefreshBtn.textContent = '扫描中…';
+        try {
+          await callMPAPI('/api/emby/refresh', {item_id: detail?.emby_item_id || ''});
+          if (subId > 0) {
+            const resp = await fetch('/api/mp/subscribe/detail?id=' + encodeURIComponent(subId), {cache: 'no-store'});
+            const refreshed = await resp.json().catch(() => ({}));
+            if (resp.ok && refreshed.ok !== false) {
+              mpCurrentDetail = refreshed;
+              mpEpSearchState.detail = refreshed;
+              const matchEp = (refreshed.episodes || []).find((x) => x.number === ep?.number);
+              if (matchEp) mpEpSearchState.ep = matchEp;
+              renderMPProgressCard(work, refreshed);
+              updateMPEpSearchHeaderSub();
+              renderMPEpHistoryBox();
+            }
+          }
+          showToast('已触发 Emby 扫描并刷新状态');
+        } catch (err) {
+          showToast(err.message || 'Emby 刷新失败');
+        } finally {
+          embyRefreshBtn.disabled = false;
+          embyRefreshBtn.textContent = '扫 Emby';
+        }
+      });
+      acts.append(embyRefreshBtn);
+    }
+
+    mpEpHistoryBox.append(left, acts);
+  }
+
+  async function loadMPEpisodeHistory() {
+    const {work, detail, ep} = mpEpSearchState;
+    if (!work || !ep) return;
+
+    mpEpHistoryController?.abort();
+    const controller = mpEpHistoryController = new AbortController();
+
+    const sub = detail?.subscription || {};
+    const season = Number(sub.season || work.season || 1) || 1;
+    const qs = new URLSearchParams({
+      sub_id: String(Number(sub.id || work.mpSubId || 0)),
+      tmdbid: String(Number(sub.tmdbid || detail?.tmdb_id || work.tmdbId || 0)),
+      media_source: sub.media_source || '',
+      media_id: sub.mediaid || '',
+      title: sub.name || work.title || '',
+      season: String(season),
+      episode: String(Number(ep.number || 0)),
+    });
+    try {
+      const resp = await fetch('/api/mp/episode/history?' + qs.toString(), {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      const records = Array.isArray(data.records) ? data.records : [];
+      mpEpSearchState.history = records;
+      const isMismatch = isEmbyConfigured() && !ep.emby;
+      mpEpSearchState.clearHistory = records.length > 0 && isMismatch;
+      mpEpSearchState.deleteDest = false;
+      renderMPEpHistoryBox();
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      mpEpSearchState.history = [];
+      renderMPEpHistoryBox();
+    }
+  }
+
+  const MP_RES_ORDER = ['4K (2160p)', '1080p', '720p', 'SD'];
+  const MP_QUAL_ORDER = ['WEB-DL', 'BluRay', 'Remux', 'UHD', 'HDTV', '杜比视界', 'HDR', 'H265', 'H264'];
+
+  function normalizeTorrentRes(item) {
+    const raw = (item.resolution || '').trim();
+    const low = `${raw} ${item.title || ''}`.toLowerCase();
+    if (raw === '2160p' || /\b(2160p|4k|uhd)\b/i.test(low)) return '4K (2160p)';
+    if (/\b1080[pi]\b/i.test(low)) return '1080p';
+    if (/\b720[pi]\b/i.test(low)) return '720p';
+    return raw || '未知分辨率';
+  }
+
+  function extractTorrentQualities(item) {
+    const text = `${item.resource_type || ''} ${item.edition || ''} ${item.resource_effect || ''} ${item.video_encode || ''} ${item.title || ''}`;
+    const out = [];
+    if (/web[-\s.]?(dl|rip)/i.test(text)) out.push('WEB-DL');
+    if (/blu[-\s.]?ray/i.test(text)) out.push('BluRay');
+    if (/remux/i.test(text)) out.push('Remux');
+    if (/\buhd\b|ultrahd/i.test(text)) out.push('UHD');
+    if (/hdtv/i.test(text)) out.push('HDTV');
+    if (/dolby[\s.]*vision|\bdovi\b|\bdv\b/i.test(text)) out.push('杜比视界');
+    if (/\bhdr(10\+?)?\b/i.test(text)) out.push('HDR');
+    if (/[hx]\.?265|hevc/i.test(text)) out.push('H265');
+    if (/[hx]\.?264|avc/i.test(text)) out.push('H264');
+    return out;
+  }
+
+  function populateMPEpFilterSelects() {
+    const all = mpEpSearchState.results || [];
+    const resCounts = new Map();
+    const qualCounts = new Map();
+    const siteCounts = new Map();
+
+    for (const r of all) {
+      const resKey = normalizeTorrentRes(r);
+      resCounts.set(resKey, (resCounts.get(resKey) || 0) + 1);
+      for (const q of extractTorrentQualities(r)) {
+        qualCounts.set(q, (qualCounts.get(q) || 0) + 1);
+      }
+      const sName = (r.site_name || '').trim();
+      if (sName) siteCounts.set(sName, (siteCounts.get(sName) || 0) + 1);
+    }
+
+    if (mpEpResSelect) {
+      if (mpEpSearchState.resFilter !== 'all' && !resCounts.has(mpEpSearchState.resFilter)) {
+        mpEpSearchState.resFilter = 'all';
+      }
+      mpEpResSelect.replaceChildren();
+      const defOpt = document.createElement('option');
+      defOpt.value = 'all';
+      defOpt.textContent = '全部分辨率';
+      mpEpResSelect.append(defOpt);
+      const keys = Array.from(resCounts.keys()).sort((a, b) => {
+        const ia = MP_RES_ORDER.indexOf(a);
+        const ib = MP_RES_ORDER.indexOf(b);
+        if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        return a.localeCompare(b);
+      });
+      for (const k of keys) {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = `${k} (${resCounts.get(k)})`;
+        mpEpResSelect.append(opt);
+      }
+      mpEpResSelect.value = mpEpSearchState.resFilter;
+    }
+
+    if (mpEpQualSelect) {
+      if (mpEpSearchState.qualFilter !== 'all' && !qualCounts.has(mpEpSearchState.qualFilter)) {
+        mpEpSearchState.qualFilter = 'all';
+      }
+      mpEpQualSelect.replaceChildren();
+      const defOpt = document.createElement('option');
+      defOpt.value = 'all';
+      defOpt.textContent = '全部质量';
+      mpEpQualSelect.append(defOpt);
+      const keys = Array.from(qualCounts.keys()).sort((a, b) => {
+        const ia = MP_QUAL_ORDER.indexOf(a);
+        const ib = MP_QUAL_ORDER.indexOf(b);
+        if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        return a.localeCompare(b);
+      });
+      for (const k of keys) {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = `${k} (${qualCounts.get(k)})`;
+        mpEpQualSelect.append(opt);
+      }
+      mpEpQualSelect.value = mpEpSearchState.qualFilter;
+    }
+
+    if (mpEpSiteSelect) {
+      const sites = Array.from(siteCounts.keys());
+      if (mpEpSearchState.siteFilter !== 'all' && !siteCounts.has(mpEpSearchState.siteFilter)) {
+        mpEpSearchState.siteFilter = 'all';
+      }
+      mpEpSiteSelect.hidden = sites.length <= 1;
+      mpEpSiteSelect.replaceChildren();
+      const defOpt = document.createElement('option');
+      defOpt.value = 'all';
+      defOpt.textContent = '全部站点';
+      mpEpSiteSelect.append(defOpt);
+      for (const sName of sites) {
+        const opt = document.createElement('option');
+        opt.value = sName;
+        opt.textContent = `${sName} (${siteCounts.get(sName)})`;
+        mpEpSiteSelect.append(opt);
+      }
+      mpEpSiteSelect.value = mpEpSearchState.siteFilter;
+    }
+  }
+
+  function renderMPEpSearchResults() {
+    if (!mpEpSearchBody) return;
+    const all = mpEpSearchState.results || [];
+    populateMPEpFilterSelects();
+
+    const exactOnly = Boolean(mpEpSearchState.exactOnly);
+    const freeOnly = Boolean(mpEpSearchState.freeOnly);
+    const resFilter = mpEpSearchState.resFilter || 'all';
+    const qualFilter = mpEpSearchState.qualFilter || 'all';
+    const siteFilter = mpEpSearchState.siteFilter || 'all';
+    const kw = (mpEpSearchState.keyword || '').trim().toLowerCase();
+
+    let shown = all.filter((r) => {
+      if (exactOnly && !r.exact_episode) return false;
+      if (freeOnly && !r.free) return false;
+      if (resFilter !== 'all' && normalizeTorrentRes(r) !== resFilter) return false;
+      if (qualFilter !== 'all' && !extractTorrentQualities(r).includes(qualFilter)) return false;
+      if (siteFilter !== 'all' && (r.site_name || '') !== siteFilter) return false;
+      if (kw) {
+        const hay = `${r.title || ''} ${r.description || ''} ${r.edition || ''} ${r.resource_type || ''} ${r.video_encode || ''} ${r.team || ''} ${r.site_name || ''}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+
+    const sortMode = mpEpSearchState.sort || 'default';
+    if (sortMode !== 'default') {
+      shown = shown.slice().sort((a, b) => {
+        if (sortMode === 'seeders') return (b.seeders || 0) - (a.seeders || 0) || a._idx - b._idx;
+        if (sortMode === 'size_desc') return (b.size_bytes || 0) - (a.size_bytes || 0) || a._idx - b._idx;
+        if (sortMode === 'size_asc') return (a.size_bytes || 0) - (b.size_bytes || 0) || a._idx - b._idx;
+        if (sortMode === 'newest') return String(b.pubdate || '').localeCompare(String(a.pubdate || '')) || a._idx - b._idx;
+        return a._idx - b._idx;
+      });
+    }
+
+    if (mpEpExactToggle) mpEpExactToggle.setAttribute('aria-pressed', String(exactOnly));
+    if (mpEpFreeToggle) mpEpFreeToggle.setAttribute('aria-pressed', String(freeOnly));
+    if (mpEpSearchBar) mpEpSearchBar.hidden = all.length === 0;
+    if (mpEpSearchCount) mpEpSearchCount.textContent = `${shown.length}/${all.length}`;
+
+    if (all.length === 0) {
+      renderMPEpSearchMessage('is-empty', '未在所选站点检索到该集资源，可调整站点后重搜。');
+      return;
+    }
+    if (shown.length === 0) {
+      renderMPEpSearchMessage('is-empty', '没有符合当前筛选条件的种子。');
+      return;
+    }
+
+    mpEpSearchBody.replaceChildren();
+    const list = document.createElement('div');
+    list.className = 'mp-ep-torrent-list';
+
+    for (const item of shown) {
+      const row = document.createElement('div');
+      row.className = 'mp-torrent-item';
+
+      const main = document.createElement('div');
+      main.className = 'mp-torrent-main';
+
+      const tags = document.createElement('div');
+      tags.className = 'mp-torrent-tags';
+      if (item.site_name) {
+        const sTag = document.createElement('span');
+        sTag.className = 'mp-torrent-tag is-site';
+        sTag.textContent = item.site_name;
+        tags.append(sTag);
+      }
+      const epTag = document.createElement('span');
+      epTag.className = 'mp-torrent-tag ' + (item.exact_episode ? 'is-exact' : '');
+      epTag.textContent = item.exact_episode ? '单集' : (item.season_episode || '多集');
+      tags.append(epTag);
+
+      if (item.free) {
+        const fTag = document.createElement('span');
+        fTag.className = 'mp-torrent-tag is-free';
+        fTag.textContent = '免费';
+        tags.append(fTag);
+      }
+      if (item.resolution) {
+        const rTag = document.createElement('span');
+        rTag.className = 'mp-torrent-tag';
+        rTag.textContent = item.resolution;
+        tags.append(rTag);
+      }
+      if (item.edition) {
+        const eTag = document.createElement('span');
+        eTag.className = 'mp-torrent-tag';
+        eTag.textContent = item.edition;
+        tags.append(eTag);
+      }
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'mp-torrent-title';
+      titleEl.textContent = item.title || '未命名种子';
+      titleEl.title = item.title || '';
+
+      main.append(tags, titleEl);
+
+      if (item.description) {
+        const descEl = document.createElement('div');
+        descEl.className = 'mp-torrent-desc';
+        descEl.textContent = item.description;
+        descEl.title = item.description;
+        main.append(descEl);
+      }
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'mp-torrent-meta';
+      const metaParts = [];
+      const sizeStr = formatTorrentBytes(item.size_bytes);
+      if (sizeStr) metaParts.push(sizeStr);
+      metaParts.push(`↑ ${item.seeders ?? 0}`);
+      if (item.peers > 0) metaParts.push(`↓ ${item.peers}`);
+      if (item.pubdate) metaParts.push(item.pubdate);
+      metaEl.textContent = metaParts.join(' · ');
+      main.append(metaEl);
+
+      const act = document.createElement('div');
+      act.className = 'mp-torrent-act';
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'btn btn--primary btn--sm mp-torrent-dl-btn';
+      const alreadyPushed = mpEpSearchState.pushed.has(item._idx);
+      dlBtn.disabled = alreadyPushed;
+      dlBtn.textContent = alreadyPushed ? '已推送' : '下载';
+      dlBtn.addEventListener('click', async () => {
+        const hasHist = (mpEpSearchState.history || []).length > 0;
+        const doClear = Boolean(hasHist && mpEpSearchState.clearHistory);
+        const doDelDest = Boolean(doClear && mpEpSearchState.deleteDest);
+        let clearNote = '';
+        if (doClear) {
+          clearNote = doDelDest
+            ? '\n将先清除该集 MP 旧整理记录并删除旧目标文件（保留源文件）。'
+            : '\n将先清除该集 MP 旧整理记录（保留源文件），确保下载后重新整理入库。';
+        }
+        const confirmed = await confirmAction({
+          title: '确认推送单集下载？',
+          message: `将把以下资源推送给 MoviePilot 下载：\n${item.title}${item.site_name ? `\n站点：${item.site_name}` : ''}${clearNote}`,
+          confirmText: '推送下载',
+          danger: doDelDest,
+        });
+        if (!confirmed) return;
+        dlBtn.disabled = true;
+        dlBtn.textContent = '推送中…';
+        try {
+          const data = await callMPAPI('/api/mp/episode/download', {
+            token: mpEpSearchState.token,
+            index: item._idx,
+            save_path: mpEpSearchState.savePath || '',
+            clear_history: doClear,
+            delete_dest: doDelDest,
+          });
+          mpEpSearchState.pushed.add(item._idx);
+          dlBtn.textContent = '已推送';
+          if (data.cleared > 0) {
+            void loadMPEpisodeHistory();
+            showToast(`已清除 ${data.cleared} 条旧整理记录并推送下载`);
+          } else {
+            showToast(data.message || '已推送下载到 MoviePilot');
+          }
+        } catch (err) {
+          dlBtn.disabled = false;
+          dlBtn.textContent = '下载';
+          showToast(err.message || '推送下载失败');
+        }
+      });
+      act.append(dlBtn);
+
+      row.append(main, act);
+      list.append(row);
+    }
+
+    mpEpSearchBody.append(list);
+  }
+
+  async function runMPEpisodeSearch() {
+    const {work, detail, ep} = mpEpSearchState;
+    if (!work || !ep) return;
+
+    mpEpSearchController?.abort();
+    const controller = mpEpSearchController = new AbortController();
+
+    const sub = detail?.subscription || {};
+    const season = Number(sub.season || work.season || 1) || 1;
+    const epNum = Number(ep.number || 0);
+    const epTag = `S${String(season).padStart(2, '0')}E${String(epNum).padStart(2, '0')}`;
+    const chosenSites = mpEpSearchState.selectedSites || [];
+
+    if (mpEpSearchBar) mpEpSearchBar.hidden = true;
+    if (mpEpSearchGo) {
+      mpEpSearchGo.disabled = true;
+      mpEpSearchGo.textContent = '检索中…';
+    }
+    const scopeText = chosenSites.length > 0 ? `所选 ${chosenSites.length} 站` : '全部站点';
+    renderMPEpSearchMessage('is-loading', `正在从${scopeText}检索 ${epTag}…`);
+
+    try {
+      const resp = await fetch('/api/mp/episode/search', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Juhou-Action': '1',
+        },
+        body: JSON.stringify({
+          sub_id: Number(sub.id || work.mpSubId || 0),
+          tmdbid: Number(sub.tmdbid || detail?.tmdb_id || work.tmdbId || 0),
+          media_source: sub.media_source || '',
+          media_id: sub.mediaid || '',
+          title: sub.name || work.title || '',
+          season,
+          episode: epNum,
+          sites: chosenSites,
+        }),
+        signal: controller.signal,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      if (!resp.ok || data.ok === false) {
+        throw new Error(data.error || '单集检索失败');
+      }
+      mpEpSearchState.searched = true;
+      mpEpSearchState.token = data.token || '';
+      mpEpSearchState.savePath = data.save_path || sub.save_path || '';
+      mpEpSearchState.results = Array.isArray(data.results)
+        ? data.results.map((item, idx) => ({...item, _idx: idx}))
+        : [];
+      mpEpSearchState.pushed = new Set();
+      renderMPEpSearchResults();
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      mpEpSearchState.searched = true;
+      if (mpEpSearchBar) mpEpSearchBar.hidden = true;
+      renderMPEpSearchMessage('is-error', err.message || '单集检索失败');
+    } finally {
+      if (!controller.signal.aborted && mpEpSearchGo) {
+        mpEpSearchGo.disabled = false;
+        mpEpSearchGo.textContent = mpEpSearchState.searched ? '重新检索' : '开始检索';
+      }
+    }
+  }
+
+  function openMPEpisodeSearchModal(work, detail, ep) {
+    if (!mpEpSearchDialog || !mpEpSearchDialog.showModal) return;
+    mpEpSearchController?.abort();
+    mpEpHistoryController?.abort();
+
+    const sub = detail?.subscription || {};
+    const season = Number(sub.season || work.season || 1) || 1;
+    const epNum = Number(ep.number || 0);
+    const epTag = `S${String(season).padStart(2, '0')}E${String(epNum).padStart(2, '0')}`;
+
+    mpEpSearchState = {
+      work,
+      detail,
+      ep,
+      token: '',
+      savePath: sub.save_path || '',
+      selectedSites: getSavedMPSites(),
+      history: [],
+      clearHistory: false,
+      deleteDest: false,
+      results: [],
+      searched: false,
+      exactOnly: false,
+      freeOnly: false,
+      resFilter: 'all',
+      qualFilter: 'all',
+      siteFilter: 'all',
+      keyword: '',
+      sort: 'default',
+      pushed: new Set(),
+    };
+
+    if (mpEpSearchTitle) {
+      mpEpSearchTitle.textContent = `${sub.name || work.title || '剧集'} · ${epTag}`;
+    }
+    updateMPEpSearchHeaderSub();
+    if (mpEpHistoryBox) mpEpHistoryBox.hidden = true;
+    if (mpEpSearchBar) mpEpSearchBar.hidden = true;
+    if (mpEpKeywordInput) mpEpKeywordInput.value = '';
+    if (mpEpSortSelect) mpEpSortSelect.value = 'default';
+    if (mpEpExactToggle) mpEpExactToggle.setAttribute('aria-pressed', 'false');
+    if (mpEpFreeToggle) mpEpFreeToggle.setAttribute('aria-pressed', 'false');
+    if (mpEpSearchGo) {
+      mpEpSearchGo.disabled = false;
+      mpEpSearchGo.textContent = '开始检索';
+    }
+    renderMPEpSearchMessage('is-empty', '选择站点后点击「开始检索」');
+
+    mpEpSearchDialog.showModal();
+    mpEpSearchTitle?.focus({preventScroll: true});
+    void loadMPSites();
+    void loadMPEpisodeHistory();
+  }
+
+  function renderMPRulesCard(work, detail) {
+    if (!mpModalRulesCard) return;
+    mpModalRulesCard.replaceChildren();
+    const sub = detail?.subscription || {};
+    const subId = sub.id || work.mpSubId || 0;
+
+    const head = document.createElement('div');
+    head.className = 'mp-rules-head';
+    const title = document.createElement('span');
+    title.className = 'mp-prog-title';
+    title.textContent = '订阅规则';
+    head.append(title);
+    if (!mpRulesEditing && subId > 0) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'mp-inline-edit-btn';
+      editBtn.textContent = '编辑';
+      editBtn.addEventListener('click', () => {
+        mpRulesEditing = true;
+        renderMPRulesCard(work, detail);
+      });
+      head.append(editBtn);
+    }
+    mpModalRulesCard.append(head);
+
+    if (!mpRulesEditing) {
+      const items = [];
+      if (sub.resolution) items.push(['分辨率', findRuleOptionLabel(MP_RESOLUTION_OPTIONS, sub.resolution)]);
+      if (sub.quality) items.push(['质量', findRuleOptionLabel(MP_QUALITY_OPTIONS, sub.quality)]);
+      if (sub.effect) items.push(['视频特效', findRuleOptionLabel(MP_EFFECT_OPTIONS, sub.effect)]);
+      if (sub.include) items.push(['包含词', sub.include]);
+      if (sub.exclude) items.push(['排除词', sub.exclude]);
+      if (sub.save_path) items.push(['保存路径', sub.save_path]);
+      if (items.length === 0) items.push(['过滤规则', '跟随系统默认']);
+      items.push(['洗版', (sub.best_version ?? work.mpBestVersion) ? '已开启' : '关闭']);
+      if (work.kind !== 'movie') {
+        const total = sub.total_episode || work.mpTotalEp || 0;
+        const start = sub.start_episode > 1 ? ` · 第 ${sub.start_episode} 集起` : '';
+        items.push(['集数范围', (total > 0 ? `共 ${total} 集` : '自动识别') + start]);
+      }
+
+      const grid = document.createElement('div');
+      grid.className = 'mp-rule-chips-grid';
+      for (const [k, v] of items) {
+        const cell = document.createElement('div');
+        cell.className = 'mp-rule-cell';
+        const lbl = document.createElement('span');
+        lbl.className = 'mp-rule-lbl';
+        lbl.textContent = k;
+        const val = document.createElement('span');
+        val.className = 'mp-rule-val';
+        val.textContent = v;
+        val.title = v;
+        cell.append(lbl, val);
+        grid.append(cell);
+      }
+      mpModalRulesCard.append(grid);
+      return;
+    }
+
+    const form = document.createElement('form');
+    form.className = 'mp-rule-form';
+    const makeField = (label, id, value, type = 'text', placeholder = '') => {
+      const wrap = document.createElement('label');
+      wrap.className = 'mp-field';
+      const s = document.createElement('span');
+      s.textContent = label;
+      const inp = document.createElement('input');
+      inp.type = type;
+      inp.id = id;
+      inp.value = value ?? '';
+      if (placeholder) inp.placeholder = placeholder;
+      wrap.append(s, inp);
+      return wrap;
+    };
+
+    const makeSelectField = (label, id, currentValue, options) => {
+      const wrap = document.createElement('label');
+      wrap.className = 'mp-field';
+      const s = document.createElement('span');
+      s.textContent = label;
+      const sel = document.createElement('select');
+      sel.className = 'mp-select';
+      sel.id = id;
+      const val = (currentValue || '').trim();
+      let matched = false;
+      for (const opt of options) {
+        const optionEl = document.createElement('option');
+        optionEl.value = opt.value;
+        optionEl.textContent = opt.label;
+        if (opt.value === val) {
+          optionEl.selected = true;
+          matched = true;
+        }
+        sel.append(optionEl);
+      }
+      if (!matched && val !== '') {
+        const customEl = document.createElement('option');
+        customEl.value = val;
+        customEl.textContent = `当前: ${findRuleOptionLabel(options, val)}`;
+        customEl.selected = true;
+        sel.insertBefore(customEl, sel.children[1] || null);
+      }
+      wrap.append(s, sel);
+      return wrap;
+    };
+
+    const g1 = document.createElement('div');
+    g1.className = 'mp-rule-form-grid';
+    g1.append(
+      makeSelectField('分辨率', 'mp-edit-res', sub.resolution || '', MP_RESOLUTION_OPTIONS),
+      makeSelectField('质量', 'mp-edit-qual', sub.quality || '', MP_QUALITY_OPTIONS),
+      makeSelectField('视频特效', 'mp-edit-eff', sub.effect || '', MP_EFFECT_OPTIONS),
+      makeField('保存路径', 'mp-edit-path', sub.save_path || '', 'text', '系统默认'),
+      makeField('包含词', 'mp-edit-inc', sub.include || '', 'text', '正则或 | 分隔'),
+      makeField('排除词', 'mp-edit-exc', sub.exclude || '', 'text', '正则或 | 分隔'),
+    );
+    if (work.kind !== 'movie') {
+      g1.append(
+        makeField('总集数', 'mp-edit-total', String(sub.total_episode || work.mpTotalEp || ''), 'number', '0'),
+        makeField('起始集数', 'mp-edit-start', String(sub.start_episode || 1), 'number', '1'),
+      );
+    }
+
+    const bestLabel = document.createElement('label');
+    bestLabel.className = 'mp-check-field';
+    const bestCheck = document.createElement('input');
+    bestCheck.type = 'checkbox';
+    bestCheck.id = 'mp-edit-best';
+    bestCheck.checked = Boolean(sub.best_version ?? work.mpBestVersion);
+    const bestText = document.createElement('span');
+    bestText.textContent = '开启洗版（自动升级更高规格资源）';
+    bestLabel.append(bestCheck, bestText);
+
+    const actions = document.createElement('div');
+    actions.className = 'mp-rule-bar';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn btn--sm';
+    cancelBtn.textContent = '取消';
+    cancelBtn.addEventListener('click', () => {
+      mpRulesEditing = false;
+      renderMPRulesCard(work, detail);
+    });
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'submit';
+    saveBtn.className = 'btn btn--primary btn--sm';
+    saveBtn.textContent = '保存规则';
+    actions.append(cancelBtn, saveBtn);
+
+    form.append(g1, bestLabel, actions);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      saveBtn.disabled = true;
+      saveBtn.textContent = '保存中…';
+      try {
+        const body = {
+          id: subId,
+          resolution: document.getElementById('mp-edit-res')?.value.trim() || '',
+          quality: document.getElementById('mp-edit-qual')?.value.trim() || '',
+          effect: document.getElementById('mp-edit-eff')?.value.trim() || '',
+          save_path: document.getElementById('mp-edit-path')?.value.trim() || '',
+          include: document.getElementById('mp-edit-inc')?.value.trim() || '',
+          exclude: document.getElementById('mp-edit-exc')?.value.trim() || '',
+          best_version: bestCheck.checked ? 1 : 0,
+        };
+        if (work.kind !== 'movie') {
+          const tVal = Number(document.getElementById('mp-edit-total')?.value || 0);
+          const sVal = Number(document.getElementById('mp-edit-start')?.value || 1);
+          if (tVal > 0) body.total_episode = tVal;
+          if (sVal > 0) body.start_episode = sVal;
+        }
+        const data = await callMPAPI('/api/mp/subscribe/update', body);
+        mpRulesEditing = false;
+        if (data.subscription) {
+          if (!mpCurrentDetail) mpCurrentDetail = {};
+          mpCurrentDetail.subscription = data.subscription;
+          work.mpBestVersion = Boolean(data.subscription.best_version);
+          work.mpTotalEp = data.subscription.total_episode || work.mpTotalEp;
+          work.mpLackEp = data.subscription.lack_episode ?? work.mpLackEp;
+          syncCardBadges(activeCard, {
+            mpSubscribed: true,
+            mpTotal: work.mpTotalEp,
+            mpLack: work.mpLackEp,
+            mpBest: work.mpBestVersion,
+          });
+        }
+        renderMPHeader(work, mpCurrentDetail);
+        renderMPProgressCard(work, mpCurrentDetail);
+        renderMPRulesCard(work, mpCurrentDetail);
+        showToast(data.message || '已保存订阅规则');
+      } catch (err) {
+        showToast(err.message || '保存规则失败');
+        saveBtn.disabled = false;
+        saveBtn.textContent = '保存规则';
+      }
+    });
+    mpModalRulesCard.append(form);
+  }
+
+  async function callMPAPI(url, body) {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Juhou-Action': '1',
+      },
+      body: JSON.stringify(body || {}),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data.ok === false) {
+      throw new Error(data.error || 'MoviePilot 请求失败');
+    }
+    return data;
+  }
+
+  async function openMPModalWithWork(work, card) {
+    if (!mpDialog || !mpDialog.showModal) {
+      openModalWithWork(work, card);
+      return;
+    }
+    activeCard = card || (work.key ? document.querySelector(`.card[data-key="${CSS.escape(work.key)}"]`) : null);
+    activeWork = work;
+    mpCurrentDetail = null;
+    mpRulesEditing = false;
+    mpProgressViewState = {subId: Number(work.mpSubId || 0), pageIdx: -1, missingOnly: false, highlightEp: 0, hasDetail: false};
+
+    renderMPHeader(work, null);
+    renderMPProgressCard(work, null);
+    renderMPRulesCard(work, null);
+
+    mpDialog.showModal();
+    if (mpModalBody) mpModalBody.scrollTop = 0;
+    mpModalTitle?.focus({preventScroll: true});
+
+    if (!(work.mpSubId > 0)) return;
+
+    mpDetailController?.abort();
+    const controller = mpDetailController = new AbortController();
+    try {
+      const resp = await fetch('/api/mp/subscribe/detail?id=' + encodeURIComponent(work.mpSubId), {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      const detail = await resp.json().catch(() => ({}));
+      if (controller.signal.aborted || !resp.ok || detail.ok === false) return;
+      mpCurrentDetail = detail;
+      renderMPHeader(work, detail);
+      renderMPProgressCard(work, detail);
+      renderMPRulesCard(work, detail);
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+
+  function openModalWithWork(work, card) {
+    if (!dialog || !dialog.showModal) return;
+    activeCard = card || (work.key ? document.querySelector(`.card[data-key="${CSS.escape(work.key)}"]`) : null);
+    activeWork = work;
+    const isDrama = work.kind === 'drama';
+
+    dialog.classList.add('detail-dialog--drama');
+    modalDone.hidden = false;
+    modalFooterActions.prepend(modalActions);
+
+    modalPoster.replaceChildren();
+    if (work.poster) {
+      const img = document.createElement('img');
+      img.src = work.poster;
+      img.alt = '';
+      modalPoster.append(img);
+    }
+
+    modalBadges.replaceChildren();
+
+    modalPlatform.replaceChildren();
+    if (work.logos && work.logos.length) {
+      for (const logo of work.logos) modalPlatform.append(logo);
+      modalPlatform.hidden = false;
+    } else if (work.platforms) {
+      modalPlatform.textContent = work.platforms;
+      modalPlatform.hidden = false;
+    } else {
+      modalPlatform.hidden = true;
+    }
+
+    modalTitle.textContent = work.title;
+    if (modalCopyFull) {
+      modalCopyFull.textContent = '复制片名';
+      modalCopyFull.hidden = !work.title;
+    }
+    let extraText = '';
+    if (isDrama) {
+      modalMeta.textContent = [work.season ? `第 ${work.season} 季` : '', work.totalEp > 0 ? `共 ${work.totalEp} 集` : ''].filter(Boolean).join(' · ') || '剧集排期';
+      const episodeNote = [work.episodes ? `第 ${work.episodes} 集` : '', work.releaseNote].filter(Boolean).join(' · ');
+      modalSub.textContent = [work.rating ? `TMDB ${work.rating}` : '', episodeNote || work.state, work.genres].filter(Boolean).join(' · ');
+      extraText = work.source ? `排期补充来源：${work.source}` : '';
+      modalOpen.textContent = '查看分集排期 ↗';
+      modalHide.textContent = '隐藏此剧';
+    } else {
+      modalMeta.textContent = work.info || (work.date ? `档期 · ${work.date}` : '电影排期');
+      modalSub.textContent = [work.rating ? `TMDB ${work.rating}` : '', work.date ? `日期 ${work.date}` : '', work.year, work.genres].filter(Boolean).join(' · ');
+      modalOpen.textContent = '打开详情页 ↗';
+      modalHide.textContent = '隐藏此片';
+    }
+
+    modalSub.hidden = !modalSub.textContent;
+    modalHeadOverview.classList.remove('is-expanded');
+    modalHeadOverview.textContent = work.overview || '';
+    modalHeadOverview.hidden = !modalHeadOverview.textContent;
+    if (modalOverviewToggle) {
+      modalOverviewToggle.textContent = '展开 ▾';
+      modalOverviewToggle.hidden = true;
+    }
+    modalOverview.textContent = '';
+    modalOverview.hidden = true;
+
+    const hasSchedule = isDrama ? renderModalSchedule(work) : false;
+    if (!isDrama && modalSchedule) {
+      modalSchedule.replaceChildren();
+      modalSchedule.hidden = true;
+    }
+    if (extraText) {
+      modalExtra.textContent = extraText;
+      modalExtra.hidden = false;
+    } else {
+      modalExtra.textContent = '';
+      modalExtra.hidden = true;
+    }
+    const hasMPBar = syncModalMPControls(work);
+    if (modalContent) {
+      modalContent.hidden = !hasMPBar && !hasSchedule && !extraText;
+    }
+
+    syncModalFollowButton(work.followed);
+
+    if (work.page) {
+      modalOpen.href = work.page;
+      modalOpen.hidden = false;
+    } else {
+      modalOpen.hidden = true;
+    }
+
+    if (work.tmdb && work.tmdb !== work.page) {
+      modalTmdb.href = work.tmdb;
+      modalTmdb.hidden = false;
+    } else {
+      modalTmdb.hidden = true;
+    }
+
+    if (modalDouban) {
+      if (work.title) {
+        modalDouban.href = 'https://search.douban.com/movie/subject_search?search_text=' + encodeURIComponent(work.title);
+        modalDouban.hidden = false;
+      } else {
+        modalDouban.hidden = true;
+      }
+    }
+
+    dialog.showModal();
+    modalScroll.scrollTop = 0;
+    modalTitle.focus({preventScroll: true});
+
+    if (modalOverviewToggle && !modalHeadOverview.hidden) {
+      requestAnimationFrame(() => {
+        if (modalHeadOverview.scrollHeight > modalHeadOverview.clientHeight + 2) {
+          modalOverviewToggle.hidden = false;
+        }
+      });
+    }
+  }
+
+  modalOverviewToggle?.addEventListener('click', () => {
+    const expanded = modalHeadOverview.classList.toggle('is-expanded');
+    modalOverviewToggle.textContent = expanded ? '收起 ▴' : '展开 ▾';
+  });
+
+  if (dialog || mpDialog) {
+    document.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      if (e.target.closest('.film-reference, .premiere-times a, .film-platforms a, .film-screenings a')) return;
+      const link = e.target.closest('.card-link');
+      if (!link) return;
+      const card = link.closest('.card');
+      if (!card) return;
+      e.preventDefault();
+      const work = workFromCard(card);
+      if (work.mpSubscribed) {
+        void openMPModalWithWork(work, card);
+      } else {
+        openModalWithWork(work, card);
+      }
+    });
+  }
+
+  if (mpDialog) {
+    mpModalClose?.addEventListener('click', () => mpDialog.close());
+    mpDialog.addEventListener('click', (e) => {
+      if (e.target === mpDialog) mpDialog.close();
+    });
+    mpDialog.addEventListener('close', () => {
+      mpDetailController?.abort();
+      mpModalToast.hidden = true;
+      mpRulesEditing = false;
+    });
+    mpModalCopyBtn?.addEventListener('click', () => {
+      if (activeWork?.title) void copyText(activeWork.title);
+    });
+    mpModalSearchBtn?.addEventListener('click', async () => {
+      if (!activeWork || !(activeWork.mpSubId > 0)) return;
+      const title = activeWork.title || '该订阅';
+      const confirmed = await confirmAction({
+        title: '确认触发立即补搜？',
+        message: `将通知 MoviePilot 立即执行一次《${title}》的全站检索与下载匹配。`,
+        confirmText: '开始补搜',
+        danger: false,
+      });
+      if (!confirmed) return;
+      const orig = mpModalSearchBtn.textContent;
+      mpModalSearchBtn.disabled = true;
+      mpModalSearchBtn.textContent = '搜索中…';
+      try {
+        const data = await callMPAPI('/api/mp/subscribe/search', {id: activeWork.mpSubId});
+        showToast(data.message || '已触发 MoviePilot 立即搜索');
+      } catch (err) {
+        showToast(err.message || '触发搜索失败');
+      } finally {
+        mpModalSearchBtn.disabled = false;
+        mpModalSearchBtn.textContent = orig;
+      }
+    });
+    mpModalToggleStateBtn?.addEventListener('click', async () => {
+      if (!activeWork || !(activeWork.mpSubId > 0)) return;
+      const nextState = mpModalToggleStateBtn.dataset.targetState || 'S';
+      const title = activeWork.title || '该订阅';
+      const isPause = nextState === 'S';
+      const confirmed = await confirmAction({
+        title: isPause ? '确认暂停订阅？' : '确认恢复订阅？',
+        message: isPause
+          ? `将暂停 MoviePilot 对《${title}》的自动检索与追更，后续可随时恢复。`
+          : `将恢复 MoviePilot 对《${title}》的自动检索与追更。`,
+        confirmText: isPause ? '确认暂停' : '确认恢复',
+        danger: isPause,
+      });
+      if (!confirmed) return;
+      mpModalToggleStateBtn.disabled = true;
+      try {
+        const data = await callMPAPI('/api/mp/subscribe/status', {id: activeWork.mpSubId, state: nextState});
+        if (!mpCurrentDetail) mpCurrentDetail = {subscription: {id: activeWork.mpSubId}};
+        if (!mpCurrentDetail.subscription) mpCurrentDetail.subscription = {id: activeWork.mpSubId};
+        mpCurrentDetail.subscription.state = data.state;
+        mpCurrentDetail.state_label = data.state_label;
+        activeWork.mpState = data.state_label;
+        syncCardBadges(activeCard, {mpSubscribed: true, mpState: data.state_label});
+        renderMPHeader(activeWork, mpCurrentDetail);
+        showToast(data.message || `订阅状态已更新为「${data.state_label}」`);
+      } catch (err) {
+        mpModalToggleStateBtn.disabled = false;
+        showToast(err.message || '更新状态失败');
+      }
+    });
+    mpModalDeleteBtn?.addEventListener('click', async () => {
+      if (!activeWork || !(activeWork.mpSubId > 0)) return;
+      const title = activeWork.title || '该订阅';
+      const confirmed = await confirmAction({
+        title: '确认取消订阅？',
+        message: `将从 MoviePilot 中移除《${title}》的订阅记录，不会删除已入库的本地文件。`,
+        confirmText: '确认取消订阅',
+        danger: true,
+      });
+      if (!confirmed) return;
+      mpModalDeleteBtn.disabled = true;
+      mpModalDeleteBtn.textContent = '取消中…';
+      try {
+        await callMPAPI('/api/mp/subscribe/delete', {id: activeWork.mpSubId});
+        activeWork.mpSubscribed = false;
+        activeWork.mpSubId = 0;
+        activeWork.mpTotalEp = 0;
+        activeWork.mpLackEp = 0;
+        activeWork.mpDownloadedEp = 0;
+        activeWork.mpAiredLack = 0;
+        activeWork.followed = false;
+        syncCardBadges(activeCard, {followed: false, mpSubscribed: false});
+        syncFollowToggle();
+        applyFilter();
+        mpDialog.close();
+        showToast(`已取消订阅：${title}`);
+        if (new URLSearchParams(location.search).get('view') === 'following') {
+          setTimeout(() => void navigateTo(location.href, false), 260);
+        }
+      } catch (err) {
+        mpModalDeleteBtn.disabled = false;
+        mpModalDeleteBtn.textContent = '取消订阅';
+        showToast(err.message || '取消订阅失败');
+      }
+    });
+  }
+
+  if (mpEpSearchDialog) {
+    mpEpSearchClose?.addEventListener('click', () => mpEpSearchDialog.close());
+    mpEpSearchDialog.addEventListener('click', (e) => {
+      if (e.target === mpEpSearchDialog) mpEpSearchDialog.close();
+    });
+    mpEpSearchDialog.addEventListener('close', () => {
+      mpEpSearchController?.abort();
+      mpEpHistoryController?.abort();
+      if (mpEpSearchToast) mpEpSearchToast.hidden = true;
+    });
+    mpEpSearchGo?.addEventListener('click', () => {
+      void runMPEpisodeSearch();
+    });
+    mpEpResSelect?.addEventListener('change', () => {
+      mpEpSearchState.resFilter = mpEpResSelect.value || 'all';
+      renderMPEpSearchResults();
+    });
+    mpEpQualSelect?.addEventListener('change', () => {
+      mpEpSearchState.qualFilter = mpEpQualSelect.value || 'all';
+      renderMPEpSearchResults();
+    });
+    mpEpSiteSelect?.addEventListener('change', () => {
+      mpEpSearchState.siteFilter = mpEpSiteSelect.value || 'all';
+      renderMPEpSearchResults();
+    });
+    mpEpExactToggle?.addEventListener('click', () => {
+      mpEpSearchState.exactOnly = !mpEpSearchState.exactOnly;
+      renderMPEpSearchResults();
+    });
+    mpEpFreeToggle?.addEventListener('click', () => {
+      mpEpSearchState.freeOnly = !mpEpSearchState.freeOnly;
+      renderMPEpSearchResults();
+    });
+    mpEpKeywordInput?.addEventListener('input', () => {
+      mpEpSearchState.keyword = mpEpKeywordInput.value || '';
+      renderMPEpSearchResults();
+    });
+    mpEpSortSelect?.addEventListener('change', () => {
+      mpEpSearchState.sort = mpEpSortSelect.value || 'default';
+      renderMPEpSearchResults();
+    });
+  }
+
+  if (dialog) {
+
+    modalClose?.addEventListener('click', () => dialog.close());
+    modalDone?.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => { modalToast.hidden = true; });
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+    modalCopyFull?.addEventListener('click', () => {
+      if (activeWork?.title) void copyText(activeWork.title);
+    });
+
+    modalFollow?.addEventListener('click', async () => {
+      if (!activeWork) return;
+      const key = activeWork.key;
+      const title = activeWork.title || '';
+      const next = !activeWork.followed;
+      try {
+        await savePref(key, next ? 'follow' : 'clear', title);
+        activeWork.followed = next;
+        syncModalFollowButton(next);
+        syncCardBadges(activeCard, {followed: next, airedMax: activeWork.airedMax});
+        syncFollowToggle();
+        applyFilter();
+        showToast(next ? `已加入追更：${title}` : `已取消追更：${title}`);
+        if (new URLSearchParams(location.search).get('view') === 'following') {
+          setTimeout(() => void navigateTo(location.href, false), 300);
+        }
+      } catch {
+        showToast('保存追更状态失败');
+      }
+    });
+
+    modalHide?.addEventListener('click', async () => {
+      if (!activeWork) return;
+      const key = activeWork.key;
+      const title = activeWork.title || '';
+      const confirmed = await confirmAction({
+        title: '确认隐藏此作品？',
+        message: `隐藏后《${title}》将不再显示在排期列表中，可随时在页底「已隐藏记录」中恢复。`,
+        confirmText: '确认隐藏',
+        danger: true,
+      });
+      if (!confirmed) return;
+      try {
+        const data = await savePref(key, 'hide', title);
+        if (activeCard) {
+          activeCard.dataset.removed = '1';
+          activeCard.dataset.followed = '';
+        }
+        syncFollowToggle();
+        applyFilter();
+        renderHiddenDrawer(data.hidden || []);
+        dialog.close();
+        showToast(`已隐藏《${title}》，可在页底恢复`);
+      } catch {
+        showToast('隐藏操作失败');
+      }
+    });
+
+    modalMpAction?.addEventListener('click', async () => {
+      if (!activeWork || !(activeWork.tmdbId > 0)) return;
+      const title = activeWork.title || '此作品';
+      const confirmed = await confirmAction({
+        title: '确认添加 MoviePilot 订阅？',
+        message: `将把《${title}》加入 MoviePilot 自动追更订阅。`,
+        confirmText: '确认订阅',
+        danger: false,
+      });
+      if (!confirmed) return;
+      modalMpAction.disabled = true;
+      modalMpAction.textContent = '订阅中…';
+      try {
+        const data = await callMPAPI('/api/mp/subscribe', {
+          tmdbid: activeWork.tmdbId,
+          name: activeWork.title,
+          year: activeWork.year || (activeWork.date ? activeWork.date.slice(0, 4) : ''),
+          kind: activeWork.kind,
+          season: activeWork.season ? Number(activeWork.season) : 0,
+        });
+        const sub = data.subscription;
+        activeWork.mpSubscribed = true;
+        activeWork.followed = true;
+        activeWork.mpSubId = sub?.id || activeWork.mpSubId || 0;
+        activeWork.mpState = '订阅中';
+        activeWork.mpTotalEp = sub?.total_episode || activeWork.totalEp || 0;
+        activeWork.mpLackEp = sub?.lack_episode ?? activeWork.mpTotalEp;
+        activeWork.mpDownloadedEp = Math.max(0, activeWork.mpTotalEp - activeWork.mpLackEp);
+        activeWork.mpAiredLack = (!activeWork.kind || activeWork.kind === 'drama') && activeWork.airedMax > activeWork.mpDownloadedEp
+          ? Math.max(0, activeWork.airedMax - activeWork.mpDownloadedEp)
+          : 0;
+        syncCardBadges(activeCard, {
+          followed: true,
+          mpSubscribed: true,
+          mpSubId: activeWork.mpSubId,
+          mpState: activeWork.mpState,
+          mpTotal: activeWork.mpTotalEp,
+          mpLack: activeWork.mpLackEp,
+          mpDownloaded: activeWork.mpDownloadedEp,
+          mpAiredLack: activeWork.mpAiredLack,
+          mpBest: Boolean(sub?.best_version),
+        });
+        syncFollowToggle();
+        applyFilter();
+        dialog.close();
+        showToast(data.message || `已加入 MoviePilot 订阅：${activeWork.title}`);
+        if (activeWork.mpSubId > 0) {
+          void openMPModalWithWork(activeWork, activeCard);
+        }
+      } catch (err) {
+        modalMpAction.disabled = false;
+        modalMpAction.textContent = '+ MP 订阅';
+        showToast(err.message || '订阅失败');
+      }
+    });
+  }
+
+  // MoviePilot v3 setup & sync controls on /?view=following
+  async function postMPJSON(url, body) {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Juhou-Action': '1',
+      },
+      body: JSON.stringify(body || {}),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return {ok: resp.ok && data.ok !== false, data};
+  }
+
+  document.addEventListener('click', async (e) => {
+    const toggleBtn = e.target.closest('[data-mp-toggle-setup]');
+    if (toggleBtn) {
+      const panel = document.getElementById('mp-setup-panel');
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      for (const b of document.querySelectorAll('[data-mp-toggle-setup]')) {
+        b.setAttribute('aria-expanded', String(!panel.hidden));
+      }
+      if (!panel.hidden) {
+        const embyPanel = document.getElementById('emby-setup-panel');
+        if (embyPanel) embyPanel.hidden = true;
+        document.getElementById('mp-url-input')?.focus();
+      }
+      return;
+    }
+
+    const embyToggleBtn = e.target.closest('[data-emby-toggle-setup]');
+    if (embyToggleBtn) {
+      const panel = document.getElementById('emby-setup-panel');
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      for (const b of document.querySelectorAll('[data-emby-toggle-setup]')) {
+        b.setAttribute('aria-expanded', String(!panel.hidden));
+      }
+      if (!panel.hidden) {
+        const mpPanel = document.getElementById('mp-setup-panel');
+        if (mpPanel) mpPanel.hidden = true;
+        document.getElementById('emby-url-input')?.focus();
+      }
+      return;
+    }
+
+    const syncBtn = e.target.closest('[data-mp-sync-btn]');
+    if (syncBtn) {
+      syncBtn.disabled = true;
+      const orig = syncBtn.textContent;
+      syncBtn.textContent = '同步中…';
+      try {
+        const mpPromise = postMPJSON('/api/mp/sync', {});
+        const embyPromise = isEmbyConfigured() ? postMPJSON('/api/emby/sync', {}) : Promise.resolve(null);
+        const [mpRes, embyRes] = await Promise.all([mpPromise, embyPromise]);
+        if (!mpRes.ok) throw new Error(mpRes.data.error || 'MoviePilot 同步失败');
+        let msg = `同步完成 · ${mpRes.data.sub_count ?? 0} 条订阅`;
+        if (embyRes) {
+          if (embyRes.ok) {
+            msg += ` · Emby ${embyRes.data.series_count ?? 0} 剧 / ${embyRes.data.movie_count ?? 0} 影`;
+          } else {
+            msg += `（Emby 同步出错: ${embyRes.data.error || '失败'}）`;
+          }
+        }
+        showToast(msg);
+        await navigateTo(location.href, false);
+      } catch (err) {
+        syncBtn.disabled = false;
+        syncBtn.textContent = orig;
+        showToast(err.message || '同步失败');
+      }
+      return;
+    }
+
+    if (e.target.closest('#mp-test-btn')) {
+      const btn = e.target.closest('#mp-test-btn');
+      const feedback = document.getElementById('mp-setup-feedback');
+      const urlVal = document.getElementById('mp-url-input')?.value.trim() || '';
+      const keyVal = document.getElementById('mp-apikey-input')?.value.trim() || '';
+      const userVal = document.getElementById('mp-user-input')?.value.trim() || '';
+      const passVal = document.getElementById('mp-pass-input')?.value || '';
+      btn.disabled = true;
+      if (feedback) {
+        feedback.hidden = false;
+        feedback.className = 'mp-setup-feedback';
+        feedback.textContent = '正在测试连接…';
+      }
+      try {
+        const {ok, data} = await postMPJSON('/api/mp/test', {
+          url: urlVal,
+          api_key: keyVal,
+          username: userVal,
+          password: passVal,
+        });
+        if (!ok) throw new Error(data.error || '连接失败');
+        if (feedback) {
+          feedback.className = 'mp-setup-feedback is-ok';
+          const ver = data.version ? `MoviePilot ${data.version}` : 'MoviePilot v3';
+          feedback.textContent = `✓ 连接成功 · ${ver} · 读取到 ${data.sub_count ?? 0} 条订阅`;
+        }
+      } catch (err) {
+        if (feedback) {
+          feedback.className = 'mp-setup-feedback is-error';
+          feedback.textContent = `✕ ${err.message || '连接失败'}`;
+        }
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (e.target.closest('#mp-disconnect-btn')) {
+      const btn = e.target.closest('#mp-disconnect-btn');
+      const confirmed = await confirmAction({
+        title: '确认断开 MoviePilot 连接？',
+        message: '将清除本地保存的 MoviePilot 地址与密钥并停止自动同步，不会影响 MoviePilot 服务器上的数据。',
+        confirmText: '确认断开',
+        danger: true,
+      });
+      if (!confirmed) return;
+      btn.disabled = true;
+      try {
+        const {ok, data} = await postMPJSON('/api/mp/config', {disconnect: true});
+        if (!ok) throw new Error(data.error || '断开失败');
+        showToast('已断开 MoviePilot 连接');
+        await navigateTo(location.href, false);
+      } catch (err) {
+        btn.disabled = false;
+        showToast(err.message || '操作失败');
+      }
+      return;
+    }
+
+    if (e.target.closest('#emby-test-btn')) {
+      const btn = e.target.closest('#emby-test-btn');
+      const feedback = document.getElementById('emby-setup-feedback');
+      const urlVal = document.getElementById('emby-url-input')?.value.trim() || '';
+      const keyVal = document.getElementById('emby-apikey-input')?.value.trim() || '';
+      btn.disabled = true;
+      if (feedback) {
+        feedback.hidden = false;
+        feedback.className = 'mp-setup-feedback';
+        feedback.textContent = '正在测试 Emby 连接…';
+      }
+      try {
+        const {ok, data} = await postMPJSON('/api/emby/test', {
+          url: urlVal,
+          api_key: keyVal,
+        });
+        if (!ok) throw new Error(data.error || '连接失败');
+        if (feedback) {
+          feedback.className = 'mp-setup-feedback is-ok';
+          const name = data.server_name || 'Emby';
+          const ver = data.version ? ` v${data.version}` : '';
+          feedback.textContent = `✓ 连接成功 · ${name}${ver} · 剧集 ${data.series_count ?? 0} 部 / 电影 ${data.movie_count ?? 0} 部`;
+        }
+      } catch (err) {
+        if (feedback) {
+          feedback.className = 'mp-setup-feedback is-error';
+          feedback.textContent = `✕ ${err.message || '连接失败'}`;
+        }
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
+    if (e.target.closest('#emby-disconnect-btn')) {
+      const btn = e.target.closest('#emby-disconnect-btn');
+      const confirmed = await confirmAction({
+        title: '确认断开 Emby 连接？',
+        message: '将清除本地保存的 Emby 地址与 API Key 并停止媒体库进度核对，不会影响 Emby 服务器上的数据。',
+        confirmText: '确认断开',
+        danger: true,
+      });
+      if (!confirmed) return;
+      btn.disabled = true;
+      try {
+        const {ok, data} = await postMPJSON('/api/emby/config', {disconnect: true});
+        if (!ok) throw new Error(data.error || '断开失败');
+        showToast('已断开 Emby 连接');
+        await navigateTo(location.href, false);
+      } catch (err) {
+        btn.disabled = false;
+        showToast(err.message || '操作失败');
+      }
+    }
+  });
+
+  document.addEventListener('submit', async (e) => {
+    const embyForm = e.target.closest('#emby-setup-form');
+    if (embyForm) {
+      e.preventDefault();
+      const saveBtn = document.getElementById('emby-save-btn');
+      const feedback = document.getElementById('emby-setup-feedback');
+      const urlVal = document.getElementById('emby-url-input')?.value.trim() || '';
+      const keyVal = document.getElementById('emby-apikey-input')?.value.trim() || '';
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = '保存同步中…';
+      }
+      try {
+        const {ok, data} = await postMPJSON('/api/emby/config', {
+          url: urlVal,
+          api_key: keyVal,
+        });
+        if (!ok) throw new Error(data.error || '保存失败');
+        if (data.status === 'error' && data.last_error) {
+          if (feedback) {
+            feedback.hidden = false;
+            feedback.className = 'mp-setup-feedback is-error';
+            feedback.textContent = `已保存设置，但同步出错：${data.last_error}`;
+          }
+          showToast('Emby 设置已保存，同步遇到错误');
+        } else {
+          showToast(`已连接 Emby · 剧集 ${data.series_count ?? 0} 部`);
+          await navigateTo(location.href, false);
+        }
+      } catch (err) {
+        if (feedback) {
+          feedback.hidden = false;
+          feedback.className = 'mp-setup-feedback is-error';
+          feedback.textContent = `✕ ${err.message || '保存失败'}`;
+        }
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = '保存并同步';
+        }
+      }
+      return;
+    }
+
+    const form = e.target.closest('#mp-setup-form');
+    if (!form) return;
+    e.preventDefault();
+    const saveBtn = document.getElementById('mp-save-btn');
+    const feedback = document.getElementById('mp-setup-feedback');
+    const urlVal = document.getElementById('mp-url-input')?.value.trim() || '';
+    const keyVal = document.getElementById('mp-apikey-input')?.value.trim() || '';
+    const userVal = document.getElementById('mp-user-input')?.value.trim() || '';
+    const passVal = document.getElementById('mp-pass-input')?.value || '';
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = '保存同步中…';
+    }
+    try {
+      const {ok, data} = await postMPJSON('/api/mp/config', {
+        url: urlVal,
+        api_key: keyVal,
+        username: userVal,
+        password: passVal,
+      });
+      if (!ok) throw new Error(data.error || '保存失败');
+      if (data.status === 'error' && data.last_error) {
+        if (feedback) {
+          feedback.hidden = false;
+          feedback.className = 'mp-setup-feedback is-error';
+          feedback.textContent = `已保存设置，但同步出错：${data.last_error}`;
+        }
+        showToast('设置已保存，同步遇到错误');
+      } else {
+        showToast(`已连接 MoviePilot · ${data.sub_count ?? 0} 条订阅`);
+        await navigateTo(location.href, false);
+      }
+    } catch (err) {
+      if (feedback) {
+        feedback.hidden = false;
+        feedback.className = 'mp-setup-feedback is-error';
+        feedback.textContent = `✕ ${err.message || '保存失败'}`;
+      }
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = '保存并同步';
+      }
+    }
+  });
+
+  // Global Cross-Date Command Palette (⌘K)
+  const cmdDialog = document.getElementById('cmd-modal');
+  const cmdInput = document.getElementById('cmd-input');
+  const cmdResults = document.getElementById('cmd-results');
+  let cmdTimer;
+  let cmdController = null;
+  let cmdItems = [];
+  let cmdActiveIndex = 0;
+
+  function renderCmdResults(items) {
+    if (!cmdResults) return;
+    cmdItems = items || [];
+    cmdActiveIndex = 0;
+    cmdResults.replaceChildren();
+    if (cmdItems.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'cmd-empty';
+      empty.textContent = '没有找到匹配的剧集或电影';
+      cmdResults.append(empty);
+      return;
+    }
+    cmdItems.forEach((item, idx) => {
+      const li = document.createElement('li');
+      li.className = 'cmd-item' + (idx === 0 ? ' is-active' : '');
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(idx === 0));
+
+      const posterWrap = document.createElement('div');
+      posterWrap.className = 'cmd-poster';
+      if (item.thumb || item.poster) {
+        const img = document.createElement('img');
+        img.src = item.thumb || item.poster;
+        img.alt = '';
+        posterWrap.append(img);
+      }
+
+      const info = document.createElement('div');
+      info.className = 'cmd-info';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'cmd-title';
+      titleEl.textContent = (item.followed ? '★ ' : '') + item.title;
+      const metaEl = document.createElement('div');
+      metaEl.className = 'cmd-meta';
+      metaEl.textContent = [
+        item.region,
+        item.platforms,
+        item.season ? `第 ${item.season} 季` : '',
+        item.rating ? `TMDB ${item.rating}` : '',
+      ].filter(Boolean).join(' · ');
+      info.append(titleEl, metaEl);
+
+      li.append(posterWrap, info);
+      if (item.next_label) {
+        const nextBadge = document.createElement('span');
+        nextBadge.className = 'cmd-next';
+        nextBadge.textContent = item.next_label;
+        li.append(nextBadge);
+      }
+
+      li.addEventListener('mouseenter', () => setCmdActive(idx));
+      li.addEventListener('click', () => selectCmdItem(idx));
+      cmdResults.append(li);
+    });
+  }
+
+  function setCmdActive(idx) {
+    if (!cmdResults || cmdItems.length === 0) return;
+    cmdActiveIndex = Math.max(0, Math.min(cmdItems.length - 1, idx));
+    const rows = Array.from(cmdResults.querySelectorAll('.cmd-item'));
+    rows.forEach((row, i) => {
+      const active = i === cmdActiveIndex;
+      row.classList.toggle('is-active', active);
+      row.setAttribute('aria-selected', String(active));
+      if (active) row.scrollIntoView({block: 'nearest'});
+    });
+  }
+
+  function selectCmdItem(idx) {
+    const sr = cmdItems[idx];
+    if (!sr) return;
+    cmdDialog?.close();
+    const matchedCard = sr.key ? document.querySelector(`.card[data-key="${CSS.escape(sr.key)}"]`) : null;
+    const work = {
+      key: sr.key || '',
+      tmdbId: Number(sr.tmdb_id || 0),
+      kind: sr.kind || 'drama',
+      title: sr.title || '',
+      season: sr.season ? String(sr.season) : '',
+      episodes: sr.episodes || '',
+      totalEp: Number(sr.total_ep || 0),
+      releaseNote: sr.release_note || '',
+      rating: sr.rating || '',
+      year: sr.year || '',
+      genres: sr.genres || '',
+      overview: sr.overview || '',
+      schedule: sr.schedule || '',
+      seasonDetail: sr.season_detail || '',
+      watchedEp: Number(sr.watched_ep || 0),
+      airedMax: Number(sr.aired_max || 0),
+      region: sr.region || '',
+      platforms: sr.platforms || '',
+      state: sr.state || '',
+      source: '',
+      page: sr.page || '',
+      tmdb: sr.tmdb || '',
+      poster: sr.poster || sr.thumb || '',
+      info: sr.info || '',
+      date: sr.date || '',
+      followed: Boolean(sr.followed),
+      mpSubscribed: Boolean(sr.mp_subscribed),
+      mpSubId: Number(sr.mp_sub_id || 0),
+      mpState: sr.mp_state || '',
+      mpTotalEp: Number(sr.mp_total_ep || 0),
+      mpLackEp: Number(sr.mp_lack_ep || 0),
+      mpDownloadedEp: Number(sr.mp_downloaded_ep || 0),
+      mpAiredLack: Number(sr.mp_aired_lack || 0),
+      mpBestVersion: Boolean(sr.mp_best_version),
+      mpQuality: sr.mp_quality || '',
+      doubanTotalEp: Number(sr.douban_total_ep || 0),
+      effectiveTotalEp: Math.max(Number(sr.total_ep || 0), Number(sr.mp_total_ep || 0), Number(sr.douban_total_ep || 0)),
+      embyInLibrary: Boolean(sr.emby_in_library),
+      embyEpCount: Number(sr.emby_ep_count || 0),
+      embyAiredLack: Number(sr.emby_aired_lack || 0),
+      embyRemaining: Number(sr.emby_remaining || 0),
+      embyResolution: sr.emby_resolution || '',
+      embyHasZhSub: Boolean(sr.emby_has_zh_sub),
+      logos: matchedCard
+        ? Array.from(matchedCard.querySelectorAll('.card-meta .logos img, .market-label .mini-logo')).map((el) => el.cloneNode())
+        : [],
+    };
+    if (work.mpSubscribed) {
+      void openMPModalWithWork(work, matchedCard);
+    } else {
+      openModalWithWork(work, matchedCard);
+    }
+  }
+
+  async function fetchCmdSearch(q) {
+    cmdController?.abort();
+    const controller = cmdController = new AbortController();
+    try {
+      const resp = await fetch('/search?q=' + encodeURIComponent(q), {signal: controller.signal});
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!controller.signal.aborted) {
+        renderCmdResults(data.results || []);
+      }
+    } catch {
+      // Ignore abort or transient offline error.
+    }
+  }
+
+  function openCmdPalette() {
+    if (!cmdDialog || !cmdDialog.showModal) return;
+    if (confirmDialog?.open) confirmDialog.close();
+    if (dialog?.open) dialog.close();
+    if (mpDialog?.open) mpDialog.close();
+    cmdInput.value = '';
+    cmdDialog.showModal();
+    cmdInput.focus();
+    void fetchCmdSearch('');
+  }
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-open-cmd]')) {
+      e.preventDefault();
+      openCmdPalette();
+    }
+  });
+
+  if (cmdDialog) {
+    cmdDialog.addEventListener('click', (e) => {
+      if (e.target === cmdDialog) cmdDialog.close();
+    });
+    cmdInput?.addEventListener('input', () => {
+      clearTimeout(cmdTimer);
+      cmdTimer = setTimeout(() => {
+        cmdTimer = null;
+        void fetchCmdSearch(cmdInput.value.trim());
+      }, 50);
+    });
+    cmdInput?.addEventListener('keydown', async (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setCmdActive(cmdActiveIndex + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setCmdActive(cmdActiveIndex - 1);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (cmdTimer) {
+          clearTimeout(cmdTimer);
+          cmdTimer = null;
+          await fetchCmdSearch(cmdInput.value.trim());
+        }
+        selectCmdItem(cmdActiveIndex);
+      }
+    });
+  }
+
+  // Keyboard shortcuts: Cmd/Ctrl+K opens global search, "/" focuses local filter, Left/Right steps days
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (cmdDialog?.open) cmdDialog.close();
+      else openCmdPalette();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (confirmDialog?.open || dialog?.open || mpDialog?.open || cmdDialog?.open) return;
+    const tag = document.activeElement?.tagName;
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable;
+    const searchInput = document.querySelector('[data-grid-search]');
+    if (e.key === '/' && !typing && searchInput) {
+      e.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+      return;
+    }
+    if (e.key === 'Escape' && typing && searchInput && document.activeElement === searchInput) {
+      searchInput.value = '';
+      searchInput.dispatchEvent(new Event('input'));
+      searchInput.blur();
+      return;
+    }
+    if (!typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      const strip = Array.from(document.querySelectorAll('.calendar-strip a'));
+      const idx = strip.findIndex((a) => a.getAttribute('aria-current') === 'date');
+      if (idx >= 0) {
+        const next = strip[idx + (e.key === 'ArrowRight' ? 1 : -1)];
+        if (next) {
+          void navigateTo(next.href, true);
+        } else {
+          const edge = document.querySelector(e.key === 'ArrowRight' ? '[data-next-week]' : '[data-prev-week]');
+          if (edge) void navigateTo(edge.href, true);
+        }
+      }
+    }
+  });
+
+  // Mobile horizontal swipe between days
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchEligible = false;
+
+  document.addEventListener('touchstart', (e) => {
+    if (confirmDialog?.open || dialog?.open || mpDialog?.open || cmdDialog?.open || e.touches.length !== 1) {
+      touchEligible = false;
+      return;
+    }
+    if (e.target.closest('.facet-pills, dialog, input, button')) {
+      touchEligible = false;
+      return;
+    }
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+    touchEligible = true;
+  }, {passive: true});
+
+  document.addEventListener('touchend', (e) => {
+    if (!touchEligible || !e.changedTouches.length) return;
+    touchEligible = false;
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    const dy = e.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    const strip = Array.from(document.querySelectorAll('.calendar-strip a'));
+    const idx = strip.findIndex((a) => a.getAttribute('aria-current') === 'date');
+    if (idx < 0) return;
+    const dir = dx < 0 ? 1 : -1;
+    const next = strip[idx + dir];
+    if (next) {
+      void navigateTo(next.href, true);
+    } else {
+      const edge = document.querySelector(dir > 0 ? '[data-next-week]' : '[data-prev-week]');
+      if (edge) void navigateTo(edge.href, true);
+    }
+  }, {passive: true});
+
+  initPage();
+})();

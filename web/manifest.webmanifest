@@ -1,0 +1,16 @@
+{
+  "name": "剧候 · 追剧与影院档期雷达",
+  "short_name": "剧候",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F5",
+  "theme_color": "#FAF9F5",
+  "icons": [
+    {
+      "src": "/drama-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

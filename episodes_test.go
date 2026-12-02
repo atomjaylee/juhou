@@ -93,3 +93,115 @@ func TestCalendarRecordsNewFullEpisodesAndRetainsHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestDramaScopeSeparatesDomesticAndOverseasSchedules(t *testing.T) {
+	now := time.Date(2026, 12, 1, 14, 0, 0, 0, catalog.Beijing)
+	domestic := snapshot{Status: "ok", Items: []catalog.Item{
+		{ID: "tv/100/1", TMDBID: 100, Title: "国产样本", Season: 1, Platforms: []string{"iqiyi"}, Page: "https://www.themoviedb.org/tv/100/season/1?language=zh-CN", Episodes: []catalog.Episode{{Number: 3, Day: "2026-12-01"}}},
+	}}
+	overseas := snapshot{Status: "ok", Items: []catalog.Item{
+		{ID: "tv/100/1", TMDBID: 100, Title: "重复样本", Season: 1, Region: "US", Platforms: []string{"Netflix"}, Episodes: []catalog.Episode{{Number: 3, Day: "2026-12-01"}}},
+		{ID: "tv/200/4", TMDBID: 200, Title: "镀金时代", Season: 4, Region: "US", Platforms: []string{"HBO"}, Page: "https://www.themoviedb.org/tv/200/season/4?language=zh-CN", Episodes: []catalog.Episode{{Number: 5, Day: "2026-12-01"}}},
+		{ID: "tv/201/1", TMDBID: 201, Title: "核潜密令", Season: 1, Region: "GB", Platforms: []string{"Netflix"}, Page: "https://www.themoviedb.org/tv/201/season/1?language=zh-CN", Episodes: []catalog.Episode{{Number: 1, Day: "2026-12-01"}, {Number: 2, Day: "2026-12-01"}}},
+	}}
+
+	allView := buildDramaUpdates(nil, domestic, overseas, nil, now, "2026-12-01", "all")
+	if len(allView.Calendar.Selected.Cards) != 3 {
+		t.Fatalf("all scope should deduplicate overlapping TMDB ID: %+v", allView.Calendar.Selected.Cards)
+	}
+	if allView.DramaScopeDomesticURL != "/?scope=domestic&date=2026-12-01" || allView.DramaScopeOverseasURL != "/?scope=overseas&date=2026-12-01" {
+		t.Fatalf("scope URLs lost selected date: %+v", allView)
+	}
+
+	domView := buildDramaUpdates(nil, domestic, overseas, nil, now, "2026-12-01", "domestic")
+	if len(domView.Calendar.Selected.Cards) != 1 || domView.Calendar.Selected.Cards[0].Title != "国产样本" || domView.Calendar.TodayURL != "/?scope=domestic&date=2026-12-01" {
+		t.Fatalf("domestic scope leaked overseas items or lost scope link: %+v", domView.Calendar)
+	}
+
+	overView := buildDramaUpdates(nil, domestic, overseas, nil, now, "2026-12-01", "overseas")
+	if len(overView.Calendar.Selected.Cards) != 3 || overView.Calendar.TodayURL != "/?scope=overseas&date=2026-12-01" {
+		t.Fatalf("overseas scope invalid: %+v", overView.Calendar)
+	}
+	var hbo, nf *card
+	for i := range overView.Calendar.Selected.Cards {
+		c := &overView.Calendar.Selected.Cards[i]
+		if c.TMDBID == 200 {
+			hbo = c
+		}
+		if c.TMDBID == 201 {
+			nf = c
+		}
+	}
+	if hbo == nil || !hbo.Overseas || hbo.RegionLabel != "美剧" || hbo.NetworkLabel != "HBO" || hbo.EpisodeRange != "5" {
+		t.Fatalf("wrong HBO card: %+v", hbo)
+	}
+	if nf == nil || nf.RegionLabel != "英剧" || nf.EpisodeRange != "1–2" || nf.UpdateState != "新剧首播排期" || len(nf.Platforms) != 1 || nf.Platforms[0].Logo != "/logos/netflix.png" {
+		t.Fatalf("wrong Netflix overseas premiere card: %+v", nf)
+	}
+}
+
+func TestFormatSeasonScheduleAndPremieresView(t *testing.T) {
+	got := formatSeasonSchedule(map[string][]int{
+		"2026-12-08": {6},
+		"2026-11-24": {4},
+		"2026-12-01": {5},
+	}, "2026-12-01")
+	want := "2026-11-24|第4集|;2026-12-01|第5集|1;2026-12-08|第6集|"
+	if got != want {
+		t.Fatalf("formatSeasonSchedule = %q, want %q", got, want)
+	}
+	if single := formatSeasonSchedule(map[string][]int{"2026-12-01": {1}}, "2026-12-01"); single != "" {
+		t.Fatalf("single-day schedule should be empty, got %q", single)
+	}
+
+	now := time.Date(2026, 12, 1, 14, 0, 0, 0, catalog.Beijing)
+	domestic := snapshot{
+		Status: "ok",
+		Items: []catalog.Item{
+			{
+				ID: "tv/10/1", TMDBID: 10, Title: "国产全新剧", Season: 1, Platforms: []string{"iqiyi"},
+				Episodes: []catalog.Episode{{Number: 1, Day: "2026-12-03"}, {Number: 2, Day: "2026-12-04"}},
+			},
+			{
+				ID: "tv/11/2", TMDBID: 11, Title: "国产续季剧", Season: 2, Platforms: []string{"tencent"},
+				Episodes: []catalog.Episode{{Number: 1, Day: "2026-11-28"}},
+			},
+			{
+				ID: "tv/12/1", TMDBID: 12, Title: "非首播连载剧", Season: 1, Platforms: []string{"youku"},
+				Episodes: []catalog.Episode{{Number: 5, Day: "2026-12-01"}},
+			},
+		},
+	}
+	overseas := snapshot{
+		Status: "ok",
+		Items: []catalog.Item{
+			{
+				ID: "tv/20/3", TMDBID: 20, Title: "海外回归剧", Season: 3, Region: "US", Platforms: []string{"HBO"},
+				Episodes: []catalog.Episode{{Number: 1, Day: "2026-12-01"}, {Number: 2, Day: "2026-12-08"}},
+			},
+			{
+				ID: "tv/21/1", TMDBID: 21, Title: "海外已播新剧", Season: 1, Region: "GB", Platforms: []string{"Netflix"},
+				Episodes: []catalog.Episode{{Number: 1, Day: "2026-11-20"}},
+			},
+		},
+	}
+
+	view := buildPremieresView(nil, domestic, overseas, nil, now, "all")
+	if !view.Premieres || view.PremiereTotal != 4 {
+		t.Fatalf("unexpected premieres summary: %+v", view)
+	}
+	// Upcoming should be ascending: 12-01 (today) before 12-03
+	if len(view.UpcomingPremieres) != 2 || !view.UpcomingPremieres[0].Today || view.UpcomingPremieres[0].Cards[0].Title != "海外回归剧" || !view.UpcomingPremieres[0].Cards[0].Returning {
+		t.Fatalf("unexpected upcoming order/returning flag: %+v", view.UpcomingPremieres)
+	}
+	if view.UpcomingPremieres[0].Cards[0].ScheduleData != "2026-12-01|第1集|1;2026-12-08|第2集|" {
+		t.Fatalf("missing schedule data on premiere card: %q", view.UpcomingPremieres[0].Cards[0].ScheduleData)
+	}
+	if view.UpcomingPremieres[1].Today || view.UpcomingPremieres[1].Cards[0].Title != "国产全新剧" || view.UpcomingPremieres[1].Cards[0].Returning {
+		t.Fatalf("unexpected second upcoming group: %+v", view.UpcomingPremieres[1])
+	}
+	// Recent should be descending: 11-28 before 11-20
+	if len(view.RecentPremieres) != 2 || view.RecentPremieres[0].Cards[0].Title != "国产续季剧" || view.RecentPremieres[1].Cards[0].Title != "海外已播新剧" {
+		t.Fatalf("unexpected recent order: %+v", view.RecentPremieres)
+	}
+}

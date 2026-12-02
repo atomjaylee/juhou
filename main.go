@@ -33,9 +33,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+var homeFuncs = template.FuncMap{
+	"thumb": func(raw string) string { return posterProxyURL(raw, true) },
+	"img":   func(raw string) string { return posterProxyURL(raw, false) },
+}
+
 //go:embed web
 var assets embed.FS
-var home = template.Must(template.ParseFS(assets, "web/index.html"))
+var home = template.Must(template.New("index.html").Funcs(homeFuncs).ParseFS(assets, "web/index.html"))
 
 const refreshInterval = 10 * time.Minute
 
@@ -47,7 +52,11 @@ type source struct {
 
 var digitalSource = source{id: "tmdb-digital", name: "TMDB 数字发行", url: tmdb.DigitalSource}
 
+var overseasDigitalSource = source{id: "tmdb-digital-overseas", name: "TMDB 海外数字发行", url: tmdb.DigitalSource}
+
 var calendarSource = source{id: "tmdb-calendar", name: "TMDB 排期", url: tmdb.CalendarSource}
+
+var overseasCalendarSource = source{id: "tmdb-overseas", name: "TMDB 海外剧排期", url: tmdb.CalendarSource}
 
 var theaterSource = source{"maoyan", "猫眼", maoyan.Source, false, false, maoyan.Fetch}
 
@@ -118,6 +127,31 @@ func setupDB(db *sql.DB) error {
 	)`); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS user_pref (
+		work_key TEXT PRIMARY KEY NOT NULL,
+		state TEXT NOT NULL,
+		title TEXT NOT NULL DEFAULT '',
+		watched_ep INTEGER NOT NULL DEFAULT 0,
+		updated_at TEXT NOT NULL
+	)`); err != nil {
+		return err
+	}
+	hasWatchedEp, err := hasColumn(tx, "user_pref", "watched_ep")
+	if err != nil {
+		return err
+	}
+	if !hasWatchedEp {
+		if _, err := tx.Exec(`ALTER TABLE user_pref ADD COLUMN watched_ep INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS app_setting (
+		key TEXT PRIMARY KEY NOT NULL,
+		value TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	)`); err != nil {
+		return err
+	}
 	var legacy bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'iqiyi_snapshot')`).Scan(&legacy); err != nil {
 		return err
@@ -131,12 +165,48 @@ func setupDB(db *sql.DB) error {
 	return tx.Commit()
 }
 
+func hasColumn(tx *sql.Tx, table, column string) (bool, error) {
+	rows, err := tx.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func isOptionalFeed(id string) bool {
+	for _, s := range episodeSources {
+		if s.id == id {
+			return true
+		}
+	}
+	for _, s := range sources {
+		if s.id == id {
+			return true
+		}
+	}
+	return false
+}
+
 func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Context) ([]catalog.Item, error), now func() time.Time) error {
 	items, err := fetch(ctx)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id && src.id != digitalSource.id && src.id != netflixSource.id {
+	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id && src.id != overseasCalendarSource.id && src.id != digitalSource.id && src.id != overseasDigitalSource.id && src.id != netflixSource.id {
 		err = errors.New("empty source snapshot")
 	}
 	var partial *catalog.PartialError
@@ -147,7 +217,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 		return errors.Join(err, saveErr)
 	}
 	checked := now()
-	if src.id == calendarSource.id && isPartial {
+	if (src.id == calendarSource.id || src.id == overseasCalendarSource.id || src.id == overseasDigitalSource.id) && isPartial {
 		previous, readErr := readSnapshot(ctx, db, src, checked)
 		if readErr != nil {
 			return readErr
@@ -256,11 +326,54 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 }
 
 func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler {
+	return handlerWithPosters(db, now, tasks, newPosterCache("", nil))
+}
+
+func handlerWithPosters(db *sql.DB, now func() time.Time, tasks refreshTasks, posters *posterCache) http.Handler {
+	return handlerWithOptions(db, now, tasks, posters, "")
+}
+
+func handlerWithOptions(db *sql.DB, now func() time.Time, tasks refreshTasks, posters *posterCache, webDir string) http.Handler {
+	return handlerWithAll(db, now, tasks, posters, webDir, newMPManager(db, now))
+}
+
+func handlerWithAll(db *sql.DB, now func() time.Time, tasks refreshTasks, posters *posterCache, webDir string, mp *mpManager) http.Handler {
+	return handlerWithServices(db, now, tasks, posters, webDir, mp, newEmbyManager(db, now))
+}
+
+func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, posters *posterCache, webDir string, mp *mpManager, em *embyManager) http.Handler {
 	mux := http.NewServeMux()
-	static, _ := fs.Sub(assets, "web")
-	for _, path := range []string{"/style.css", "/showtime.css", "/drama-mark.svg", "/posters.js", "/refresh.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png", "/logos/netflix.png"} {
-		mux.Handle("GET "+path, http.FileServer(http.FS(static)))
+	if mp == nil {
+		mp = newMPManager(db, now)
 	}
+	if em == nil {
+		em = newEmbyManager(db, now)
+	}
+	var static fs.FS
+	if webDir != "" {
+		static = os.DirFS(webDir)
+	} else {
+		static, _ = fs.Sub(assets, "web")
+	}
+	fileServer := http.FileServer(http.FS(static))
+	for _, path := range []string{"/style.css", "/showtime.css", "/drama-mark.svg", "/manifest.webmanifest", "/posters.js", "/refresh.js", "/app.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png", "/logos/netflix.png"} {
+		if webDir != "" {
+			mux.Handle("GET "+path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store")
+				fileServer.ServeHTTP(w, r)
+			}))
+		} else {
+			mux.Handle("GET "+path, fileServer)
+		}
+	}
+	if posters != nil {
+		mux.Handle("GET /img", posters)
+	}
+	mux.Handle("GET /prefs", prefsHandler(db, now))
+	mux.Handle("POST /prefs", prefsHandler(db, now))
+	registerMoviePilotRoutes(mux, mp, em)
+	registerEmbyRoutes(mux, em, mp)
+	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em))
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))
 	mux.Handle("POST /refresh", refreshHandler(tasks, now))
 	mux.HandleFunc("GET /readyz", readiness(db, tasks, now))
@@ -309,9 +422,41 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		instant := now()
+		prefs, _ := readPrefs(r.Context(), db)
 		var view pageView
 		movies := r.URL.Query().Get("tab") == "movies"
-		if !movies {
+		viewParam := r.URL.Query().Get("view")
+		if viewParam == "following" {
+			calendar, ok := load(w, r, calendarSource, instant)
+			if !ok {
+				return
+			}
+			overseas, ok := load(w, r, overseasCalendarSource, instant)
+			if !ok {
+				return
+			}
+			theater, ok := load(w, r, theaterSource, instant)
+			if !ok {
+				return
+			}
+			var movieSnaps []snapshot
+			for _, src := range sources {
+				s, ok := load(w, r, src, instant)
+				if !ok {
+					return
+				}
+				movieSnaps = append(movieSnaps, s)
+			}
+			digital, ok := load(w, r, digitalSource, instant)
+			if !ok {
+				return
+			}
+			overseasDigital, ok := load(w, r, overseasDigitalSource, instant)
+			if !ok {
+				return
+			}
+			view = buildFollowingView(calendar, overseas, theater, movieSnaps, digital, overseasDigital, prefs, instant, mp.State(r.Context()), em.State(r.Context()))
+		} else if !movies {
 			var snapshots []snapshot
 			for _, src := range episodeSources {
 				s, ok := load(w, r, src, instant)
@@ -335,14 +480,21 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 				}
 				live[src.id] = s
 			}
-			if tasks != nil && tasks[calendarSource.id] == nil {
-				calendar.Status = "disabled"
-			}
-			netflix, ok := load(w, r, netflixSource, instant)
+			overseas, ok := load(w, r, overseasCalendarSource, instant)
 			if !ok {
 				return
 			}
-			view = buildUpdates(snapshots, calendar, live, instant, r.URL.Query().Get("date"), netflix)
+			if tasks != nil && tasks[calendarSource.id] == nil {
+				calendar.Status = "disabled"
+			}
+			if tasks != nil && tasks[overseasCalendarSource.id] == nil {
+				overseas.Status = "disabled"
+			}
+			if viewParam == "premieres" {
+				view = buildPremieresView(snapshots, calendar, overseas, live, instant, r.URL.Query().Get("scope"))
+			} else {
+				view = buildDramaUpdates(snapshots, calendar, overseas, live, instant, r.URL.Query().Get("date"), r.URL.Query().Get("scope"))
+			}
 		} else if r.URL.Query().Get("section") != "streaming" {
 			s, ok := load(w, r, theaterSource, instant)
 			if !ok {
@@ -365,14 +517,40 @@ func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler 
 			if tasks != nil && tasks[digitalSource.id] == nil {
 				digital.Status = "disabled"
 			}
-			netflix, ok := load(w, r, netflixSource, instant)
+			overseasDigital, ok := load(w, r, overseasDigitalSource, instant)
 			if !ok {
 				return
 			}
-			view = buildStreaming(snapshots, digital, instant, r.URL.Query().Get("date"), netflix)
+			if tasks != nil && tasks[overseasDigitalSource.id] == nil {
+				overseasDigital.Status = "disabled"
+			}
+			var netflixSnaps []snapshot
+			if tasks == nil || tasks[netflixSource.id] != nil {
+				netflix, ok := load(w, r, netflixSource, instant)
+				if !ok {
+					return
+				}
+				netflixSnaps = append(netflixSnaps, netflix)
+			}
+			view = buildStreamingWithOverseas(snapshots, digital, overseasDigital, instant, r.URL.Query().Get("date"), netflixSnaps...)
+		}
+		if !view.Following {
+			applyMoviePilotStatus(&view, mp.State(r.Context()))
+			applyEmbyStatus(&view, em.State(r.Context()))
+		}
+		applyUserPrefs(&view, prefs)
+		tmpl := home
+		if webDir != "" {
+			parsed, err := template.New("index.html").Funcs(homeFuncs).ParseFiles(filepath.Join(webDir, "index.html"))
+			if err != nil {
+				log.Printf("parse dev template: %v", err)
+				http.Error(w, "template error", http.StatusInternalServerError)
+				return
+			}
+			tmpl = parsed
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := home.Execute(w, view); err != nil {
+		if err := tmpl.Execute(w, view); err != nil {
 			log.Printf("render homepage: %v", err)
 		}
 	})
@@ -383,6 +561,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:18081", "HTTP listen address")
 	path := flag.String("db", "juhou.db", "SQLite database path")
 	rulePath := flag.String("rules", os.Getenv("JUHOU_RULES"), "optional verified rules JSON")
+	dev := flag.Bool("dev", os.Getenv("JUHOU_DEV") == "1", "serve web/ templates and static files directly from disk")
 	flag.Parse()
 
 	if err := rules.Load(*rulePath); err != nil {
@@ -402,17 +581,24 @@ func main() {
 	client := &http.Client{Timeout: 15 * time.Second}
 	artwork := tmdb.Client{Token: strings.TrimSpace(os.Getenv("TMDB_READ_TOKEN")), HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	feeds := append(append(slices.Clone(sources), theaterSource), episodeSources...)
-	us := netflixSource
-	us.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
-		return fetchNetflix(ctx, c, &artwork, now)
+	if os.Getenv("ENABLE_NETFLIX_TUDUM") == "1" {
+		us := netflixSource
+		us.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
+			return fetchNetflix(ctx, c, &artwork, now)
+		}
+		feeds = append(feeds, us)
 	}
-	feeds = append(feeds, us)
 	if artwork.Token != "" {
 		src := calendarSource
 		src.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
 			return artwork.Calendar(ctx, now)
 		}
 		feeds = append(feeds, src)
+		overseas := overseasCalendarSource
+		overseas.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
+			return artwork.OverseasCalendar(ctx, now)
+		}
+		feeds = append(feeds, overseas)
 		digital := digitalSource
 		digital.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
 			items, err := artwork.DigitalMovies(ctx, now)
@@ -422,6 +608,11 @@ func main() {
 			return verifyDigitalMovies(ctx, c, items, now)
 		}
 		feeds = append(feeds, digital)
+		overseasDigital := overseasDigitalSource
+		overseasDigital.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
+			return artwork.OverseasDigitalMovies(ctx, now)
+		}
+		feeds = append(feeds, overseasDigital)
 	}
 	done := make(chan struct{}, len(feeds))
 	active := make(chan struct{}, 2)
@@ -429,6 +620,7 @@ func main() {
 	for _, src := range feeds {
 		task := newRefreshTask(time.Now())
 		task.name = src.name
+		task.optional = isOptionalFeed(src.id)
 		tasks[src.id] = task
 		go func() {
 			defer func() { done <- struct{}{} }()
@@ -441,7 +633,7 @@ func main() {
 						return nil, ctx.Err()
 					}
 					limit := 35 * time.Second
-					if src.id == calendarSource.id || src.id == digitalSource.id || src.id == netflixSource.id {
+					if src.id == calendarSource.id || src.id == overseasCalendarSource.id || src.id == digitalSource.id || src.id == overseasDigitalSource.id || src.id == netflixSource.id {
 						limit = 2 * time.Minute
 					}
 					fetchCtx, cancel := context.WithTimeout(ctx, limit)
@@ -474,7 +666,21 @@ func main() {
 		}()
 	}
 
-	srv := &http.Server{Addr: *addr, Handler: handler(db, time.Now, tasks), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	mp := newMPManager(db, time.Now)
+	em := newEmbyManager(db, time.Now)
+	go mp.Start(ctx)
+	go em.Start(ctx, mp)
+
+	cacheDir := filepath.Join(filepath.Dir(*path), "poster-cache")
+	if *path == ":memory:" {
+		cacheDir = ""
+	}
+	webDir := ""
+	if *dev {
+		webDir = "web"
+		log.Printf("dev mode enabled: serving templates and assets directly from %s/", webDir)
+	}
+	srv := &http.Server{Addr: *addr, Handler: handlerWithServices(db, time.Now, tasks, newPosterCache(cacheDir, nil), webDir, mp, em), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
 	log.Printf("listening on %s", *addr)

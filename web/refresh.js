@@ -1,23 +1,112 @@
 const refreshBar = document.querySelector('[data-refresh-scope]');
 if (refreshBar) {
-  const url = '/refresh?scope=' + encodeURIComponent(refreshBar.dataset.refreshScope);
+  let scope = refreshBar.dataset.refreshScope;
+  const pill = refreshBar.querySelector('.refresh-pill');
   const message = refreshBar.querySelector('.refresh-status');
   const countdown = refreshBar.querySelector('.refresh-countdown');
   const button = refreshBar.querySelector('.refresh-button');
+  const popover = refreshBar.querySelector('#status-popover');
+  const popoverSummary = popover?.querySelector('.popover-summary');
+  const popoverList = popover?.querySelector('.popover-list');
   let status, nextAt, canRequestAt, revision, timer, request;
   let submitting = false;
+
+  const statusLabels = {
+    ok: '正常',
+    partial: '部分更新',
+    stale: '待更新',
+    pending: '等待中',
+    disabled: '未启用',
+    unavailable: '不可用',
+  };
+
+  function refreshURL() {
+    return '/refresh?scope=' + encodeURIComponent(scope);
+  }
+
+  function formatTime(iso) {
+    if (!iso) return '未核对';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '未核对';
+    return d.toLocaleTimeString('zh-CN', {hour: '2-digit', minute: '2-digit', hour12: false});
+  }
+
+  async function loadPopoverDetails() {
+    if (!popoverList || !popoverSummary) return;
+    popoverSummary.textContent = '正在核查…';
+    try {
+      const resp = await fetch('/readyz', {cache: 'no-store'});
+      const data = await resp.json();
+      const page = (data.pages || []).find((p) => p.name === scope);
+      if (!page) {
+        popoverSummary.textContent = '暂无明细';
+        return;
+      }
+      const okCount = page.sources.filter((s) => s.status === 'ok').length;
+      popoverSummary.textContent = `${okCount}/${page.sources.length} 项正常`;
+      popoverList.replaceChildren();
+      for (const src of page.sources) {
+        const li = document.createElement('li');
+        const left = document.createElement('span');
+        left.className = 'popover-src';
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.style.background = src.status === 'ok' ? '#2F7D4E' : src.status === 'partial' || src.status === 'stale' ? '#C87D1E' : '#87867F';
+        let displayName = src.name;
+        if (src.id && src.id.endsWith('-episodes')) {
+          displayName = `${src.name}（正片核对）`;
+        } else if (['iqiyi', 'youku', 'tencent', 'mango', 'youku-movie'].includes(src.id)) {
+          displayName = `${src.name}（待播）`;
+        }
+        left.append(dot, document.createTextNode(displayName));
+
+        const right = document.createElement('span');
+        right.className = 'popover-meta';
+        const stateText = statusLabels[src.status] || src.status;
+        right.textContent = src.last_snapshot_at ? `${stateText} · ${src.items} 条 · ${formatTime(src.last_snapshot_at)}` : stateText;
+        li.append(left, right);
+        popoverList.append(li);
+      }
+    } catch {
+      popoverSummary.textContent = '暂无法读取状态';
+    }
+  }
+
+  function setPopoverOpen(open) {
+    if (!popover || !pill) return;
+    popover.hidden = !open;
+    pill.setAttribute('aria-expanded', String(open));
+    if (open) void loadPopoverDetails();
+  }
+
+  pill?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setPopoverOpen(popover.hidden);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (popover && !popover.hidden && !refreshBar.contains(e.target)) {
+      setPopoverOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && popover && !popover.hidden) {
+      setPopoverOpen(false);
+    }
+  });
 
   function render() {
     if (!status) return;
     const remaining = Math.max(0, Math.ceil((nextAt - performance.now()) / 1000));
     const busy = submitting || status.running;
     button.disabled = busy || performance.now() < canRequestAt;
-    button.textContent = busy ? '拉取中…' : '立即拉取';
+    button.textContent = busy ? '刷新中…' : '刷新';
     refreshBar.dataset.refreshState = busy ? 'busy' : status.failed ? 'stale' : 'ready';
-    const next = status.next_source ? '下次：' + status.next_source : '下次自动拉取';
-    const text = busy ? '正在拉取当前页数据' : (status.failed ? '有来源未完整更新 · ' + next : next);
-    countdown.title = text;
-    if (message.textContent !== text) message.textContent = text;
+    const shortLabel = busy ? '同步中' : status.failed ? '部分待更' : '已同步';
+    if (message.textContent !== shortLabel) message.textContent = shortLabel;
+    const nextHint = status.next_source ? `下次自动拉取：${status.next_source}` : '点击查看各数据源同步状态';
+    if (pill) pill.title = status.failed ? `部分来源暂未更新 · ${nextHint}` : nextHint;
     countdown.hidden = busy;
     countdown.textContent = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
   }
@@ -29,13 +118,18 @@ if (refreshBar) {
     const options = {method, signal: controller.signal};
     if (method === 'POST') options.headers = {'X-Juhou-Refresh': '1'};
     try {
-      const response = await fetch(url, options);
+      const response = await fetch(refreshURL(), options);
       if (!response.ok) throw Error('Unavailable');
       status = await response.json();
       if (revision === undefined) revision = status.revision;
       if (!status.running && revision !== status.revision) {
-        location.reload();
-        return;
+        revision = status.revision;
+        if (typeof window.juhouNavigate === 'function') {
+          void window.juhouNavigate(location.href, false);
+        } else {
+          location.reload();
+          return;
+        }
       }
       nextAt = performance.now() + status.next_seconds * 1000;
       canRequestAt = performance.now() + status.wait_seconds * 1000;
@@ -47,13 +141,23 @@ if (refreshBar) {
       submitting = false;
       status = undefined;
       refreshBar.dataset.refreshState = 'unavailable';
-      message.textContent = '暂时无法读取拉取状态';
+      message.textContent = '连接异常';
       countdown.hidden = true;
-      button.textContent = '立即拉取';
+      button.textContent = '刷新';
       button.disabled = false;
       timer = setTimeout(query, 10000);
     }
   }
+
+  window.setRefreshScope = (nextScope) => {
+    if (!nextScope || nextScope === scope) return;
+    scope = nextScope;
+    refreshBar.dataset.refreshScope = scope;
+    revision = undefined;
+    status = undefined;
+    setPopoverOpen(false);
+    void query();
+  };
 
   button.addEventListener('click', () => {
     submitting = true;

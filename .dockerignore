@@ -11,6 +11,12 @@
 !episode_gaps.go
 !health.go
 !netflix_feed.go
+!poster_cache.go
+!prefs.go
+!following.go
+!search.go
+!moviepilot.go
+!emby.go
 !internal/
 !internal/**
 !web/

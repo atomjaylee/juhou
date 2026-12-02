@@ -28,9 +28,12 @@ func readiness(db *sql.DB, tasks refreshTasks, now func() time.Time) http.Handle
 	return func(w http.ResponseWriter, r *http.Request) {
 		instant := now()
 		var drama, streaming []source
-		drama = append(drama, calendarSource, netflixSource)
+		drama = append(drama, calendarSource, overseasCalendarSource)
 		drama = append(drama, episodeSources...)
-		streaming = append(streaming, digitalSource, netflixSource)
+		streaming = append(streaming, digitalSource, overseasDigitalSource)
+		if tasks[netflixSource.id] != nil {
+			streaming = append(streaming, netflixSource)
+		}
 		for _, src := range sources {
 			if src.drama {
 				drama = append(drama, src)

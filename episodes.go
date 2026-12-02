@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -200,84 +201,548 @@ func premiereTime(show catalog.Item, src source, snap snapshot, day time.Time) (
 	return result, result.Date != ""
 }
 
-func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]snapshot, now time.Time, requested string, netflix ...snapshot) pageView {
-	firstEpisodes := map[int64]map[string]string{}
-	for i, snap := range snapshots {
-		if snap.Status != "ok" && snap.Status != "partial" {
+func normalizeDramaScope(raw string) string {
+	switch strings.TrimSpace(raw) {
+	case "domestic", "overseas":
+		return strings.TrimSpace(raw)
+	default:
+		return "all"
+	}
+}
+
+func regionLabel(code string) string {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case "US":
+		return "美剧"
+	case "GB":
+		return "英剧"
+	case "KR":
+		return "韩剧"
+	case "JP":
+		return "日剧"
+	case "DE":
+		return "德剧"
+	case "FR":
+		return "法剧"
+	case "ES":
+		return "西剧"
+	case "CA":
+		return "加剧"
+	case "AU":
+		return "澳剧"
+	case "TH":
+		return "泰剧"
+	case "IN":
+		return "印剧"
+	case "IT":
+		return "意剧"
+	case "SE", "DK", "NO", "FI", "IS":
+		return "北欧剧"
+	default:
+		return "海外剧"
+	}
+}
+
+func dramaScopeURL(scope, date string) string {
+	if scope == "domestic" || scope == "overseas" {
+		if date != "" {
+			return "/?scope=" + scope + "&date=" + date
+		}
+		return "/?scope=" + scope
+	}
+	if date != "" {
+		return "/?date=" + date
+	}
+	return "/"
+}
+
+type seasonEpisodeBrief struct {
+	Number   int    `json:"n"`
+	Name     string `json:"t,omitempty"`
+	Runtime  int    `json:"r,omitempty"`
+	Overview string `json:"o,omitempty"`
+}
+
+type seasonDetailPayload struct {
+	Days       map[string][]seasonEpisodeBrief `json:"d"`
+	TBA        []int                           `json:"tba,omitempty"`
+	Curr       string                          `json:"curr,omitempty"`
+	FullSeason bool                            `json:"full,omitempty"`
+}
+
+func seasonDetailJSON(item catalog.Item, currentDay, todayKey string) (scheduleStr, detailJSON string, airedMax int) {
+	eps := item.SeasonEpisodes
+	fullSeason := len(eps) > 0
+	if !fullSeason {
+		eps = item.Episodes
+	}
+	if len(eps) == 0 {
+		return "", "", 0
+	}
+	byDay := map[string][]int{}
+	dayBriefs := map[string][]seasonEpisodeBrief{}
+	var tba []int
+	for _, ep := range eps {
+		if ep.Number <= 0 {
 			continue
 		}
-		src := episodeSources[i]
-		for _, item := range snap.Items {
-			id := rules.EpisodeID(src.id + "/" + item.ID)
-			if id > 0 && !item.EvidenceStale && item.Page != "" && slices.ContainsFunc(item.Episodes, func(ep catalog.Episode) bool { return ep.Number == 1 && !ep.Archived }) {
-				if firstEpisodes[id] == nil {
-					firstEpisodes[id] = map[string]string{}
-				}
-				firstEpisodes[id][strings.TrimSuffix(src.id, "-episodes")] = item.Page
+		if ep.Day == "" {
+			if fullSeason {
+				tba = append(tba, ep.Number)
 			}
+			continue
+		}
+		if _, err := time.ParseInLocation(time.DateOnly, ep.Day, catalog.Beijing); err != nil {
+			continue
+		}
+		byDay[ep.Day] = append(byDay[ep.Day], ep.Number)
+		dayBriefs[ep.Day] = append(dayBriefs[ep.Day], seasonEpisodeBrief{
+			Number:   ep.Number,
+			Name:     ep.Name,
+			Runtime:  ep.Runtime,
+			Overview: ep.Overview,
+		})
+		if todayKey != "" && ep.Day <= todayKey && ep.Number > airedMax {
+			airedMax = ep.Number
 		}
 	}
-	groups := map[time.Time][]card{}
-	today := now.In(catalog.Beijing).Format(time.DateOnly)
-	for _, item := range schedule.Items {
-		byDay := map[string][]int{}
-		for _, ep := range item.Episodes {
-			byDay[ep.Day] = append(byDay[ep.Day], ep.Number)
+	if len(dayBriefs) == 0 {
+		return "", "", airedMax
+	}
+	for day := range dayBriefs {
+		slices.SortFunc(dayBriefs[day], func(a, b seasonEpisodeBrief) int { return a.Number - b.Number })
+	}
+	slices.Sort(tba)
+	scheduleStr = formatSeasonSchedule(byDay, currentDay)
+	// Emit detail JSON whenever we have full-season metadata or multiple airing days.
+	if fullSeason || len(dayBriefs) >= 2 {
+		raw, err := json.Marshal(seasonDetailPayload{
+			Days:       dayBriefs,
+			TBA:        tba,
+			Curr:       currentDay,
+			FullSeason: fullSeason,
+		})
+		if err == nil {
+			detailJSON = string(raw)
 		}
-		for day, numbers := range byDay {
-			d, err := time.ParseInLocation(time.DateOnly, day, catalog.Beijing)
-			if err != nil {
+	}
+	return scheduleStr, detailJSON, airedMax
+}
+
+func addOverseasPlatforms(c *card, platforms []string) {
+	for _, platform := range platforms {
+		logo := ""
+		if platform == "Netflix" {
+			logo = "/logos/netflix.png"
+		}
+		c.Platforms = append(c.Platforms, platformEntry{ID: strings.ToLower(platform), Name: platform, Logo: logo})
+	}
+}
+
+func formatSeasonSchedule(byDay map[string][]int, currentDay string) string {
+	if len(byDay) < 2 {
+		return ""
+	}
+	days := make([]string, 0, len(byDay))
+	for day := range byDay {
+		days = append(days, day)
+	}
+	slices.Sort(days)
+	parts := make([]string, 0, len(days))
+	for _, day := range days {
+		if _, err := time.ParseInLocation(time.DateOnly, day, catalog.Beijing); err != nil {
+			continue
+		}
+		mark := ""
+		if day == currentDay {
+			mark = "1"
+		}
+		parts = append(parts, day+"|第"+episodeRange(byDay[day])+"集|"+mark)
+	}
+	return strings.Join(parts, ";")
+}
+
+func premiereDayLabel(day, today time.Time) string {
+	weekdays := [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
+	switch {
+	case day.Equal(today):
+		return "今天 · " + day.Format("1月2日")
+	case day.Equal(today.AddDate(0, 0, 1)):
+		return "明天 · " + day.Format("1月2日")
+	case day.Equal(today.AddDate(0, 0, -1)):
+		return "昨天 · " + day.Format("1月2日")
+	default:
+		return day.Format("1月2日") + " · " + weekdays[day.Weekday()]
+	}
+}
+
+func buildPremiereDateGroup(day, today time.Time, cards []card) dateGroup {
+	weekdays := [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
+	diff := int(day.Sub(today) / (24 * time.Hour))
+	rel := ""
+	switch {
+	case diff == 0:
+		rel = "今天"
+	case diff == 1:
+		rel = "明天"
+	case diff == 2:
+		rel = "后天"
+	case diff > 2:
+		rel = fmt.Sprintf("%d 天后", diff)
+	case diff == -1:
+		rel = "昨天"
+	case diff == -2:
+		rel = "前天"
+	case diff < -2:
+		rel = fmt.Sprintf("%d 天前", -diff)
+	}
+	return dateGroup{
+		Label:      premiereDayLabel(day, today),
+		DayNum:     day.Format("02"),
+		MonthShort: fmt.Sprintf("%d月", int(day.Month())),
+		Weekday:    weekdays[day.Weekday()],
+		Relative:   rel,
+		Day:        day,
+		Today:      day.Equal(today),
+		Cards:      cards,
+	}
+}
+
+func premieresScopeURL(scope string) string {
+	if scope == "domestic" || scope == "overseas" {
+		return "/?view=premieres&scope=" + scope
+	}
+	return "/?view=premieres"
+}
+
+func buildPremieresView(snapshots []snapshot, schedule, overseas snapshot, official map[string]snapshot, now time.Time, scope string) pageView {
+	scope = normalizeDramaScope(scope)
+	includeDomestic := scope != "overseas"
+	includeOverseas := scope != "domestic"
+
+	local := now.In(catalog.Beijing)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, catalog.Beijing)
+	todayKey := today.Format(time.DateOnly)
+
+	groups := map[time.Time][]card{}
+	domesticIDs := map[int64]bool{}
+
+	if includeDomestic {
+		firstEpisodes := map[int64]map[string]string{}
+		for i, snap := range snapshots {
+			if snap.Status != "ok" && snap.Status != "partial" {
 				continue
 			}
-			c := card{Item: item, EpisodeRange: episodeRange(numbers)}
-			premiere := item.Season == 1 && slices.Contains(numbers, 1)
-			if premiere {
-				c.UpdateState = "新剧首播排期"
-				for _, src := range sources {
-					if opening, ok := premiereTime(item, src, official[src.id], d); ok {
-						c.PremiereTimes = append(c.PremiereTimes, opening)
+			src := episodeSources[i]
+			for _, item := range snap.Items {
+				id := rules.EpisodeID(src.id + "/" + item.ID)
+				if id > 0 && !item.EvidenceStale && item.Page != "" && slices.ContainsFunc(item.Episodes, func(ep catalog.Episode) bool { return ep.Number == 1 && !ep.Archived }) {
+					if firstEpisodes[id] == nil {
+						firstEpisodes[id] = map[string]string{}
 					}
-				}
-			}
-			for _, platform := range item.Platforms {
-				page := ""
-				if premiere && day <= today {
-					page = firstEpisodes[item.TMDBID][platform]
-					if page != "" {
-						c.UpdateState = "新剧 · 首集正片可见"
-					}
-				}
-				for _, src := range sources {
-					if src.id == platform {
-						c.Platforms = append(c.Platforms, platformEntry{ID: platform, Name: src.name, Logo: "/logos/" + platform + ".png", Page: page})
-						break
-					}
-				}
-			}
-			groups[d] = append(groups[d], c)
-		}
-	}
-	addOfficialEpisodeGaps(groups, snapshots, schedule, now)
-	var status []sourceStatus
-	for _, snap := range netflix {
-		status = append(status, netflixStatus(snap))
-		for _, item := range snap.Items {
-			if !item.Movie {
-				if day, c, ok := netflixCard(item, now, snap.Status == "stale"); ok {
-					groups[day] = append(groups[day], c)
+					firstEpisodes[id][strings.TrimSuffix(src.id, "-episodes")] = item.Page
 				}
 			}
 		}
+		for _, item := range schedule.Items {
+			if item.TMDBID > 0 {
+				domesticIDs[item.TMDBID] = true
+			}
+			byDay := map[string][]int{}
+			for _, ep := range item.Episodes {
+				byDay[ep.Day] = append(byDay[ep.Day], ep.Number)
+			}
+			for day, numbers := range byDay {
+				if !slices.Contains(numbers, 1) {
+					continue
+				}
+				d, err := time.ParseInLocation(time.DateOnly, day, catalog.Beijing)
+				if err != nil {
+					continue
+				}
+				schedData, detailJSON, airedMax := seasonDetailJSON(item, day, todayKey)
+				c := card{
+					Item:             item,
+					EpisodeRange:     episodeRange(numbers),
+					ReleaseNote:      releaseNoteFor(numbers, item.TotalEpisodes),
+					ScheduleData:     schedData,
+					SeasonDetailJSON: detailJSON,
+					AiredMaxEp:       airedMax,
+				}
+				enrichCardMeta(&c)
+				if item.Season == 1 {
+					c.UpdateState = "新剧首播排期"
+					for _, src := range sources {
+						if opening, ok := premiereTime(item, src, official[src.id], d); ok {
+							c.PremiereTimes = append(c.PremiereTimes, opening)
+						}
+					}
+				} else {
+					c.Returning = true
+					c.UpdateState = "第 " + strconv.Itoa(item.Season) + " 季回归"
+				}
+				for _, platform := range item.Platforms {
+					page := ""
+					if item.Season == 1 && day <= todayKey {
+						page = firstEpisodes[item.TMDBID][platform]
+						if page != "" {
+							c.UpdateState = "新剧 · 首集正片可见"
+						}
+					}
+					for _, src := range sources {
+						if src.id == platform {
+							c.Platforms = append(c.Platforms, platformEntry{ID: platform, Name: src.name, Logo: "/logos/" + platform + ".png", Page: page})
+							break
+						}
+					}
+				}
+				groups[d] = append(groups[d], c)
+			}
+		}
 	}
-	var dates []dateGroup
+
+	if includeOverseas {
+		for _, item := range overseas.Items {
+			if item.Movie || (item.TMDBID > 0 && domesticIDs[item.TMDBID]) {
+				continue
+			}
+			byDay := map[string][]int{}
+			for _, ep := range item.Episodes {
+				byDay[ep.Day] = append(byDay[ep.Day], ep.Number)
+			}
+			for day, numbers := range byDay {
+				if !slices.Contains(numbers, 1) {
+					continue
+				}
+				d, err := time.ParseInLocation(time.DateOnly, day, catalog.Beijing)
+				if err != nil {
+					continue
+				}
+				schedData, detailJSON, airedMax := seasonDetailJSON(item, day, todayKey)
+				c := card{
+					Item:             item,
+					EpisodeRange:     episodeRange(numbers),
+					ReleaseNote:      releaseNoteFor(numbers, item.TotalEpisodes),
+					ScheduleData:     schedData,
+					SeasonDetailJSON: detailJSON,
+					AiredMaxEp:       airedMax,
+					Overseas:         true,
+					RegionLabel:      regionLabel(item.Region),
+					NetworkLabel:     strings.Join(item.Platforms, " / "),
+				}
+				enrichCardMeta(&c)
+				if item.Season == 1 {
+					c.UpdateState = "新剧首播排期"
+				} else {
+					c.Returning = true
+					c.UpdateState = "第 " + strconv.Itoa(item.Season) + " 季回归"
+				}
+				addOverseasPlatforms(&c, item.Platforms)
+				groups[d] = append(groups[d], c)
+			}
+		}
+	}
+
+	var upcoming, recent []dateGroup
+	total := 0
 	for day, cards := range groups {
-		dates = append(dates, dateGroup{Day: day, Cards: cards})
+		slices.SortStableFunc(cards, func(a, b card) int {
+			if a.Returning == b.Returning {
+				return 0
+			}
+			if !a.Returning {
+				return -1
+			}
+			return 1
+		})
+		g := buildPremiereDateGroup(day, today, cards)
+		total += len(cards)
+		if !day.Before(today) {
+			upcoming = append(upcoming, g)
+		} else {
+			recent = append(recent, g)
+		}
 	}
-	slices.SortFunc(dates, func(a, b dateGroup) int { return a.Day.Compare(b.Day) })
+	slices.SortFunc(upcoming, func(a, b dateGroup) int { return a.Day.Compare(b.Day) })
+	slices.SortFunc(recent, func(a, b dateGroup) int { return b.Day.Compare(a.Day) })
+
 	var exclusions []rules.Exclusion
 	for _, e := range rules.Exclusions() {
 		exclusions = append(exclusions, e)
 	}
 	slices.SortFunc(exclusions, func(a, b rules.Exclusion) int { return strings.Compare(a.Title, b.Title) })
-	return pageView{Calendar: calendarFor(dates, now, requested), ScheduleStatus: schedule.Status, Excluded: exclusions, Sources: status}
+
+	return pageView{
+		Premieres:             true,
+		UpcomingPremieres:     upcoming,
+		RecentPremieres:       recent,
+		PremiereTotal:         total,
+		ScheduleStatus:        schedule.Status,
+		OverseasStatus:        overseas.Status,
+		DramaScope:            scope,
+		DramaScopeAllURL:      premieresScopeURL("all"),
+		DramaScopeDomesticURL: premieresScopeURL("domestic"),
+		DramaScopeOverseasURL: premieresScopeURL("overseas"),
+		Excluded:              exclusions,
+	}
+}
+
+func buildUpdates(snapshots []snapshot, schedule snapshot, official map[string]snapshot, now time.Time, requested string, overseas ...snapshot) pageView {
+	var ext snapshot
+	if len(overseas) > 0 {
+		ext = overseas[0]
+	}
+	return buildDramaUpdates(snapshots, schedule, ext, official, now, requested, "all")
+}
+
+func buildDramaUpdates(snapshots []snapshot, schedule, overseas snapshot, official map[string]snapshot, now time.Time, requested, scope string) pageView {
+	scope = normalizeDramaScope(scope)
+	includeDomestic := scope != "overseas"
+	includeOverseas := scope != "domestic"
+
+	groups := map[time.Time][]card{}
+	domesticIDs := map[int64]bool{}
+	if includeDomestic {
+		firstEpisodes := map[int64]map[string]string{}
+		for i, snap := range snapshots {
+			if snap.Status != "ok" && snap.Status != "partial" {
+				continue
+			}
+			src := episodeSources[i]
+			for _, item := range snap.Items {
+				id := rules.EpisodeID(src.id + "/" + item.ID)
+				if id > 0 && !item.EvidenceStale && item.Page != "" && slices.ContainsFunc(item.Episodes, func(ep catalog.Episode) bool { return ep.Number == 1 && !ep.Archived }) {
+					if firstEpisodes[id] == nil {
+						firstEpisodes[id] = map[string]string{}
+					}
+					firstEpisodes[id][strings.TrimSuffix(src.id, "-episodes")] = item.Page
+				}
+			}
+		}
+		today := now.In(catalog.Beijing).Format(time.DateOnly)
+		for _, item := range schedule.Items {
+			if item.TMDBID > 0 {
+				domesticIDs[item.TMDBID] = true
+			}
+			byDay := map[string][]int{}
+			for _, ep := range item.Episodes {
+				byDay[ep.Day] = append(byDay[ep.Day], ep.Number)
+			}
+			for day, numbers := range byDay {
+				d, err := time.ParseInLocation(time.DateOnly, day, catalog.Beijing)
+				if err != nil {
+					continue
+				}
+				schedData, detailJSON, airedMax := seasonDetailJSON(item, day, today)
+				c := card{
+					Item:             item,
+					EpisodeRange:     episodeRange(numbers),
+					ReleaseNote:      releaseNoteFor(numbers, item.TotalEpisodes),
+					ScheduleData:     schedData,
+					SeasonDetailJSON: detailJSON,
+					AiredMaxEp:       airedMax,
+				}
+				enrichCardMeta(&c)
+				premiere := item.Season == 1 && slices.Contains(numbers, 1)
+				if premiere {
+					c.UpdateState = "新剧首播排期"
+					for _, src := range sources {
+						if opening, ok := premiereTime(item, src, official[src.id], d); ok {
+							c.PremiereTimes = append(c.PremiereTimes, opening)
+						}
+					}
+				}
+				for _, platform := range item.Platforms {
+					page := ""
+					if premiere && day <= today {
+						page = firstEpisodes[item.TMDBID][platform]
+						if page != "" {
+							c.UpdateState = "新剧 · 首集正片可见"
+						}
+					}
+					for _, src := range sources {
+						if src.id == platform {
+							c.Platforms = append(c.Platforms, platformEntry{ID: platform, Name: src.name, Logo: "/logos/" + platform + ".png", Page: page})
+							break
+						}
+					}
+				}
+				groups[d] = append(groups[d], c)
+			}
+		}
+		addOfficialEpisodeGaps(groups, snapshots, schedule, now)
+	}
+	if includeOverseas {
+		today := now.In(catalog.Beijing).Format(time.DateOnly)
+		for _, item := range overseas.Items {
+			if item.Movie || (item.TMDBID > 0 && domesticIDs[item.TMDBID]) {
+				continue
+			}
+			byDay := map[string][]int{}
+			for _, ep := range item.Episodes {
+				byDay[ep.Day] = append(byDay[ep.Day], ep.Number)
+			}
+			for day, numbers := range byDay {
+				d, err := time.ParseInLocation(time.DateOnly, day, catalog.Beijing)
+				if err != nil {
+					continue
+				}
+				schedData, detailJSON, airedMax := seasonDetailJSON(item, day, today)
+				c := card{
+					Item:             item,
+					EpisodeRange:     episodeRange(numbers),
+					ReleaseNote:      releaseNoteFor(numbers, item.TotalEpisodes),
+					ScheduleData:     schedData,
+					SeasonDetailJSON: detailJSON,
+					AiredMaxEp:       airedMax,
+					Overseas:         true,
+					RegionLabel:      regionLabel(item.Region),
+					NetworkLabel:     strings.Join(item.Platforms, " / "),
+				}
+				enrichCardMeta(&c)
+				if item.Season == 1 && slices.Contains(numbers, 1) {
+					c.UpdateState = "新剧首播排期"
+				}
+				addOverseasPlatforms(&c, item.Platforms)
+				groups[d] = append(groups[d], c)
+			}
+		}
+	}
+	var dates []dateGroup
+	for day, cards := range groups {
+		slices.SortStableFunc(cards, func(a, b card) int {
+			aNew, bNew := a.UpdateState != "", b.UpdateState != ""
+			if aNew == bNew {
+				return 0
+			}
+			if aNew {
+				return -1
+			}
+			return 1
+		})
+		dates = append(dates, dateGroup{Day: day, Cards: cards})
+	}
+	slices.SortFunc(dates, func(a, b dateGroup) int { return a.Day.Compare(b.Day) })
+	cal := calendarForScope(dates, now, requested, scope)
+	selectedDate := ""
+	if strings.TrimSpace(requested) != "" {
+		if _, after, ok := strings.Cut(cal.Selected.URL, "date="); ok {
+			selectedDate = after
+		}
+	}
+	var exclusions []rules.Exclusion
+	for _, e := range rules.Exclusions() {
+		exclusions = append(exclusions, e)
+	}
+	slices.SortFunc(exclusions, func(a, b rules.Exclusion) int { return strings.Compare(a.Title, b.Title) })
+	return pageView{
+		Calendar:              cal,
+		ScheduleStatus:        schedule.Status,
+		OverseasStatus:        overseas.Status,
+		DramaScope:            scope,
+		DramaScopeAllURL:      dramaScopeURL("all", selectedDate),
+		DramaScopeDomesticURL: dramaScopeURL("domestic", selectedDate),
+		DramaScopeOverseasURL: dramaScopeURL("overseas", selectedDate),
+		Excluded:              exclusions,
+	}
 }

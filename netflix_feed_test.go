@@ -20,10 +20,6 @@ func TestNetflixCalendarKeepsMarketsAndMediaKindsApart(t *testing.T) {
 	if len(films) != 1 || films[0].Title != "美区电影" || films[0].FilmAccess != "" || films[0].Platforms[0].Name != "Netflix 美区" {
 		t.Fatalf("unreliable US movie projection: %+v", films)
 	}
-	shows := buildUpdates(nil, snapshot{}, nil, now, "2026-11-20", us).Calendar.Selected.Cards
-	if len(shows) != 1 || shows[0].Title != "美区剧集" || shows[0].EpisodeRange != "1–2" {
-		t.Fatalf("unreliable US episode projection: %+v", shows)
-	}
 }
 
 func TestNetflixMonthKeepsLastMonthWithoutClaimingItIsStillPlayable(t *testing.T) {

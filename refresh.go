@@ -12,6 +12,7 @@ const manualCooldown = 30 * time.Second
 
 type refreshTask struct {
 	name       string
+	optional   bool
 	mu         sync.Mutex
 	wake       chan struct{}
 	next       time.Time
@@ -86,8 +87,8 @@ func (tasks refreshTasks) scope(name string) []*refreshTask {
 	}
 	switch name {
 	case "drama":
-		add(netflixSource.id)
 		add(calendarSource.id)
+		add(overseasCalendarSource.id)
 		for _, src := range episodeSources {
 			add(src.id)
 		}
@@ -99,8 +100,9 @@ func (tasks refreshTasks) scope(name string) []*refreshTask {
 	case "theater":
 		add(theaterSource.id)
 	case "streaming":
-		add(netflixSource.id)
 		add(digitalSource.id)
+		add(overseasDigitalSource.id)
+		add(netflixSource.id)
 		for _, src := range sources {
 			if src.movies {
 				add(src.id)
@@ -124,7 +126,7 @@ func scheduledStatus(tasks []*refreshTask, now func() time.Time) refreshStatus {
 	for _, t := range tasks {
 		t.mu.Lock()
 		value.Running = value.Running || t.running || t.queued
-		value.Failed = value.Failed || t.failed
+		value.Failed = value.Failed || (!t.optional && t.failed)
 		value.Revision += t.revision
 		if t.lastManual.After(lastManual) {
 			lastManual = t.lastManual
