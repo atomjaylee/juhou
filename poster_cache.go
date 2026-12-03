@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -9,14 +11,17 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
 const (
-	maxPosterBytes = 4 << 20
-	posterCacheTTL = 14 * 24 * time.Hour
+	maxPosterBytes        = 4 << 20
+	posterCacheTTL        = 14 * 24 * time.Hour
+	posterCacheMaxBytes   = 200 << 20
+	posterCleanupInterval = 24 * time.Hour
 )
 
 var allowedPosterDomains = []string{
@@ -100,6 +105,76 @@ func newPosterCache(dir string, client *http.Client) *posterCache {
 		_ = os.MkdirAll(dir, 0o755)
 	}
 	return &posterCache{dir: dir, client: client, active: map[string]*posterFlight{}}
+}
+
+// StartCleanup periodically removes expired posters and enforces posterCacheMaxBytes.
+func (p *posterCache) StartCleanup(ctx context.Context) {
+	if p == nil || p.dir == "" {
+		return
+	}
+	p.Prune(time.Now(), posterCacheMaxBytes)
+	ticker := time.NewTicker(posterCleanupInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			p.Prune(time.Now(), posterCacheMaxBytes)
+		}
+	}
+}
+
+// Prune deletes cached poster files older than posterCacheTTL and trims oldest
+// files when total cache size exceeds maxBytes.
+func (p *posterCache) Prune(now time.Time, maxBytes int64) (removed int) {
+	if p == nil || p.dir == "" {
+		return 0
+	}
+	entries, err := os.ReadDir(p.dir)
+	if err != nil {
+		return 0
+	}
+	type diskFile struct {
+		path    string
+		size    int64
+		modTime time.Time
+	}
+	var kept []diskFile
+	var totalBytes int64
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		fullPath := filepath.Join(p.dir, entry.Name())
+		if now.Sub(info.ModTime()) > posterCacheTTL {
+			if os.Remove(fullPath) == nil {
+				removed++
+			}
+			continue
+		}
+		kept = append(kept, diskFile{path: fullPath, size: info.Size(), modTime: info.ModTime()})
+		totalBytes += info.Size()
+	}
+	if maxBytes > 0 && totalBytes > maxBytes {
+		slices.SortFunc(kept, func(a, b diskFile) int {
+			return cmp.Compare(a.modTime.UnixNano(), b.modTime.UnixNano())
+		})
+		for _, f := range kept {
+			if totalBytes <= maxBytes {
+				break
+			}
+			if os.Remove(f.path) == nil {
+				totalBytes -= f.size
+				removed++
+			}
+		}
+	}
+	return removed
 }
 
 func (p *posterCache) ServeHTTP(w http.ResponseWriter, r *http.Request) {

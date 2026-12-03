@@ -13,6 +13,8 @@ const manualCooldown = 30 * time.Second
 type refreshTask struct {
 	name       string
 	optional   bool
+	interval   time.Duration
+	enabled    func() bool
 	mu         sync.Mutex
 	wake       chan struct{}
 	next       time.Time
@@ -27,18 +29,56 @@ func newRefreshTask(now time.Time) *refreshTask {
 	return &refreshTask{wake: make(chan struct{}, 1), next: now}
 }
 
+func (t *refreshTask) isDisabled() bool {
+	return t == nil || (t.enabled != nil && !t.enabled())
+}
+
+func (t *refreshTask) wakeNow() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.queued = true
+	select {
+	case t.wake <- struct{}{}:
+	default:
+	}
+	t.mu.Unlock()
+}
+
 func (t *refreshTask) request(now time.Time) {
+	if t.isDisabled() {
+		return
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.running && !t.queued && !now.Before(t.lastManual.Add(manualCooldown)) {
 		t.lastManual, t.queued = now, true
-		t.wake <- struct{}{}
+		select {
+		case t.wake <- struct{}{}:
+		default:
+		}
 	}
 }
 
 func (t *refreshTask) run(ctx context.Context, fetch func(context.Context) error) {
-	delay := refreshInterval
+	baseDelay := t.interval
+	if baseDelay <= 0 {
+		baseDelay = refreshInterval
+	}
+	delay := baseDelay
 	for ctx.Err() == nil {
+		if t.isDisabled() {
+			t.mu.Lock()
+			t.running, t.queued, t.failed = false, false, false
+			t.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.wake:
+				continue
+			}
+		}
 		t.mu.Lock()
 		t.running, t.queued = true, false
 		// An automatic tick and a manual request may arrive together. Fetch once.
@@ -49,9 +89,9 @@ func (t *refreshTask) run(ctx context.Context, fetch func(context.Context) error
 		t.mu.Unlock()
 		err := fetch(ctx)
 		if err == nil {
-			delay = refreshInterval
+			delay = baseDelay
 		} else {
-			delay = min(2*delay, 2*time.Hour)
+			delay = min(2*delay, max(2*time.Hour, baseDelay))
 		}
 		t.mu.Lock()
 		t.running, t.failed = false, err != nil
@@ -81,7 +121,7 @@ type refreshStatus struct {
 func (tasks refreshTasks) scope(name string) []*refreshTask {
 	var active []*refreshTask
 	add := func(id string) {
-		if task := tasks[id]; task != nil {
+		if task := tasks[id]; task != nil && !task.isDisabled() {
 			active = append(active, task)
 		}
 	}
@@ -102,6 +142,7 @@ func (tasks refreshTasks) scope(name string) []*refreshTask {
 	case "streaming":
 		add(digitalSource.id)
 		add(overseasDigitalSource.id)
+		add(trendingMovieSource.id)
 		add(netflixSource.id)
 		for _, src := range sources {
 			if src.movies {

@@ -37,8 +37,8 @@ func TestFilmPagesKeepScreeningsAndPlatformDates(t *testing.T) {
 	}
 	h := handler(db, clock, nil)
 	for path, wants := range map[string][]string{
-		"/?tab=movies": {`data-refresh-scope="theater"`, "北京今日排片", "今天2家影院放映5场"},
-		"/?tab=movies&section=streaming&date=2026-11-20": {`data-refresh-scope="streaming"`, "流媒体档期", "四渡", "11月20日", "10:00", `/logos/iqiyi.png`, `/logos/mango.png`},
+		"/?tab=movies&section=theater": {`data-refresh-scope="theater"`, "院线热映", "今天2家影院放映5场"},
+		"/?tab=movies":                 {`data-refresh-scope="streaming"`, "高清上新", "四渡", "11月20日", "10:00", `/logos/iqiyi.png`, `/logos/mango.png`},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
@@ -333,7 +333,7 @@ func TestFollowingViewSearchAndManifestAndOptionalTasks(t *testing.T) {
 	// 3. Test GET /manifest.webmanifest
 	mw := httptest.NewRecorder()
 	h.ServeHTTP(mw, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil))
-	if mw.Code != http.StatusOK || !strings.Contains(mw.Body.String(), `"short_name": "剧候"`) {
+	if mw.Code != http.StatusOK || !strings.Contains(mw.Body.String(), `"short_name": "追光"`) {
 		t.Fatalf("unexpected manifest output: %d %s", mw.Code, mw.Body.String())
 	}
 }

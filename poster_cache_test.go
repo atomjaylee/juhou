@@ -6,9 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -66,5 +69,41 @@ func TestPosterCacheServesFromDiskAndBlocksUntrustedURLs(t *testing.T) {
 	cache.ServeHTTP(second, httptest.NewRequest(http.MethodGet, target, nil))
 	if second.Code != http.StatusOK || hits.Load() != 1 {
 		t.Fatalf("expected disk cache hit without second upstream call: code=%d hits=%d", second.Code, hits.Load())
+	}
+}
+
+func TestPosterCachePruneTTLandMaxBytes(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+
+	writeAged := func(name string, size int, age time.Duration) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := now.Add(-age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	expired := writeAged("expired", 100, 15*24*time.Hour)
+	oldest := writeAged("oldest", 600, 3*24*time.Hour)
+	newest := writeAged("newest", 600, 1*time.Hour)
+
+	pc := newPosterCache(dir, nil)
+	removed := pc.Prune(now, 800)
+	if removed != 2 {
+		t.Fatalf("expected 2 files pruned (expired + oldest over cap), got %d", removed)
+	}
+	if _, err := os.Stat(expired); !os.IsNotExist(err) {
+		t.Error("expected expired poster to be removed")
+	}
+	if _, err := os.Stat(oldest); !os.IsNotExist(err) {
+		t.Error("expected oldest poster to be evicted under size cap")
+	}
+	if _, err := os.Stat(newest); err != nil {
+		t.Errorf("expected newest poster to remain, got err=%v", err)
 	}
 }

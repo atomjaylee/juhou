@@ -13,7 +13,11 @@ import (
 	"time"
 )
 
-const defaultTimeout = 15 * time.Second
+const (
+	defaultTimeout   = 30 * time.Second
+	libraryPageSize  = 1000
+	libraryPageDelay = 150 * time.Millisecond
+)
 
 // Config defines connection settings for an Emby server.
 type Config struct {
@@ -297,9 +301,34 @@ func (c *Client) SystemInfo(ctx context.Context) (SystemInfo, error) {
 	return info, nil
 }
 
-// ListLibrary fetches all Series and Movie items in Emby with ProviderIds and MediaStreams.
-func (c *Client) ListLibrary(ctx context.Context) ([]MediaItem, error) {
-	data, err := c.getJSON(ctx, "/emby/Items?Recursive=true&IncludeItemTypes=Series,Movie&Fields=ProviderIds,ProductionYear,Path,MediaStreams")
+// ItemCounts models Emby /Items/Counts response fields.
+type ItemCounts struct {
+	MovieCount   int `json:"MovieCount"`
+	SeriesCount  int `json:"SeriesCount"`
+	EpisodeCount int `json:"EpisodeCount"`
+}
+
+// ItemCounts fetches total library counts without downloading full item payloads.
+func (c *Client) ItemCounts(ctx context.Context) (ItemCounts, error) {
+	data, err := c.getJSON(ctx, "/emby/Items/Counts")
+	if err != nil {
+		return ItemCounts{}, err
+	}
+	var counts ItemCounts
+	if err := json.Unmarshal(data, &counts); err != nil {
+		return ItemCounts{}, fmt.Errorf("解析 Emby 媒体库统计失败: %w", err)
+	}
+	return counts, nil
+}
+
+// ListRecentItems fetches the most recently added Movies and Series in Emby
+// using a single lightweight request (no full-library scan).
+func (c *Client) ListRecentItems(ctx context.Context, limit int) ([]MediaItem, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	path := fmt.Sprintf("/emby/Items?Recursive=true&IncludeItemTypes=Series,Movie&SortBy=DateCreated&SortOrder=Descending&Fields=ProviderIds,ProductionYear&EnableImages=false&EnableUserData=false&Limit=%d", limit)
+	data, err := c.getJSON(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +336,7 @@ func (c *Client) ListLibrary(ctx context.Context) ([]MediaItem, error) {
 		Items []rawEmbyItem `json:"Items"`
 	}
 	if err := json.Unmarshal(data, &wrap); err != nil {
-		return nil, fmt.Errorf("解析 Emby 媒体库失败: %w", err)
+		return nil, fmt.Errorf("解析 Emby 最新入库失败: %w", err)
 	}
 	out := make([]MediaItem, 0, len(wrap.Items))
 	for _, raw := range wrap.Items {
@@ -315,18 +344,107 @@ func (c *Client) ListLibrary(ctx context.Context) ([]MediaItem, error) {
 		if tStr := providerID(raw.ProviderIDs, "Tmdb"); tStr != "" {
 			tmdbID, _ = strconv.ParseInt(tStr, 10, 64)
 		}
-		res, _, hasZh := inspectStreams(raw.MediaStreams, raw.MediaSources)
 		out = append(out, MediaItem{
-			ID:            raw.ID,
-			Name:          strings.TrimSpace(raw.Name),
-			Type:          strings.TrimSpace(raw.Type),
-			TMDBID:        tmdbID,
-			IMDBID:        providerID(raw.ProviderIDs, "Imdb"),
-			Year:          raw.ProductionYear,
-			Path:          raw.Path,
-			Resolution:    res,
-			HasChineseSub: hasZh,
+			ID:     raw.ID,
+			Name:   strings.TrimSpace(raw.Name),
+			Type:   strings.TrimSpace(raw.Type),
+			TMDBID: tmdbID,
+			IMDBID: providerID(raw.ProviderIDs, "Imdb"),
+			Year:   raw.ProductionYear,
 		})
+	}
+	return out, nil
+}
+
+// FindByTMDBID looks up a single Series or Movie in Emby by TMDB ID without
+// scanning the full library.
+func (c *Client) FindByTMDBID(ctx context.Context, tmdbID int64, isMovie bool) (MediaItem, bool, error) {
+	if tmdbID <= 0 {
+		return MediaItem{}, false, nil
+	}
+	itemType := "Series"
+	if isMovie {
+		itemType = "Movie"
+	}
+	path := fmt.Sprintf("/emby/Items?Recursive=true&IncludeItemTypes=%s&AnyProviderIdEquals=tmdb.%d&Fields=ProviderIds,ProductionYear&EnableImages=false&EnableUserData=false&Limit=5", itemType, tmdbID)
+	data, err := c.getJSON(ctx, path)
+	if err != nil {
+		return MediaItem{}, false, err
+	}
+	var wrap struct {
+		Items []rawEmbyItem `json:"Items"`
+	}
+	if err := json.Unmarshal(data, &wrap); err != nil {
+		return MediaItem{}, false, fmt.Errorf("解析 Emby 单项查询失败: %w", err)
+	}
+	for _, raw := range wrap.Items {
+		var parsedTMDB int64
+		if tStr := providerID(raw.ProviderIDs, "Tmdb"); tStr != "" {
+			parsedTMDB, _ = strconv.ParseInt(tStr, 10, 64)
+		}
+		if parsedTMDB == 0 {
+			parsedTMDB = tmdbID
+		}
+		return MediaItem{
+			ID:     raw.ID,
+			Name:   strings.TrimSpace(raw.Name),
+			Type:   strings.TrimSpace(raw.Type),
+			TMDBID: parsedTMDB,
+			IMDBID: providerID(raw.ProviderIDs, "Imdb"),
+			Year:   raw.ProductionYear,
+		}, true, nil
+	}
+	return MediaItem{}, false, nil
+}
+
+// ListLibrary fetches all Series and Movie items in Emby using lightweight fields
+// and paced pagination so large libraries impose minimal CPU/DB load on Emby.
+func (c *Client) ListLibrary(ctx context.Context) ([]MediaItem, error) {
+	var out []MediaItem
+	for startIndex := 0; ; {
+		if startIndex > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(libraryPageDelay):
+			}
+		}
+		path := fmt.Sprintf("/emby/Items?Recursive=true&IncludeItemTypes=Series,Movie&Fields=ProviderIds,ProductionYear&EnableImages=false&EnableUserData=false&StartIndex=%d&Limit=%d", startIndex, libraryPageSize)
+		data, err := c.getJSON(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		var wrap struct {
+			Items            []rawEmbyItem `json:"Items"`
+			TotalRecordCount int           `json:"TotalRecordCount"`
+		}
+		if err := json.Unmarshal(data, &wrap); err != nil {
+			return nil, fmt.Errorf("解析 Emby 媒体库失败: %w", err)
+		}
+		if len(wrap.Items) == 0 {
+			break
+		}
+		for _, raw := range wrap.Items {
+			var tmdbID int64
+			if tStr := providerID(raw.ProviderIDs, "Tmdb"); tStr != "" {
+				tmdbID, _ = strconv.ParseInt(tStr, 10, 64)
+			}
+			out = append(out, MediaItem{
+				ID:     raw.ID,
+				Name:   strings.TrimSpace(raw.Name),
+				Type:   strings.TrimSpace(raw.Type),
+				TMDBID: tmdbID,
+				IMDBID: providerID(raw.ProviderIDs, "Imdb"),
+				Year:   raw.ProductionYear,
+			})
+		}
+		startIndex += len(wrap.Items)
+		if len(wrap.Items) < libraryPageSize {
+			break
+		}
+		if wrap.TotalRecordCount > 0 && startIndex >= wrap.TotalRecordCount {
+			break
+		}
 	}
 	return out, nil
 }
@@ -387,6 +505,14 @@ func (c *Client) Test(ctx context.Context) (TestResult, error) {
 	info, err := c.SystemInfo(ctx)
 	if err != nil {
 		return TestResult{}, err
+	}
+	if counts, err := c.ItemCounts(ctx); err == nil {
+		return TestResult{
+			ServerName:  info.ServerName,
+			Version:     info.Version,
+			SeriesCount: counts.SeriesCount,
+			MovieCount:  counts.MovieCount,
+		}, nil
 	}
 	items, err := c.ListLibrary(ctx)
 	if err != nil {

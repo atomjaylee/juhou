@@ -2,19 +2,24 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
 type searchResult struct {
 	Key            string `json:"key"`
+	Source         string `json:"source,omitempty"`
 	Kind           string `json:"kind"`
 	TMDBID         int64  `json:"tmdb_id,omitempty"`
 	Title          string `json:"title"`
@@ -32,6 +37,7 @@ type searchResult struct {
 	Overview       string `json:"overview,omitempty"`
 	Page           string `json:"page,omitempty"`
 	TMDB           string `json:"tmdb,omitempty"`
+	PanSearchHref  string `json:"pan_search_href,omitempty"`
 	Info           string `json:"info,omitempty"`
 	Date           string `json:"date,omitempty"`
 	State          string `json:"state,omitempty"`
@@ -55,6 +61,7 @@ type searchResult struct {
 	DoubanTotalEp  int    `json:"douban_total_ep,omitempty"`
 	EmbyConfigured bool   `json:"emby_configured,omitempty"`
 	EmbyInLibrary  bool   `json:"emby_in_library,omitempty"`
+	EmbyItemID     string `json:"emby_item_id,omitempty"`
 	EmbyEpCount    int    `json:"emby_ep_count,omitempty"`
 	EmbyAiredLack  int    `json:"emby_aired_lack,omitempty"`
 	EmbyRemaining  int    `json:"emby_remaining,omitempty"`
@@ -105,8 +112,10 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 		}
 	}
 	badge := c.NextLabel(bucket)
+	panHref := buildSearchPanHref(c.Movie, c.TMDBID, c.Title)
 	return searchResult{
 		Key:            c.WorkKey,
+		Source:         "schedule",
 		Kind:           kind,
 		TMDBID:         c.TMDBID,
 		Title:          c.Title,
@@ -124,6 +133,7 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 		Overview:       c.Overview,
 		Page:           page,
 		TMDB:           c.TMDBURL,
+		PanSearchHref:  panHref,
 		Info:           info,
 		Date:           c.Date,
 		State:          c.UpdateState,
@@ -147,12 +157,27 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 		DoubanTotalEp:  c.DoubanTotalEp,
 		EmbyConfigured: c.EmbyConfigured,
 		EmbyInLibrary:  c.EmbyInLibrary,
+		EmbyItemID:     c.EmbyItemID,
 		EmbyEpCount:    c.EmbyEpCount,
 		EmbyAiredLack:  c.EmbyAiredLack,
 		EmbyRemaining:  c.EmbyRemaining,
 		EmbyResolution: c.EmbyResolution,
 		EmbyHasZhSub:   c.EmbyHasZhSub,
 	}
+}
+
+func buildSearchPanHref(isMovie bool, tmdbID int64, title string) string {
+	if tmdbID > 0 {
+		if isMovie {
+			return fmt.Sprintf("https://re0.me/tmdb/movie/%d", tmdbID)
+		}
+		return fmt.Sprintf("https://re0.me/tmdb/tv/%d", tmdbID)
+	}
+	t := strings.TrimSpace(title)
+	if t == "" {
+		return ""
+	}
+	return "https://re0.me/search?keyword=" + url.QueryEscape(t)
 }
 
 func (c card) NextLabel(bucket string) string {
@@ -178,7 +203,7 @@ func (c card) NextLabel(bucket string) string {
 	}
 }
 
-func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyManager) http.HandlerFunc {
+func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyManager, tmdbClient *tmdb.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		instant := now()
@@ -200,13 +225,16 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 		theater, _ := readSnapshot(ctx, db, theaterSource, instant)
 		digital, _ := readSnapshot(ctx, db, digitalSource, instant)
 		overseasDigital, _ := readSnapshot(ctx, db, overseasDigitalSource, instant)
+		trendingMovies, _ := readSnapshot(ctx, db, trendingMovieSource, instant)
 		var movieSnaps []snapshot
 		for _, src := range sources {
 			s, _ := readSnapshot(ctx, db, src, instant)
 			movieSnaps = append(movieSnaps, s)
 		}
 
-		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		rawQ := strings.TrimSpace(r.URL.Query().Get("q"))
+		q := strings.ToLower(rawQ)
+		wantTMDB := r.URL.Query().Get("tmdb") == "1"
 
 		type candidate struct {
 			res        searchResult
@@ -215,12 +243,25 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 		}
 		var matches []candidate
 		seen := map[string]bool{}
+		seenTMDB := map[string]int{} // "movie:123" or "drama:123" -> index in matches
+		seenTitle := map[string]bool{}
+
+		recordMatch := func(cand candidate) {
+			idx := len(matches)
+			matches = append(matches, cand)
+			if cand.res.TMDBID > 0 {
+				seenTMDB[cand.res.Kind+":"+strconv.FormatInt(cand.res.TMDBID, 10)] = idx
+			}
+			if t := strings.ToLower(strings.TrimSpace(cand.res.Title)); t != "" {
+				seenTitle[cand.res.Kind+":"+t] = true
+			}
+		}
 
 		consider := func(c card, bucket string) {
 			enrichCardMeta(&c)
 			if mpState.Configured {
 				if sub, ok := mpIdx.matchCard(c.TMDBID, c.Title, c.Season, c.Movie); ok {
-					annotateCardWithMP(&c, sub)
+					annotateCardWithMP(&c, sub, todayKey)
 					if mpState.DoubanTotals != nil && mpState.DoubanTotals[sub.ID] > 0 {
 						c.DoubanTotalEp = mpState.DoubanTotals[sub.ID]
 					}
@@ -262,7 +303,7 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 			if sr.Followed {
 				score += 25
 			}
-			matches = append(matches, candidate{res: sr, score: score, popularity: c.Popularity})
+			recordMatch(candidate{res: sr, score: score, popularity: c.Popularity})
 		}
 
 		for _, entry := range collectUniqueDramaCards(calendar, overseas, today) {
@@ -270,6 +311,9 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 		}
 		for _, c := range buildTheater(theater, instant).Showing {
 			consider(c, "today")
+		}
+		for _, c := range buildTrendingMovies(trendingMovies, instant).MovieRadarCards {
+			consider(c, "recent")
 		}
 		for _, g := range buildStreamingWithOverseas(movieSnaps, digital, overseasDigital, instant, "").Dated {
 			bucket := "recent"
@@ -288,14 +332,211 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 			}
 		}
 
+		// Search local Emby 20k+ library in-memory (zero network calls) when a query is entered.
+		if q != "" && emState.Configured && len(emState.Items) > 0 {
+			embyHits := 0
+			for _, item := range emState.Items {
+				nameLower := strings.ToLower(strings.TrimSpace(item.Name))
+				if nameLower == "" || !strings.Contains(nameLower, q) {
+					continue
+				}
+				isMovie := strings.EqualFold(item.Type, "movie")
+				kind := "drama"
+				if isMovie {
+					kind = "movie"
+				}
+				if item.TMDBID > 0 {
+					if _, exists := seenTMDB[kind+":"+strconv.FormatInt(item.TMDBID, 10)]; exists {
+						continue
+					}
+				}
+				if seenTitle[kind+":"+nameLower] {
+					continue
+				}
+				score := 58
+				if nameLower == q {
+					score = 92
+				} else if strings.HasPrefix(nameLower, q) {
+					score = 78
+				}
+				var yearStr string
+				if item.Year > 0 {
+					yearStr = strconv.Itoa(item.Year)
+				}
+				tmdbURL := ""
+				if item.TMDBID > 0 {
+					if isMovie {
+						tmdbURL = fmt.Sprintf("https://www.themoviedb.org/movie/%d", item.TMDBID)
+					} else {
+						tmdbURL = fmt.Sprintf("https://www.themoviedb.org/tv/%d", item.TMDBID)
+					}
+				}
+				key := "emby:" + item.ID
+				if item.TMDBID > 0 {
+					key = fmt.Sprintf("tmdb:%s:%d", kind, item.TMDBID)
+				}
+				region := "Emby 剧集"
+				if isMovie {
+					region = "Emby 电影"
+				}
+				epCount := 0
+				if !isMovie && emState.EpisodesBySeries != nil {
+					epCount = len(emState.EpisodesBySeries[item.ID])
+				}
+				sr := searchResult{
+					Key:            key,
+					Source:         "emby",
+					Kind:           kind,
+					TMDBID:         item.TMDBID,
+					Title:          item.Name,
+					Region:         region,
+					Year:           yearStr,
+					TMDB:           tmdbURL,
+					PanSearchHref:  buildSearchPanHref(isMovie, item.TMDBID, item.Name),
+					NextLabel:      "Emby 已入库",
+					EmbyConfigured: true,
+					EmbyInLibrary:  true,
+					EmbyItemID:     item.ID,
+					EmbyEpCount:    epCount,
+					EmbyResolution: item.Resolution,
+					EmbyHasZhSub:   item.HasChineseSub,
+				}
+				if mpState.Configured {
+					if sub, ok := mpIdx.matchCard(item.TMDBID, item.Name, 0, isMovie); ok {
+						sr.MPSubscribed = true
+						sr.MPSubID = sub.ID
+						sr.MPState = sub.State
+						sr.MPTotalEp = sub.TotalEpisode
+						sr.MPLackEp = sub.LackEpisode
+						sr.MPBestVersion = sub.BestVersion
+						sr.MPQuality = sub.Quality
+						sr.Followed = true
+					}
+				}
+				recordMatch(candidate{res: sr, score: score, popularity: float64(item.Year)})
+				embyHits++
+				if embyHits >= 24 {
+					break
+				}
+			}
+		}
+
+		// Optional TMDB online multi-search (triggered on phase 2 when user stops typing).
+		tmdbEnabled := tmdbClient != nil && tmdbClient.HasToken()
+		if wantTMDB && tmdbEnabled && len([]rune(rawQ)) >= 2 {
+			tctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			tmdbHits, terr := tmdbClient.SearchMulti(tctx, rawQ)
+			cancel()
+			if terr == nil {
+				for _, hit := range tmdbHits {
+					isMovie := hit.MediaType == "movie"
+					kind := "drama"
+					if isMovie {
+						kind = "movie"
+					}
+					poster := ""
+					if hit.PosterPath != "" {
+						poster = "https://image.tmdb.org/t/p/w780" + hit.PosterPath
+					}
+					rating := ""
+					if hit.VoteAverage > 0 {
+						rating = fmt.Sprintf("%.1f", hit.VoteAverage)
+					}
+					yearStr := ""
+					if len(hit.ReleaseDate) >= 4 {
+						yearStr = hit.ReleaseDate[:4]
+					}
+					tmdbKey := kind + ":" + strconv.FormatInt(hit.ID, 10)
+					// If this TMDB item already matched an Emby-only hit, enrich its artwork/overview in place.
+					if existIdx, ok := seenTMDB[tmdbKey]; ok {
+						ex := &matches[existIdx].res
+						if ex.Thumb == "" && poster != "" {
+							ex.Thumb = posterProxyURL(poster, true)
+							ex.Poster = posterProxyURL(poster, false)
+						}
+						if ex.Overview == "" && hit.Overview != "" {
+							ex.Overview = hit.Overview
+						}
+						if ex.Rating == "" && rating != "" {
+							ex.Rating = rating
+						}
+						continue
+					}
+					tmdbURL := fmt.Sprintf("https://www.themoviedb.org/%s/%d", hit.MediaType, hit.ID)
+					region := "TMDB 剧集"
+					if isMovie {
+						region = "TMDB 电影"
+					}
+					sr := searchResult{
+						Key:            fmt.Sprintf("tmdb:%s:%d", kind, hit.ID),
+						Source:         "tmdb",
+						Kind:           kind,
+						TMDBID:         hit.ID,
+						Title:          hit.Title,
+						Thumb:          posterProxyURL(poster, true),
+						Poster:         posterProxyURL(poster, false),
+						Region:         region,
+						Rating:         rating,
+						Year:           yearStr,
+						Date:           hit.ReleaseDate,
+						Overview:       hit.Overview,
+						TMDB:           tmdbURL,
+						PanSearchHref:  buildSearchPanHref(isMovie, hit.ID, hit.Title),
+						NextLabel:      "TMDB",
+						EmbyConfigured: emState.Configured,
+					}
+					// Check if it exists in Emby (e.g., under an alternate title) or MP.
+					if emState.Configured {
+						var tmp card
+						tmp.TMDBID = hit.ID
+						tmp.Title = hit.Title
+						tmp.Movie = isMovie
+						annotateCardWithEmby(&tmp, emIdx, true, todayKey)
+						if tmp.EmbyInLibrary {
+							sr.EmbyInLibrary = true
+							sr.EmbyItemID = tmp.EmbyItemID
+							sr.EmbyEpCount = tmp.EmbyEpCount
+							sr.EmbyResolution = tmp.EmbyResolution
+							sr.EmbyHasZhSub = tmp.EmbyHasZhSub
+							sr.NextLabel = "Emby 已入库"
+						}
+					}
+					if mpState.Configured {
+						if sub, ok := mpIdx.matchCard(hit.ID, hit.Title, 0, isMovie); ok {
+							sr.MPSubscribed = true
+							sr.MPSubID = sub.ID
+							sr.MPState = sub.State
+							sr.MPTotalEp = sub.TotalEpisode
+							sr.MPLackEp = sub.LackEpisode
+							sr.MPBestVersion = sub.BestVersion
+							sr.MPQuality = sub.Quality
+							sr.Followed = true
+							sr.NextLabel = "MP 订阅中"
+						}
+					}
+					score := 42
+					if strings.EqualFold(hit.Title, rawQ) {
+						score = 68
+					} else if strings.HasPrefix(strings.ToLower(hit.Title), q) {
+						score = 55
+					}
+					recordMatch(candidate{res: sr, score: score, popularity: hit.Popularity})
+				}
+			}
+		}
+
 		slices.SortStableFunc(matches, func(a, b candidate) int {
 			if c := cmp.Compare(b.score, a.score); c != 0 {
 				return c
 			}
 			return cmp.Compare(b.popularity, a.popularity)
 		})
-		if len(matches) > 24 {
-			matches = matches[:24]
+		limit := 24
+		if wantTMDB {
+			limit = 30
+		}
+		if len(matches) > limit {
+			matches = matches[:limit]
 		}
 		results := make([]searchResult, 0, len(matches))
 		for _, m := range matches {
@@ -305,7 +546,13 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(struct {
-			Results []searchResult `json:"results"`
-		}{Results: results})
+			Results     []searchResult `json:"results"`
+			TMDBEnabled bool           `json:"tmdb_enabled"`
+			EmbyEnabled bool           `json:"emby_enabled"`
+		}{
+			Results:     results,
+			TMDBEnabled: tmdbEnabled,
+			EmbyEnabled: emState.Configured,
+		})
 	}
 }

@@ -446,3 +446,84 @@ func normalizeDigitalNote(raw string) string {
 		return ""
 	}
 }
+
+// TrendingMovies fetches the top 2 pages (~40 movies) of TMDB's weekly global
+// trending movies chart with Chinese localized titles and metadata.
+func (c *Client) TrendingMovies(ctx context.Context) ([]catalog.Item, error) {
+	if !c.HasToken() {
+		return nil, nil
+	}
+	seen := map[int64]bool{}
+	var out []catalog.Item
+	for page := 1; page <= 2; page++ {
+		q := url.Values{
+			"language": {"zh-CN"},
+			"page":     {strconv.Itoa(page)},
+		}
+		var resp struct {
+			Results []struct {
+				ID            int64   `json:"id"`
+				Title         string  `json:"title"`
+				OriginalTitle string  `json:"original_title"`
+				OriginalLang  string  `json:"original_language"`
+				Overview      string  `json:"overview"`
+				PosterPath    string  `json:"poster_path"`
+				BackdropPath  string  `json:"backdrop_path"`
+				ReleaseDate   string  `json:"release_date"`
+				VoteAverage   float64 `json:"vote_average"`
+				Popularity    float64 `json:"popularity"`
+				Adult         bool    `json:"adult"`
+			} `json:"results"`
+		}
+		if !c.get(ctx, "trending/movie/week?"+q.Encode(), &resp) {
+			if page == 1 {
+				return nil, fmt.Errorf("TMDB weekly trending movies unavailable on page %d", page)
+			}
+			break
+		}
+		for _, row := range resp.Results {
+			if row.ID < 1 || row.Adult || seen[row.ID] {
+				continue
+			}
+			seen[row.ID] = true
+			title := strings.TrimSpace(row.Title)
+			if title == "" {
+				title = strings.TrimSpace(row.OriginalTitle)
+			}
+			if title == "" {
+				continue
+			}
+			num := strconv.FormatInt(row.ID, 10)
+			region := "OVERSEAS"
+			if row.OriginalLang == "zh" || row.OriginalLang == "cn" {
+				region = "CN"
+			}
+			dateLabel := ""
+			if len(row.ReleaseDate) >= 10 {
+				if d, err := time.Parse(time.DateOnly, row.ReleaseDate[:10]); err == nil {
+					dateLabel = d.Format("2006年1月2日")
+				}
+			}
+			item := catalog.Item{
+				ID:          "trending-movie-" + num,
+				TMDBID:      row.ID,
+				Title:       title,
+				Movie:       true,
+				Region:      region,
+				Date:        dateLabel,
+				Page:        "https://www.themoviedb.org/movie/" + num + "?language=zh-CN",
+				Poster:      (Artwork{row.ID, row.PosterPath}).URL(),
+				FilmAccess:  "TMDB 本周热门",
+				Popularity:  row.Popularity,
+				Overview:    trimOverview(row.Overview),
+				VoteAverage: roundRating(row.VoteAverage),
+				Year:        parseYearPrefix(row.ReleaseDate),
+			}
+			if posterPath.MatchString(row.BackdropPath) {
+				item.Backdrop = "https://image.tmdb.org/t/p/w1280" + row.BackdropPath
+			}
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}

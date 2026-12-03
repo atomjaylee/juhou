@@ -25,9 +25,11 @@ import (
 )
 
 const (
-	mpSyncInterval      = 5 * time.Minute
-	mpSnapshotID        = "moviepilot-subscribes"
-	mpMaxDetailEpisodes = 5000
+	mpSyncInterval          = 10 * time.Minute
+	mpSubSearchCooldown     = 30 * time.Second
+	mpSnapshotID            = "moviepilot-subscribes"
+	mpMaxDetailEpisodes     = 5000
+	maxEpisodeSearchSites   = 5
 )
 
 type mpViewState struct {
@@ -61,6 +63,7 @@ type mpCachedEpSearch struct {
 
 type mpManager struct {
 	db         *sql.DB
+	config     *configStore
 	httpClient *http.Client
 	now        func() time.Time
 
@@ -78,8 +81,10 @@ type mpManager struct {
 	doubanMu    sync.RWMutex
 	doubanCache map[string]mpDoubanTotalEntry
 
-	epSearchMu sync.Mutex
-	epSearches map[string]mpCachedEpSearch
+	epSearchMu     sync.Mutex
+	epSearchActive bool
+	lastSubSearch  time.Time
+	epSearches     map[string]mpCachedEpSearch
 }
 
 func newMPManager(db *sql.DB, now func() time.Time) *mpManager {
@@ -96,6 +101,12 @@ func newMPManager(db *sql.DB, now func() time.Time) *mpManager {
 	}
 	m.loadCachedSnapshot(context.Background())
 	return m
+}
+
+func (m *mpManager) SetConfigStore(store *configStore) {
+	if m != nil {
+		m.config = store
+	}
 }
 
 func doubanSubCacheKey(sub moviepilot.Subscription) string {
@@ -334,7 +345,19 @@ func (m *mpManager) LoadConfig(ctx context.Context) (moviepilot.Config, string, 
 		}
 	}
 
-	pick := func(dbKey, envKey string) string {
+	var fileCfg moviepilotFileConfig
+	fromFile := false
+	if m.config != nil {
+		fileCfg = m.config.Snapshot().MoviePilot
+		if strings.TrimSpace(fileCfg.URL) != "" || strings.TrimSpace(fileCfg.APIKey) != "" || strings.TrimSpace(fileCfg.Username) != "" || fileCfg.Password != "" {
+			fromFile = true
+		}
+	}
+
+	pick := func(fileVal, dbKey, envKey string) string {
+		if v := strings.TrimSpace(fileVal); v != "" {
+			return v
+		}
 		if v := strings.TrimSpace(stored[dbKey]); v != "" {
 			return v
 		}
@@ -342,11 +365,14 @@ func (m *mpManager) LoadConfig(ctx context.Context) (moviepilot.Config, string, 
 	}
 
 	cfg := moviepilot.Config{
-		BaseURL:  pick("mp_url", "MOVIEPILOT_URL"),
-		APIKey:   pick("mp_api_key", "MOVIEPILOT_API_KEY"),
-		Username: pick("mp_username", "MOVIEPILOT_USERNAME"),
-		Password: stored["mp_password"],
+		BaseURL:  pick(fileCfg.URL, "mp_url", "MOVIEPILOT_URL"),
+		APIKey:   pick(fileCfg.APIKey, "mp_api_key", "MOVIEPILOT_API_KEY"),
+		Username: pick(fileCfg.Username, "mp_username", "MOVIEPILOT_USERNAME"),
+		Password: fileCfg.Password,
 		HTTP:     m.httpClient,
+	}
+	if cfg.Password == "" {
+		cfg.Password = stored["mp_password"]
 	}
 	if cfg.Password == "" {
 		cfg.Password = os.Getenv("MOVIEPILOT_PASSWORD")
@@ -354,7 +380,9 @@ func (m *mpManager) LoadConfig(ctx context.Context) (moviepilot.Config, string, 
 
 	source := ""
 	if cfg.Configured() {
-		if fromDB {
+		if fromFile {
+			source = "file"
+		} else if fromDB {
 			source = "db"
 		} else {
 			source = "env"
@@ -411,6 +439,13 @@ func (m *mpManager) SaveConfig(ctx context.Context, patch mpConfigPatch) error {
 		}
 		if err := tx.Commit(); err != nil {
 			return err
+		}
+		if m.config != nil {
+			if err := m.config.Update(func(c *appConfig) {
+				c.MoviePilot = moviepilotFileConfig{}
+			}); err != nil {
+				return err
+			}
 		}
 		m.mu.Lock()
 		m.subs = nil
@@ -471,7 +506,38 @@ func (m *mpManager) SaveConfig(ctx context.Context, patch mpConfigPatch) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if m.config != nil {
+		nextAPIKey := existing.APIKey
+		nextUser := existing.Username
+		nextPass := existing.Password
+		if patch.ClearSecret {
+			nextAPIKey = ""
+			nextPass = ""
+		}
+		if key := strings.TrimSpace(patch.APIKey); key != "" {
+			nextAPIKey = key
+		}
+		if user := strings.TrimSpace(patch.Username); user != "" {
+			nextUser = user
+		}
+		if patch.Password != "" {
+			nextPass = patch.Password
+		}
+		if err := m.config.Update(func(c *appConfig) {
+			c.MoviePilot = moviepilotFileConfig{
+				URL:      normalizedURL,
+				APIKey:   nextAPIKey,
+				Username: nextUser,
+				Password: nextPass,
+			}
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *mpManager) clientFromConfig(ctx context.Context, override *mpConfigPatch) (*moviepilot.Client, moviepilot.Config, error) {
@@ -544,11 +610,6 @@ func (m *mpManager) SyncNow(ctx context.Context) error {
 		return err
 	}
 
-	downloads, dlErr := client.ListDownloads(syncCtx)
-	if dlErr != nil {
-		log.Printf("moviepilot downloads check: %v", dlErr)
-	}
-
 	lookedUp := 0
 	for _, sub := range subs {
 		if sub.IsMovie() || sub.TotalEpisode > 1 {
@@ -574,9 +635,7 @@ func (m *mpManager) SyncNow(ctx context.Context) error {
 
 	m.mu.Lock()
 	m.subs = subs
-	if dlErr == nil {
-		m.downloads = downloads
-	}
+	m.downloads = nil
 	m.lastSync = checked
 	m.lastErr = ""
 	m.status = "ok"
@@ -1059,6 +1118,28 @@ func registerMoviePilotRoutes(mux *http.ServeMux, mp *mpManager, em *embyManager
 			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "无效的请求格式"})
 			return
 		}
+		nowInstant := mp.now()
+		mp.epSearchMu.Lock()
+		if mp.epSearchActive {
+			mp.epSearchMu.Unlock()
+			writeJSONResponse(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "当前已有检索任务正在进行，请稍后再试"})
+			return
+		}
+		if !mp.lastSubSearch.IsZero() && nowInstant.Sub(mp.lastSubSearch) < mpSubSearchCooldown {
+			wait := int((mpSubSearchCooldown - nowInstant.Sub(mp.lastSubSearch) + time.Second - 1) / time.Second)
+			mp.epSearchMu.Unlock()
+			writeJSONResponse(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "补搜请求过于频繁，请 " + strconv.Itoa(wait) + " 秒后再试（避免远程主机过载）"})
+			return
+		}
+		mp.epSearchActive = true
+		mp.lastSubSearch = nowInstant
+		mp.epSearchMu.Unlock()
+		defer func() {
+			mp.epSearchMu.Lock()
+			mp.epSearchActive = false
+			mp.epSearchMu.Unlock()
+		}()
+
 		client, _, err := mp.clientFromConfig(r.Context(), nil)
 		if err != nil {
 			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
@@ -1356,6 +1437,51 @@ func registerMoviePilotRoutes(mux *http.ServeMux, mp *mpManager, em *embyManager
 			return
 		}
 
+		// Sanitize requested site IDs; never allow unbounded all-site searches that can OOM/freeze remote MoviePilot hosts.
+		var sites []int
+		seenSite := map[int]bool{}
+		for _, id := range reqBody.Sites {
+			if id > 0 && !seenSite[id] {
+				seenSite[id] = true
+				sites = append(sites, id)
+			}
+		}
+		if len(sites) == 0 && reqBody.SubID > 0 {
+			for _, s := range mp.State(r.Context()).Subs {
+				if s.ID == reqBody.SubID && len(s.Sites) > 0 && len(s.Sites) <= maxEpisodeSearchSites {
+					for _, raw := range s.Sites {
+						if id, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && id > 0 && !seenSite[id] {
+							seenSite[id] = true
+							sites = append(sites, id)
+						}
+					}
+					break
+				}
+			}
+		}
+		if len(sites) == 0 {
+			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "为避免远程主机负载过高，请先勾选 1～5 个具体站点再检索（已禁用全站并发检索）"})
+			return
+		}
+		if len(sites) > maxEpisodeSearchSites {
+			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "为避免远程主机负载过高，单次最多同时检索 5 个站点，请减少所选站点后重试"})
+			return
+		}
+
+		mp.epSearchMu.Lock()
+		if mp.epSearchActive {
+			mp.epSearchMu.Unlock()
+			writeJSONResponse(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "当前已有单集检索正在进行，请等待完成后再试"})
+			return
+		}
+		mp.epSearchActive = true
+		mp.epSearchMu.Unlock()
+		defer func() {
+			mp.epSearchMu.Lock()
+			mp.epSearchActive = false
+			mp.epSearchMu.Unlock()
+		}()
+
 		mediaSource, mediaID, title, season, savePath := mp.resolveEpisodeTarget(r.Context(), reqBody.SubID, reqBody.TMDBID, reqBody.MediaSource, reqBody.MediaID, reqBody.Title, reqBody.Season)
 
 		_, cfg, err := mp.clientFromConfig(r.Context(), nil)
@@ -1373,9 +1499,11 @@ func registerMoviePilotRoutes(mux *http.ServeMux, mp *mpManager, em *embyManager
 			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
+		rc := http.NewResponseController(w)
+		_ = rc.SetWriteDeadline(time.Now().Add(65 * time.Second))
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
-		hits, err := searchClient.SearchEpisodeTorrents(ctx, mediaSource, mediaID, season, reqBody.Episode, reqBody.Sites)
+		hits, err := searchClient.SearchEpisodeTorrents(ctx, mediaSource, mediaID, season, reqBody.Episode, sites)
 		if err != nil {
 			writeJSONResponse(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
 			return
@@ -1557,7 +1685,7 @@ func buildMPSubscriptionDetail(ctx context.Context, mp *mpManager, em *embyManag
 	var episodes []mpDetailEpisode
 
 	if matchedCard != nil {
-		annotateCardWithMP(matchedCard, sub)
+		annotateCardWithMP(matchedCard, sub, todayKey)
 		airedMax = matchedCard.AiredMaxEp
 		airedLack = matchedCard.MPAiredLack
 		nextAirLabel = matchedCard.NextAirLabel
@@ -1682,8 +1810,19 @@ func buildMPSubscriptionDetail(ctx context.Context, mp *mpManager, em *embyManag
 		}
 		downloadedSet := map[int]bool{}
 		if len(sub.Note) > 0 {
+			minNote := 0
 			for _, n := range sub.Note {
-				downloadedSet[n] = true
+				if n >= startEp {
+					downloadedSet[n] = true
+					if minNote == 0 || n < minNote {
+						minNote = n
+					}
+				}
+			}
+			if sub.StartEpisode <= 0 && minNote > startEp && sub.DownloadedEpisodes() > len(downloadedSet) {
+				for n := startEp; n < minNote; n++ {
+					downloadedSet[n] = true
+				}
 			}
 		} else if sub.TotalEpisode > 0 {
 			dlCount := sub.DownloadedEpisodes()
@@ -1692,16 +1831,31 @@ func buildMPSubscriptionDetail(ctx context.Context, mp *mpManager, em *embyManag
 			}
 		}
 		if total > 0 && total <= mpMaxDetailEpisodes && startEp <= total {
+			maxHave := 0
+			for n := range downloadedSet {
+				if n >= startEp && n > maxHave {
+					maxHave = n
+				}
+			}
+			for n := range embyEpMap {
+				if n >= startEp && n > maxHave {
+					maxHave = n
+				}
+			}
+			airedLack = 0
+			embyAiredLack = 0
 			for n := startEp; n <= total; n++ {
 				meta := epMeta[n]
-				aired := false
-				if meta.Day != "" {
-					aired = meta.Day <= todayKey
-				} else if airedMax > 0 {
-					aired = n <= airedMax
-				}
+				pastAired := meta.Day != "" && meta.Day < todayKey
+				gapBeforeAcquired := n < maxHave
+				expected := pastAired || gapBeforeAcquired
+				inMP := downloadedSet[n]
 				eep, inEmby := embyEpMap[n]
-				if embyConfigured && aired && !inEmby {
+				aired := expected || inMP || inEmby
+				if expected && !inMP {
+					airedLack++
+				}
+				if embyConfigured && (expected || inMP) && !inEmby {
 					embyAiredLack++
 				}
 				episodes = append(episodes, mpDetailEpisode{
@@ -1711,11 +1865,14 @@ func buildMPSubscriptionDetail(ctx context.Context, mp *mpManager, em *embyManag
 					Runtime:        meta.Runtime,
 					Overview:       meta.Overview,
 					Aired:          aired,
-					Downloaded:     downloadedSet[n],
+					Downloaded:     inMP,
 					Emby:           inEmby,
 					EmbyResolution: eep.Resolution,
 					EmbyZhSub:      eep.HasChineseSub,
 				})
+			}
+			if sub.LackEpisode > 0 && airedLack > sub.LackEpisode {
+				airedLack = sub.LackEpisode
 			}
 			slices.SortFunc(episodes, func(a, b mpDetailEpisode) int {
 				return cmp.Compare(a.Number, b.Number)

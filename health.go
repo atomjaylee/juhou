@@ -31,7 +31,7 @@ func readiness(db *sql.DB, tasks refreshTasks, now func() time.Time) http.Handle
 		drama = append(drama, calendarSource, overseasCalendarSource)
 		drama = append(drama, episodeSources...)
 		streaming = append(streaming, digitalSource, overseasDigitalSource)
-		if tasks[netflixSource.id] != nil {
+		if tasks[netflixSource.id] != nil && !tasks[netflixSource.id].isDisabled() {
 			streaming = append(streaming, netflixSource)
 		}
 		for _, src := range sources {
@@ -54,7 +54,7 @@ func readiness(db *sql.DB, tasks refreshTasks, now func() time.Time) http.Handle
 			page := pageHealth{Name: group.name, Status: "ready"}
 			for index, src := range group.feeds {
 				detail := feedHealth{ID: src.id, Name: src.name, Status: "disabled", Required: index == 0}
-				if tasks[src.id] != nil {
+				if tasks[src.id] != nil && !tasks[src.id].isDisabled() {
 					snap, err := readSnapshot(r.Context(), db, src, instant)
 					if err != nil {
 						detail.Status = "unavailable"

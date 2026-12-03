@@ -47,7 +47,7 @@ func TestEmbyClientAuthLibraryAndEpisodes(t *testing.T) {
 	if err != nil || len(items) != 2 {
 		t.Fatalf("ListLibrary unexpected: %+v err=%v", items, err)
 	}
-	if items[0].TMDBID != 292044 || items[1].Resolution != "4K" || !items[1].HasChineseSub {
+	if items[0].TMDBID != 292044 || items[1].TMDBID != 998877 {
 		t.Fatalf("unexpected parsed items: %+v", items)
 	}
 	eps, err := c.ListSeriesEpisodes(context.Background(), "101")

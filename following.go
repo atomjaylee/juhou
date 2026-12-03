@@ -203,7 +203,7 @@ func buildCardFromMPSub(sub moviepilot.Subscription) card {
 		c.Season = 1
 	}
 	enrichCardMeta(&c)
-	annotateCardWithMP(&c, sub)
+	annotateCardWithMP(&c, sub, "")
 	return c
 }
 
@@ -336,7 +336,7 @@ func buildFollowingView(calendar, overseas, theater snapshot, movieSnaps []snaps
 			if found {
 				c = mc.card
 				bucket = mc.bucket
-				annotateCardWithMP(&c, sub)
+				annotateCardWithMP(&c, sub, todayKey)
 			} else {
 				c = buildCardFromMPSub(sub)
 			}
@@ -399,8 +399,8 @@ func buildFollowingView(calendar, overseas, theater snapshot, movieSnaps []snaps
 			OverseasDigitalStatus: overseasDigital.Status,
 			HiddenWorks:           prefs.hiddenList(),
 		}
-		applyMoviePilotStatus(&view, mp)
-		applyEmbyStatus(&view, es)
+		applyMoviePilotStatus(&view, mp, todayKey)
+		applyEmbyStatus(&view, es, todayKey)
 		return view
 	}
 
@@ -496,7 +496,7 @@ func buildFollowingView(calendar, overseas, theater snapshot, movieSnaps []snaps
 		OverseasDigitalStatus: overseasDigital.Status,
 		HiddenWorks:           prefs.hiddenList(),
 	}
-	applyMoviePilotStatus(&view, mp)
-	applyEmbyStatus(&view, es)
+	applyMoviePilotStatus(&view, mp, todayKey)
+	applyEmbyStatus(&view, es, todayKey)
 	return view
 }

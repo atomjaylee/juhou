@@ -1,14 +1,18 @@
 package main
 
 import (
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -18,7 +22,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,16 +39,73 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-var homeFuncs = template.FuncMap{
-	"thumb": func(raw string) string { return posterProxyURL(raw, true) },
-	"img":   func(raw string) string { return posterProxyURL(raw, false) },
-}
-
 //go:embed web
 var assets embed.FS
+
+var embedAssetHashes = computeEmbedAssetHashes()
+
+func computeEmbedAssetHashes() map[string]string {
+	hashes := map[string]string{}
+	_ = fs.WalkDir(assets, "web", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		data, rerr := assets.ReadFile(p)
+		if rerr != nil {
+			return nil
+		}
+		sum := sha256.Sum256(data)
+		rel := "/" + strings.TrimPrefix(p, "web/")
+		hashes[rel] = hex.EncodeToString(sum[:4])
+		return nil
+	})
+	return hashes
+}
+
+func versionedAssetURL(webDir, assetPath string) string {
+	if assetPath == "" {
+		return ""
+	}
+	if webDir != "" {
+		rel := strings.TrimPrefix(assetPath, "/")
+		if info, err := os.Stat(filepath.Join(webDir, filepath.FromSlash(rel))); err == nil {
+			return assetPath + "?v=" + strconv.FormatInt(info.ModTime().UnixNano(), 36)
+		}
+		return assetPath
+	}
+	if h := embedAssetHashes[assetPath]; h != "" {
+		return assetPath + "?v=" + h
+	}
+	return assetPath
+}
+
+func makeHomeFuncs(webDir string) template.FuncMap {
+	return template.FuncMap{
+		"thumb": func(raw string) string { return posterProxyURL(raw, true) },
+		"img":   func(raw string) string { return posterProxyURL(raw, false) },
+		"asset": func(p string) string { return versionedAssetURL(webDir, p) },
+	}
+}
+
+var homeFuncs = makeHomeFuncs("")
 var home = template.Must(template.New("index.html").Funcs(homeFuncs).ParseFS(assets, "web/index.html"))
 
-const refreshInterval = 10 * time.Minute
+const (
+	refreshInterval         = 30 * time.Minute
+	tmdbRefreshInterval     = 2 * time.Hour
+	trendingRefreshInterval = 6 * time.Hour
+)
+
+func feedRefreshInterval(srcID string) time.Duration {
+	switch srcID {
+	case trendingMovieSource.id:
+		return trendingRefreshInterval
+	case calendarSource.id, overseasCalendarSource.id, digitalSource.id, overseasDigitalSource.id, netflixSource.id:
+		return tmdbRefreshInterval
+	default:
+		return refreshInterval
+	}
+}
 
 type source struct {
 	id, name, url string
@@ -53,6 +116,8 @@ type source struct {
 var digitalSource = source{id: "tmdb-digital", name: "TMDB 数字发行", url: tmdb.DigitalSource}
 
 var overseasDigitalSource = source{id: "tmdb-digital-overseas", name: "TMDB 海外数字发行", url: tmdb.DigitalSource}
+
+var trendingMovieSource = source{id: "tmdb-trending-movies", name: "TMDB 本周热门电影", url: tmdb.DigitalSource}
 
 var calendarSource = source{id: "tmdb-calendar", name: "TMDB 排期", url: tmdb.CalendarSource}
 
@@ -106,6 +171,7 @@ func openDB(path string) (*sql.DB, error) {
 			db.Close()
 			return nil, fmt.Errorf("enable SQLite WAL (mode %q): %v", mode, err)
 		}
+		_, _ = db.Exec(`PRAGMA synchronous=NORMAL`)
 		db.SetMaxOpenConns(4)
 	}
 	if err := setupDB(db); err != nil {
@@ -206,7 +272,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id && src.id != overseasCalendarSource.id && src.id != digitalSource.id && src.id != overseasDigitalSource.id && src.id != netflixSource.id {
+	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id && src.id != overseasCalendarSource.id && src.id != digitalSource.id && src.id != overseasDigitalSource.id && src.id != trendingMovieSource.id && src.id != netflixSource.id {
 		err = errors.New("empty source snapshot")
 	}
 	var partial *catalog.PartialError
@@ -214,6 +280,7 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	if err != nil && (!isPartial || len(items) == 0) {
 		_, saveErr := db.ExecContext(ctx, `INSERT INTO source_snapshot (id, failed) VALUES (?, 1)
 			ON CONFLICT(id) DO UPDATE SET failed = 1`, src.id)
+		invalidateSnapshotCache(db, src.id)
 		return errors.Join(err, saveErr)
 	}
 	checked := now()
@@ -281,10 +348,70 @@ func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Con
 	}
 	_, saveErr := db.ExecContext(ctx, `INSERT INTO source_snapshot (id, last_success, payload, failed) VALUES (?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = excluded.failed`, src.id, checked.UTC().Format(time.RFC3339), string(payload), state)
+	invalidateSnapshotCache(db, src.id)
 	return errors.Join(err, saveErr)
 }
 
+type snapshotCacheKey struct {
+	db *sql.DB
+	id string
+}
+
+type cachedSnapshotEntry struct {
+	hasLast     bool
+	lastSuccess time.Time
+	failed      int
+	items       []catalog.Item
+}
+
+var (
+	snapCacheMu sync.RWMutex
+	snapCache   = map[snapshotCacheKey]cachedSnapshotEntry{}
+)
+
+func invalidateSnapshotCache(db *sql.DB, id string) {
+	if db == nil {
+		return
+	}
+	snapCacheMu.Lock()
+	delete(snapCache, snapshotCacheKey{db: db, id: id})
+	snapCacheMu.Unlock()
+}
+
+func buildSnapshotFromEntry(src source, entry cachedSnapshotEntry, now time.Time) snapshot {
+	s := snapshot{Source: src.url, Status: "pending"}
+	if entry.hasLast {
+		t := entry.lastSuccess
+		s.LastSuccess = &t
+		s.Status = "ok"
+		if now.Sub(t) > 2*feedRefreshInterval(src.id) {
+			s.Status = "stale"
+		}
+	}
+	if entry.failed == 1 {
+		s.Status = "stale"
+	} else if entry.failed == 2 && s.Status == "ok" {
+		s.Status = "partial"
+	}
+	items := make([]catalog.Item, 0, len(entry.items))
+	for _, item := range entry.items {
+		if item.Movie || (!item.ExcludedDrama && !rules.Excluded(src.id+"/"+item.ID)) {
+			items = append(items, item)
+		}
+	}
+	s.Items = items
+	return s
+}
+
 func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (snapshot, error) {
+	key := snapshotCacheKey{db: db, id: src.id}
+	snapCacheMu.RLock()
+	cached, ok := snapCache[key]
+	snapCacheMu.RUnlock()
+	if ok {
+		return buildSnapshotFromEntry(src, cached, now), nil
+	}
+
 	s := snapshot{Source: src.url, Status: "pending", Items: []catalog.Item{}}
 	var last sql.NullString
 	var payload string
@@ -296,33 +423,25 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 	if err != nil {
 		return s, err
 	}
+	entry := cachedSnapshotEntry{failed: failed}
 	if last.Valid {
 		t, err := time.Parse(time.RFC3339, last.String)
 		if err != nil {
 			return s, err
 		}
-		s.LastSuccess = &t
-		s.Status = "ok"
-		if now.Sub(t) > 2*refreshInterval {
-			s.Status = "stale"
-		}
+		entry.hasLast = true
+		entry.lastSuccess = t
 	}
-	if failed == 1 {
-		s.Status = "stale"
-	} else if failed == 2 && s.Status == "ok" {
-		s.Status = "partial"
-	}
-	if err := json.Unmarshal([]byte(payload), &s.Items); err != nil {
+	if err := json.Unmarshal([]byte(payload), &entry.items); err != nil {
 		return s, err
 	}
-	items := s.Items[:0]
-	for _, item := range s.Items {
-		if item.Movie || (!item.ExcludedDrama && !rules.Excluded(src.id+"/"+item.ID)) {
-			items = append(items, item)
-		}
+	snapCacheMu.Lock()
+	if len(snapCache) > 256 {
+		clear(snapCache)
 	}
-	s.Items = items
-	return s, nil
+	snapCache[key] = entry
+	snapCacheMu.Unlock()
+	return buildSnapshotFromEntry(src, entry, now), nil
 }
 
 func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler {
@@ -342,12 +461,19 @@ func handlerWithAll(db *sql.DB, now func() time.Time, tasks refreshTasks, poster
 }
 
 func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, posters *posterCache, webDir string, mp *mpManager, em *embyManager) http.Handler {
+	return handlerWithSettings(db, now, tasks, posters, webDir, mp, em, nil)
+}
+
+func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, posters *posterCache, webDir string, mp *mpManager, em *embyManager, settings *settingsService) http.Handler {
 	mux := http.NewServeMux()
 	if mp == nil {
 		mp = newMPManager(db, now)
 	}
 	if em == nil {
 		em = newEmbyManager(db, now)
+	}
+	if settings == nil {
+		settings = &settingsService{tasks: tasks, mp: mp, em: em}
 	}
 	var static fs.FS
 	if webDir != "" {
@@ -356,14 +482,24 @@ func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 		static, _ = fs.Sub(assets, "web")
 	}
 	fileServer := http.FileServer(http.FS(static))
-	for _, path := range []string{"/style.css", "/showtime.css", "/drama-mark.svg", "/manifest.webmanifest", "/posters.js", "/refresh.js", "/app.js", "/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png", "/logos/netflix.png"} {
+	for _, path := range []string{
+		"/style.css", "/showtime.css", "/drama-mark.svg", "/manifest.webmanifest",
+		"/posters.js", "/refresh.js", "/app.js",
+		"/fonts/source-serif-4-latin.woff2", "/fonts/plus-jakarta-sans-latin.woff2",
+		"/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png", "/logos/netflix.png",
+	} {
 		if webDir != "" {
 			mux.Handle("GET "+path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Cache-Control", "no-store")
 				fileServer.ServeHTTP(w, r)
 			}))
 		} else {
-			mux.Handle("GET "+path, fileServer)
+			mux.Handle("GET "+path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("v") != "" {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				fileServer.ServeHTTP(w, r)
+			}))
 		}
 	}
 	if posters != nil {
@@ -373,7 +509,12 @@ func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	mux.Handle("POST /prefs", prefsHandler(db, now))
 	registerMoviePilotRoutes(mux, mp, em)
 	registerEmbyRoutes(mux, em, mp)
-	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em))
+	registerSettingsRoutes(mux, settings)
+	registerAuthRoutes(mux, settings.config)
+	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/?view=settings", http.StatusFound)
+	})
+	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em, settings.tmdb))
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))
 	mux.Handle("POST /refresh", refreshHandler(tasks, now))
 	mux.HandleFunc("GET /readyz", readiness(db, tasks, now))
@@ -426,7 +567,9 @@ func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 		var view pageView
 		movies := r.URL.Query().Get("tab") == "movies"
 		viewParam := r.URL.Query().Get("view")
-		if viewParam == "following" {
+		if viewParam == "settings" {
+			view = buildSettingsView(r.Context(), settings, mp.State(r.Context()), em.State(r.Context()))
+		} else if viewParam == "following" {
 			calendar, ok := load(w, r, calendarSource, instant)
 			if !ok {
 				return
@@ -484,10 +627,10 @@ func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			if !ok {
 				return
 			}
-			if tasks != nil && tasks[calendarSource.id] == nil {
+			if tasks != nil && (tasks[calendarSource.id] == nil || tasks[calendarSource.id].isDisabled()) {
 				calendar.Status = "disabled"
 			}
-			if tasks != nil && tasks[overseasCalendarSource.id] == nil {
+			if tasks != nil && (tasks[overseasCalendarSource.id] == nil || tasks[overseasCalendarSource.id].isDisabled()) {
 				overseas.Status = "disabled"
 			}
 			if viewParam == "premieres" {
@@ -495,12 +638,21 @@ func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			} else {
 				view = buildDramaUpdates(snapshots, calendar, overseas, live, instant, r.URL.Query().Get("date"), r.URL.Query().Get("scope"))
 			}
-		} else if r.URL.Query().Get("section") != "streaming" {
+		} else if r.URL.Query().Get("section") == "theater" {
 			s, ok := load(w, r, theaterSource, instant)
 			if !ok {
 				return
 			}
 			view = buildTheater(s, instant)
+		} else if r.URL.Query().Get("section") == "trending" {
+			s, ok := load(w, r, trendingMovieSource, instant)
+			if !ok {
+				return
+			}
+			if tasks != nil && (tasks[trendingMovieSource.id] == nil || tasks[trendingMovieSource.id].isDisabled()) {
+				s.Status = "disabled"
+			}
+			view = buildTrendingMovies(s, instant)
 		} else {
 			var snapshots []snapshot
 			for _, src := range sources {
@@ -514,34 +666,42 @@ func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			if !ok {
 				return
 			}
-			if tasks != nil && tasks[digitalSource.id] == nil {
+			if tasks != nil && (tasks[digitalSource.id] == nil || tasks[digitalSource.id].isDisabled()) {
 				digital.Status = "disabled"
 			}
 			overseasDigital, ok := load(w, r, overseasDigitalSource, instant)
 			if !ok {
 				return
 			}
-			if tasks != nil && tasks[overseasDigitalSource.id] == nil {
+			if tasks != nil && (tasks[overseasDigitalSource.id] == nil || tasks[overseasDigitalSource.id].isDisabled()) {
 				overseasDigital.Status = "disabled"
 			}
 			var netflixSnaps []snapshot
-			if tasks == nil || tasks[netflixSource.id] != nil {
+			if tasks == nil || (tasks[netflixSource.id] != nil && !tasks[netflixSource.id].isDisabled()) {
 				netflix, ok := load(w, r, netflixSource, instant)
 				if !ok {
 					return
 				}
 				netflixSnaps = append(netflixSnaps, netflix)
 			}
-			view = buildStreamingWithOverseas(snapshots, digital, overseasDigital, instant, r.URL.Query().Get("date"), netflixSnaps...)
+			if r.URL.Query().Get("section") == "streaming" {
+				view = buildStreamingWithOverseas(snapshots, digital, overseasDigital, instant, r.URL.Query().Get("date"), netflixSnaps...)
+			} else {
+				view = buildMovieRadar(snapshots, digital, overseasDigital, instant, netflixSnaps...)
+			}
 		}
-		if !view.Following {
-			applyMoviePilotStatus(&view, mp.State(r.Context()))
-			applyEmbyStatus(&view, em.State(r.Context()))
+		if !view.Following && !view.Settings {
+			todayKey := instant.In(catalog.Beijing).Format(time.DateOnly)
+			applyMoviePilotStatus(&view, mp.State(r.Context()), todayKey)
+			applyEmbyStatus(&view, em.State(r.Context()), todayKey)
 		}
-		applyUserPrefs(&view, prefs)
+		if !view.Settings {
+			applyUserPrefs(&view, prefs)
+		}
+		applyPanSearchURL(&view, "")
 		tmpl := home
 		if webDir != "" {
-			parsed, err := template.New("index.html").Funcs(homeFuncs).ParseFiles(filepath.Join(webDir, "index.html"))
+			parsed, err := template.New("index.html").Funcs(makeHomeFuncs(webDir)).ParseFiles(filepath.Join(webDir, "index.html"))
 			if err != nil {
 				log.Printf("parse dev template: %v", err)
 				http.Error(w, "template error", http.StatusInternalServerError)
@@ -554,16 +714,103 @@ func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			log.Printf("render homepage: %v", err)
 		}
 	})
-	return mux
+	return gzipMiddleware(authMiddleware(settings.config, mux))
+}
+
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.DefaultCompression)
+		return w
+	},
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gz          *gzip.Writer
+	wroteHeader bool
+	compress    bool
+}
+
+func (g *gzipResponseWriter) Unwrap() http.ResponseWriter {
+	return g.ResponseWriter
+}
+
+func shouldCompressContentType(ct string) bool {
+	ct = strings.ToLower(ct)
+	for _, prefix := range []string{"text/html", "text/css", "application/javascript", "text/javascript", "application/json", "image/svg+xml"} {
+		if strings.HasPrefix(ct, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *gzipResponseWriter) WriteHeader(code int) {
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	if code != http.StatusNoContent && code != http.StatusNotModified && g.Header().Get("Content-Encoding") == "" && shouldCompressContentType(g.Header().Get("Content-Type")) {
+		g.compress = true
+		g.Header().Del("Content-Length")
+		g.Header().Set("Content-Encoding", "gzip")
+		g.Header().Add("Vary", "Accept-Encoding")
+		gz := gzipWriterPool.Get().(*gzip.Writer)
+		gz.Reset(g.ResponseWriter)
+		g.gz = gz
+	}
+	g.ResponseWriter.WriteHeader(code)
+}
+
+func (g *gzipResponseWriter) Write(p []byte) (int, error) {
+	if !g.wroteHeader {
+		if g.Header().Get("Content-Type") == "" {
+			g.Header().Set("Content-Type", http.DetectContentType(p))
+		}
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.compress && g.gz != nil {
+		return g.gz.Write(p)
+	}
+	return g.ResponseWriter.Write(p)
+}
+
+func (g *gzipResponseWriter) Close() {
+	if g.gz != nil {
+		_ = g.gz.Close()
+		g.gz.Reset(io.Discard)
+		gzipWriterPool.Put(g.gz)
+		g.gz = nil
+	}
+}
+
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead || r.URL.Path == "/img" || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		gw := &gzipResponseWriter{ResponseWriter: w}
+		defer gw.Close()
+		next.ServeHTTP(gw, r)
+	})
 }
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:18081", "HTTP listen address")
 	path := flag.String("db", "juhou.db", "SQLite database path")
+	configPath := flag.String("config", os.Getenv("JUHOU_CONFIG"), "JSON configuration file path")
 	rulePath := flag.String("rules", os.Getenv("JUHOU_RULES"), "optional verified rules JSON")
 	dev := flag.Bool("dev", os.Getenv("JUHOU_DEV") == "1", "serve web/ templates and static files directly from disk")
 	flag.Parse()
 
+	if strings.TrimSpace(*configPath) == "" && *path != ":memory:" {
+		*configPath = filepath.Join(filepath.Dir(*path), "config.json")
+	}
+	cfgStore, err := loadConfigStore(*configPath)
+	if err != nil {
+		log.Fatalf("load config %s: %v", *configPath, err)
+	}
 	if err := rules.Load(*rulePath); err != nil {
 		log.Fatalf("load verified rules: %v", err)
 	}
@@ -579,41 +826,49 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 15 * time.Second}
-	artwork := tmdb.Client{Token: strings.TrimSpace(os.Getenv("TMDB_READ_TOKEN")), HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	initialToken, _ := cfgStore.EffectiveTMDBToken()
+	artwork := tmdb.Client{Token: initialToken, HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	feeds := append(append(slices.Clone(sources), theaterSource), episodeSources...)
-	if os.Getenv("ENABLE_NETFLIX_TUDUM") == "1" {
-		us := netflixSource
-		us.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
-			return fetchNetflix(ctx, c, &artwork, now)
-		}
-		feeds = append(feeds, us)
+	us := netflixSource
+	us.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
+		return fetchNetflix(ctx, c, &artwork, now)
 	}
-	if artwork.Token != "" {
-		src := calendarSource
-		src.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
-			return artwork.Calendar(ctx, now)
-		}
-		feeds = append(feeds, src)
-		overseas := overseasCalendarSource
-		overseas.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
-			return artwork.OverseasCalendar(ctx, now)
-		}
-		feeds = append(feeds, overseas)
-		digital := digitalSource
-		digital.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
-			items, err := artwork.DigitalMovies(ctx, now)
-			if err != nil {
-				return nil, err
-			}
-			return verifyDigitalMovies(ctx, c, items, now)
-		}
-		feeds = append(feeds, digital)
-		overseasDigital := overseasDigitalSource
-		overseasDigital.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
-			return artwork.OverseasDigitalMovies(ctx, now)
-		}
-		feeds = append(feeds, overseasDigital)
+	feeds = append(feeds, us)
+
+	calSrc := calendarSource
+	calSrc.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
+		return artwork.Calendar(ctx, now)
 	}
+	feeds = append(feeds, calSrc)
+
+	overseasSrc := overseasCalendarSource
+	overseasSrc.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
+		return artwork.OverseasCalendar(ctx, now)
+	}
+	feeds = append(feeds, overseasSrc)
+
+	digitalSrc := digitalSource
+	digitalSrc.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
+		items, err := artwork.DigitalMovies(ctx, now)
+		if err != nil {
+			return nil, err
+		}
+		return verifyDigitalMovies(ctx, c, items, now)
+	}
+	feeds = append(feeds, digitalSrc)
+
+	overseasDigitalSrc := overseasDigitalSource
+	overseasDigitalSrc.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
+		return artwork.OverseasDigitalMovies(ctx, now)
+	}
+	feeds = append(feeds, overseasDigitalSrc)
+
+	trendingMovieSrc := trendingMovieSource
+	trendingMovieSrc.fetch = func(ctx context.Context, _ *http.Client, _ time.Time) ([]catalog.Item, error) {
+		return artwork.TrendingMovies(ctx)
+	}
+	feeds = append(feeds, trendingMovieSrc)
+
 	done := make(chan struct{}, len(feeds))
 	active := make(chan struct{}, 2)
 	tasks := make(refreshTasks, len(feeds))
@@ -621,6 +876,15 @@ func main() {
 		task := newRefreshTask(time.Now())
 		task.name = src.name
 		task.optional = isOptionalFeed(src.id)
+		task.interval = feedRefreshInterval(src.id)
+		switch src.id {
+		case calendarSource.id, overseasCalendarSource.id, digitalSource.id, overseasDigitalSource.id, trendingMovieSource.id:
+			task.enabled = artwork.HasToken
+		case netflixSource.id:
+			task.enabled = func() bool {
+				return os.Getenv("ENABLE_NETFLIX_TUDUM") == "1"
+			}
+		}
 		tasks[src.id] = task
 		go func() {
 			defer func() { done <- struct{}{} }()
@@ -667,9 +931,19 @@ func main() {
 	}
 
 	mp := newMPManager(db, time.Now)
+	mp.SetConfigStore(cfgStore)
 	em := newEmbyManager(db, time.Now)
+	em.SetConfigStore(cfgStore)
 	go mp.Start(ctx)
 	go em.Start(ctx, mp)
+
+	settings := &settingsService{
+		config: cfgStore,
+		tmdb:   &artwork,
+		tasks:  tasks,
+		mp:     mp,
+		em:     em,
+	}
 
 	cacheDir := filepath.Join(filepath.Dir(*path), "poster-cache")
 	if *path == ":memory:" {
@@ -680,7 +954,9 @@ func main() {
 		webDir = "web"
 		log.Printf("dev mode enabled: serving templates and assets directly from %s/", webDir)
 	}
-	srv := &http.Server{Addr: *addr, Handler: handlerWithServices(db, time.Now, tasks, newPosterCache(cacheDir, nil), webDir, mp, em), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	posters := newPosterCache(cacheDir, nil)
+	go posters.StartCleanup(ctx)
+	srv := &http.Server{Addr: *addr, Handler: handlerWithSettings(db, time.Now, tasks, posters, webDir, mp, em, settings), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
 	log.Printf("listening on %s", *addr)

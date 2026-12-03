@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/moviepilot"
 )
 
 func TestEmbyConfigMaskingAndThreeWayReconciliation(t *testing.T) {
@@ -191,5 +192,145 @@ func TestEmbyConfigMaskingAndThreeWayReconciliation(t *testing.T) {
 	h.ServeHTTP(wDisc, reqDisc)
 	if wDisc.Code != 200 || !strings.Contains(wDisc.Body.String(), `"configured":false`) {
 		t.Fatalf("disconnect failed: %d %s", wDisc.Code, wDisc.Body.String())
+	}
+}
+
+func TestEmbySyncSkipsFullScanWhenCountsUnchanged(t *testing.T) {
+	itemsCalls := 0
+	countsCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/emby/System/Info":
+			_, _ = w.Write([]byte(`{"ServerName":"Ora","Version":"4.8.10.0","Id":"srv1"}`))
+		case "/emby/Items/Counts":
+			countsCalls++
+			_, _ = w.Write([]byte(`{"SeriesCount":1,"MovieCount":1,"EpisodeCount":12}`))
+		case "/emby/Items":
+			itemsCalls++
+			_, _ = w.Write([]byte(`{"TotalRecordCount":2,"Items":[
+				{"Id":"s1","Name":"测试剧集","Type":"Series","ProductionYear":2026,"ProviderIds":{"Tmdb":"1001"}},
+				{"Id":"m1","Name":"测试电影","Type":"Movie","ProductionYear":2026,"ProviderIds":{"Tmdb":"2002"}}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatalf("openDB: %v", err)
+	}
+	defer db.Close()
+
+	cur := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	em := newEmbyManager(db, func() time.Time { return cur })
+	em.httpClient = srv.Client()
+	if err := em.SaveConfig(context.Background(), embyConfigPatch{URL: srv.URL, APIKey: "tok"}); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+
+	// First sync fetches full library once.
+	if err := em.SyncNow(context.Background(), nil); err != nil {
+		t.Fatalf("first SyncNow: %v", err)
+	}
+	if itemsCalls != 1 || countsCalls != 1 {
+		t.Fatalf("after first sync: itemsCalls=%d countsCalls=%d", itemsCalls, countsCalls)
+	}
+
+	// Second sync 30 minutes later with unchanged counts skips /emby/Items completely.
+	cur = cur.Add(30 * time.Minute)
+	if err := em.SyncNow(context.Background(), nil); err != nil {
+		t.Fatalf("second SyncNow: %v", err)
+	}
+	if itemsCalls != 1 || countsCalls != 2 {
+		t.Fatalf("expected second sync to skip full library scan: itemsCalls=%d countsCalls=%d", itemsCalls, countsCalls)
+	}
+}
+
+func TestEmbySyncFollowingTargetedRefresh(t *testing.T) {
+	fullItemsCalls := 0
+	recentCalls := 0
+	tmdbLookupCalls := 0
+	epCalls := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/emby/System/Info":
+			_, _ = w.Write([]byte(`{"ServerName":"Ora","Version":"4.8.10.0","Id":"srv1"}`))
+		case "/emby/Items/Counts":
+			_, _ = w.Write([]byte(`{"SeriesCount":2,"MovieCount":999,"EpisodeCount":20}`))
+		case "/emby/Items":
+			if q := r.URL.Query().Get("AnyProviderIdEquals"); q == "tmdb.3003" {
+				tmdbLookupCalls++
+				_, _ = w.Write([]byte(`{"Items":[{"Id":"s2","Name":"新追剧","Type":"Series","ProductionYear":2026,"ProviderIds":{"Tmdb":"3003"}}]}`))
+				return
+			}
+			if r.URL.Query().Get("SortBy") == "DateCreated" {
+				recentCalls++
+				_, _ = w.Write([]byte(`{"Items":[{"Id":"m9","Name":"刚入库新片","Type":"Movie","ProductionYear":2026,"ProviderIds":{"Tmdb":"9009"}}]}`))
+				return
+			}
+			fullItemsCalls++
+			_, _ = w.Write([]byte(`{"TotalRecordCount":1,"Items":[
+				{"Id":"s1","Name":"老剧","Type":"Series","ProductionYear":2026,"ProviderIds":{"Tmdb":"1001"}}
+			]}`))
+		case "/emby/Shows/s1/Episodes":
+			epCalls["s1"]++
+			_, _ = w.Write([]byte(`{"Items":[
+				{"Id":"e1","SeriesId":"s1","ParentIndexNumber":1,"IndexNumber":1},
+				{"Id":"e2","SeriesId":"s1","ParentIndexNumber":1,"IndexNumber":2}
+			]}`))
+		case "/emby/Shows/s2/Episodes":
+			epCalls["s2"]++
+			_, _ = w.Write([]byte(`{"Items":[
+				{"Id":"e3","SeriesId":"s2","ParentIndexNumber":1,"IndexNumber":1}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatalf("openDB: %v", err)
+	}
+	defer db.Close()
+
+	cur := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	em := newEmbyManager(db, func() time.Time { return cur })
+	em.httpClient = srv.Client()
+	if err := em.SaveConfig(context.Background(), embyConfigPatch{URL: srv.URL, APIKey: "tok"}); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+
+	// Initial full sync seeds s1.
+	subs := []moviepilot.Subscription{
+		{ID: 1, Name: "老剧", Type: "电视剧", TMDBID: 1001, Season: 1, TotalEpisode: 10, LackEpisode: 8, CompletedEp: 2},
+	}
+	if err := em.SyncNow(context.Background(), subs); err != nil {
+		t.Fatalf("initial SyncNow: %v", err)
+	}
+	if fullItemsCalls != 1 || epCalls["s1"] != 1 {
+		t.Fatalf("initial sync unexpected: full=%d ep=%v", fullItemsCalls, epCalls)
+	}
+
+	// Now user adds a new subscription (TMDB 3003); SyncFollowing discovers s2 via TMDB lookup
+	// and fetches s2 episodes WITHOUT triggering another full /emby/Items scan or re-fetching synced s1.
+	subs = append(subs, moviepilot.Subscription{
+		ID: 2, Name: "新追剧", Type: "电视剧", TMDBID: 3003, Season: 1, TotalEpisode: 12, LackEpisode: 11, CompletedEp: 1,
+	})
+	if err := em.SyncFollowing(context.Background(), subs); err != nil {
+		t.Fatalf("SyncFollowing: %v", err)
+	}
+	if fullItemsCalls != 1 {
+		t.Fatalf("expected SyncFollowing to skip full library scan, got fullItemsCalls=%d", fullItemsCalls)
+	}
+	if recentCalls != 1 || tmdbLookupCalls != 1 || epCalls["s2"] != 1 || epCalls["s1"] != 1 {
+		t.Fatalf("unexpected targeted calls: recent=%d tmdbLookup=%d epCalls=%v", recentCalls, tmdbLookupCalls, epCalls)
+	}
+	st := em.State(context.Background())
+	if len(st.EpisodesBySeries["s2"]) != 1 || st.MovieCount != 1 {
+		t.Fatalf("expected s2 episodes and newly imported movie cached, got movies=%d eps=%+v", st.MovieCount, st.EpisodesBySeries)
 	}
 }

@@ -1,0 +1,19 @@
+services:
+  juhou:
+    build: .
+    image: juhou:latest
+    container_name: juhou
+    restart: unless-stopped
+    ports:
+      # 默认仅绑定本机回环地址；如需局域网访问请改为 "18081:8080" 并自行做好鉴权
+      - "127.0.0.1:18081:8080"
+    volumes:
+      # 映射同级 ./config 目录，持久化保存 config.json、juhou.db 和 poster-cache/
+      # Linux 宿主机如遇权限不足，请先执行: mkdir -p ./config && chown -R 65532:65532 ./config
+      - ./config:/config
+    environment:
+      - TZ=Asia/Shanghai
+      # 可选：也可直接在网页「设置」页面中配置 TMDB / MoviePilot / Emby 并热生效
+      # - TMDB_READ_TOKEN=
+      # - ENABLE_NETFLIX_TUDUM=0
+    mem_limit: 512m

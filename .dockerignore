@@ -17,6 +17,9 @@
 !search.go
 !moviepilot.go
 !emby.go
+!config.go
+!settings.go
+!auth.go
 !internal/
 !internal/**
 !web/

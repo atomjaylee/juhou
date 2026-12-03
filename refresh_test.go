@@ -69,7 +69,8 @@ func TestManualRefreshWakesScopedTaskWithoutOverlap(t *testing.T) {
 	}
 	awaitRun()
 	finish <- nil
-	if s := awaitRevision(1); s.NextSeconds < 599 || s.NextSeconds > 600 {
+	wantSec := int(refreshInterval.Seconds())
+	if s := awaitRevision(1); s.NextSeconds < wantSec-1 || s.NextSeconds > wantSec {
 		t.Fatalf("wrong automatic countdown: %+v", s)
 	}
 	if w := request(http.MethodPost, "http://evil.test", "1"); w.Code != http.StatusForbidden {
@@ -86,7 +87,7 @@ func TestManualRefreshWakesScopedTaskWithoutOverlap(t *testing.T) {
 		t.Fatalf("running status changed: %+v", s)
 	}
 	finish <- errors.New("upstream unavailable")
-	if s := awaitRevision(2); !s.Failed || s.NextSeconds < 1199 || s.NextSeconds > 1200 {
+	if s := awaitRevision(2); !s.Failed || s.NextSeconds < 2*wantSec-1 || s.NextSeconds > 2*wantSec {
 		t.Fatalf("failure backoff not reported: %+v", s)
 	}
 	if s := status(http.MethodPost); s.Running || s.WaitSeconds == 0 || unrelated.queued {

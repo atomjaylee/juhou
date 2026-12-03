@@ -2,4 +2,6 @@
 /*.db
 /*.db-*
 /poster-cache/
+/config/
+/config.json
 /.env

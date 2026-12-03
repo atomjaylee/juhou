@@ -170,7 +170,7 @@ func TestTitleFallbackDetailStatusAndUpdate(t *testing.T) {
 				"lack_episode": 19,
 				"state": "` + subState + `",
 				"resolution": "` + subRes + `",
-				"note": [1, 2]
+				"note": [1, 3]
 			}]`))
 		case r.URL.Path == "/api/v1/subscribe/" && r.Method == http.MethodPut:
 			subRes = "1080p"
@@ -198,7 +198,7 @@ func TestTitleFallbackDetailStatusAndUpdate(t *testing.T) {
 
 	h := handlerWithAll(db, clock, nil, newPosterCache("", nil), "", mp)
 
-	// Calendar / should reconcile tmdbid=0 subscription by title+season and show 缺 1 集 (E03 aired on 12-02, only [1,2] in note)
+	// Calendar / should reconcile tmdbid=0 subscription by title+season and show 缺 1 集 (E02 aired on 12-01, only [1,3] in note)
 	wCal := httptest.NewRecorder()
 	h.ServeHTTP(wCal, httptest.NewRequest(http.MethodGet, "/?date=2026-12-02", nil))
 	if wCal.Code != 200 || !strings.Contains(wCal.Body.String(), "缺 1 集") {
@@ -223,8 +223,8 @@ func TestTitleFallbackDetailStatusAndUpdate(t *testing.T) {
 	if !det.OK || det.TMDBID != 274660 || det.AiredLack != 1 || len(det.Episodes) != 21 {
 		t.Fatalf("unexpected detail payload: %+v", det)
 	}
-	if !det.Episodes[2].Aired || det.Episodes[2].Downloaded {
-		t.Fatalf("expected E03 aired=true downloaded=false, got %+v", det.Episodes[2])
+	if !det.Episodes[1].Aired || det.Episodes[1].Downloaded {
+		t.Fatalf("expected E02 aired=true downloaded=false, got %+v", det.Episodes[1])
 	}
 
 	// Status toggle
@@ -482,5 +482,59 @@ func TestBuildMPSubscriptionDetailLongRunningAnime(t *testing.T) {
 	}
 	if eps[1119].Number != 1120 || !eps[1119].Downloaded {
 		t.Fatalf("expected ep 1120 downloaded, got %+v", eps[1119])
+	}
+}
+
+func TestMissingEpisodeDetectionRules(t *testing.T) {
+	todayKey := "2026-12-03"
+	seasonEps := []catalog.Episode{
+		{Number: 1, Day: "2026-11-28"},
+		{Number: 2, Day: "2026-11-28"},
+		{Number: 3, Day: "2026-11-29"},
+		{Number: 4, Day: "2026-11-29"},
+		{Number: 5, Day: "2026-11-30"},
+		{Number: 6, Day: "2026-11-30"},
+		{Number: 7, Day: "2026-12-01"},
+		{Number: 8, Day: "2026-12-01"},
+		{Number: 9, Day: "2026-12-02"},
+		{Number: 10, Day: "2026-12-02"},
+		{Number: 11, Day: "2026-12-03"}, // scheduled today, not yet missing
+		{Number: 12, Day: "2026-12-03"}, // scheduled today, not yet missing
+	}
+
+	// 1. All episodes before today downloaded; today's E11-E12 pending -> NOT missing.
+	c1 := card{Item: catalog.Item{Season: 1, SeasonEpisodes: seasonEps}, AiredMaxEp: 12}
+	annotateCardWithMP(&c1, moviepilot.Subscription{
+		ID: 1, TotalEpisode: 30, LackEpisode: 20, Note: []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
+	}, todayKey)
+	if c1.MPAiredLack != 0 {
+		t.Fatalf("today's pending episodes must not be marked missing, got MPAiredLack=%d", c1.MPAiredLack)
+	}
+
+	// 2. Updated to E12, but E10 is missing (mid-season gap, even without TMDB dates) -> missing 1.
+	c2 := card{Item: catalog.Item{Season: 1}}
+	annotateCardWithMP(&c2, moviepilot.Subscription{
+		ID: 2, TotalEpisode: 30, LackEpisode: 19, Note: []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12},
+	}, todayKey)
+	if c2.MPAiredLack != 1 {
+		t.Fatalf("mid-season gap (E10 missing up to E12) should report 1, got %d", c2.MPAiredLack)
+	}
+
+	// 3. Yesterday's E09-E10 missed while today's E11-E12 pending -> missing 2 (not 4).
+	c3 := card{Item: catalog.Item{Season: 1, SeasonEpisodes: seasonEps}, AiredMaxEp: 12}
+	annotateCardWithMP(&c3, moviepilot.Subscription{
+		ID: 3, TotalEpisode: 30, LackEpisode: 22, Note: []int{1, 2, 3, 4, 5, 6, 7, 8},
+	}, todayKey)
+	if c3.MPAiredLack != 2 {
+		t.Fatalf("expected only yesterday's E09-E10 missing (2), got %d", c3.MPAiredLack)
+	}
+
+	// 4. Mid-series subscription where note only tracks 90..95 and earlier 1..89 were already completed -> NOT missing.
+	c4 := card{Item: catalog.Item{Season: 1}}
+	annotateCardWithMP(&c4, moviepilot.Subscription{
+		ID: 4, TotalEpisode: 200, LackEpisode: 105, Note: []int{90, 91, 92, 93, 94, 95},
+	}, todayKey)
+	if c4.MPAiredLack != 0 {
+		t.Fatalf("pre-existing episodes before note start must not be marked missing, got %d", c4.MPAiredLack)
 	}
 }

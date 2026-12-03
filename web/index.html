@@ -2,60 +2,159 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#FAF9F5">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="剧候">
-  <title>剧候 · {{if .Movies}}电影{{else if .Premieres}}近期新剧{{else if .Following}}{{if .MPConfigured}}MoviePilot 订阅{{else}}我的在追{{end}}{{else}}剧集日历{{end}}</title>
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="追光">
+  <script>(function(){try{var s=localStorage.getItem('juhou_theme');var d=s==='dark'||(s!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.dataset.theme='dark';var m=document.querySelector('meta[name="theme-color"]');if(m)m.content='#161615';}}catch(e){}})();</script>
+  <title>追光 · {{if .Settings}}设置{{else if .Movies}}电影{{else if .Premieres}}近期新剧{{else if .Following}}{{if .MPConfigured}}MoviePilot 订阅{{else}}我的在追{{end}}{{else}}剧集日历{{end}}</title>
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="apple-touch-icon" href="/drama-mark.svg">
-  <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/showtime.css"><link rel="icon" type="image/svg+xml" href="/drama-mark.svg">
-  <script defer src="/posters.js"></script>
-  <script defer src="/refresh.js"></script>
-  <script defer src="/app.js"></script>
+  <link rel="apple-touch-icon" href="{{asset "/drama-mark.svg"}}">
+  <link rel="preload" href="/fonts/source-serif-4-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
+  <link rel="stylesheet" href="https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="{{asset "/style.css"}}">
+  <link rel="stylesheet" href="{{asset "/showtime.css"}}"><link rel="icon" type="image/svg+xml" href="{{asset "/drama-mark.svg"}}">
+  <script defer src="{{asset "/posters.js"}}"></script>
+  <script defer src="{{asset "/refresh.js"}}"></script>
+  <script defer src="{{asset "/app.js"}}"></script>
 </head>
 <body class="showtime">
+  <div class="nav-progress" id="nav-progress" aria-hidden="true"></div>
   <header class="mast-bar">
     <div class="mast wrap">
       <div class="mast-left">
-        <a class="brand" href="/"><img src="/drama-mark.svg" width="21" height="21" alt=""><span>剧候</span></a>
+        <a class="brand" href="/"><img src="{{asset "/drama-mark.svg"}}" width="22" height="22" alt=""><span>追光</span></a>
         <nav class="tabs" aria-label="内容分类">
-          <a href="/" {{if and (not .Movies) (not .Premieres) (not .Following)}}aria-current="page"{{end}}>剧集日历</a>
+          <a href="/" {{if and (not .Movies) (not .Premieres) (not .Following) (not .Settings)}}aria-current="page"{{end}}>剧集日历</a>
           <a href="/?view=premieres" {{if .Premieres}}aria-current="page"{{end}}>近期新剧</a>
           <a href="/?view=following" {{if .Following}}aria-current="page"{{end}}>在追</a>
           <a href="/?tab=movies" {{if .Movies}}aria-current="page"{{end}}>电影</a>
+          <a href="/?view=settings" {{if .Settings}}aria-current="page"{{end}}>设置</a>
         </nav>
       </div>
       <div class="mast-right">
+        {{if or (and .MPConfigured (eq .MPStatus "error")) (and .EmbyConfigured (eq .EmbyStatus "error"))}}
+        <button class="svc-alert-pill" type="button" data-svc-alert-retry title="{{if and .MPConfigured (eq .MPStatus "error")}}MP 异常：{{.MPLastError}}{{end}}{{if and .EmbyConfigured (eq .EmbyStatus "error")}}{{if and .MPConfigured (eq .MPStatus "error")}}；{{end}}Emby 异常：{{.EmbyLastError}}{{end}}（点击重试同步）">
+          <i aria-hidden="true"></i>
+          <span>{{if and .MPConfigured (eq .MPStatus "error") .EmbyConfigured (eq .EmbyStatus "error")}}MP/Emby 异常{{else if and .MPConfigured (eq .MPStatus "error")}}MP 异常{{else}}Emby 异常{{end}}</span>
+        </button>
+        {{end}}
         <button class="cmd-trigger" type="button" data-open-cmd aria-label="全局搜索" title="全局搜索 (⌘K)">
           <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <span>搜索</span>
           <kbd>⌘K</kbd>
         </button>
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换深色/浅色主题" title="切换深色/浅色主题">
+          <svg class="icon-moon" viewBox="0 0 24 24" width="14.5" height="14.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
         {{template "refresh-bar" .}}
       </div>
     </div>
   </header>
-  <main class="wrap page-main" data-page-scope="{{if .Theater}}theater{{else if .Movies}}streaming{{else}}drama{{end}}" data-mp-configured="{{if .MPConfigured}}1{{end}}" data-emby-configured="{{if .EmbyConfigured}}1{{end}}">
+  <main class="wrap page-main" data-page-scope="{{if .Theater}}theater{{else if .Movies}}streaming{{else}}drama{{end}}" data-mp-configured="{{if .MPConfigured}}1{{end}}" data-emby-configured="{{if .EmbyConfigured}}1{{end}}" data-emby-url="{{.EmbyURL}}" data-emby-server-id="{{.EmbyServerID}}">
     {{if .Theater}}
     <section class="film-list" aria-labelledby="theater-title">
       <div class="page-head">
         <div class="page-head-left">
-          <div class="section-heading"><h1 id="theater-title">北京今日排片</h1><span class="day-count" data-total="{{len .Showing}}">{{len .Showing}} 部 · 猫眼</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies" aria-current="page">院线热映</a><a href="/?tab=movies&amp;section=streaming">流媒体日历</a></nav>
+          <div class="section-heading"><h1 id="theater-title">院线热映</h1><span class="day-count" data-total="{{len .Showing}}">{{len .Showing}} 部 · 北京今日排片</span></div>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater" aria-current="page">院线热映</a></nav>
         </div>
         {{if .Showing}}
         <div class="page-head-right">
+          {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>↻ 核对入库</button><button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false">隐藏已入库</button>{{end}}
+          <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 6.5+ 精选</button>
           <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
           {{template "search-box" "搜索院线片名…"}}
           <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
         </div>
         {{end}}
       </div>
+      <p class="film-calendar-note">正在国内院线公映的热门影片，通常暂无高清资源；点击卡片可提前加入 MoviePilot 订阅，出高清后自动下载。</p>
       {{if .Showing}}<ul class="grid film-grid" data-filterable-grid>{{range .Showing}}{{template "film-card" .}}{{end}}</ul><p class="empty filter-empty" hidden>没有匹配筛选条件的影片。</p>{{else}}<p class="empty">暂未核实到今日公映场次。</p>{{end}}
+    </section>
+    {{else if .MovieRadar}}
+    <section class="film-list" aria-labelledby="movie-radar-title">
+      <div class="page-head">
+        <div class="page-head-left">
+          <div class="section-heading"><h1 id="movie-radar-title">高清上新</h1><span class="day-count" data-total="{{len .MovieRadarCards}}">{{len .MovieRadarCards}} 部 · 近 30 天</span></div>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies" aria-current="page">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a></nav>
+        </div>
+        {{if .EmbyConfigured}}
+        <div class="page-head-right">
+          <button class="btn btn--sm" type="button" data-emby-recent-sync>↻ 核对入库</button>
+        </div>
+        {{end}}
+      </div>
+      {{if .MovieRadarCards}}
+      <div class="facet-panel" data-facet-panel>
+        <div class="facet-row facet-row--top">
+          <div class="facet-group" data-facet-region-row hidden>
+            <span class="facet-label">地区</span>
+            <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
+          </div>
+          <div class="facet-group" data-movie-stage-row>
+            <span class="facet-label">发行</span>
+            <div class="facet-pills" data-movie-stage-pills role="group" aria-label="按发行阶段筛选">
+              <button class="facet-pill" type="button" data-stage-filter="" aria-pressed="true">全部</button>
+              <button class="facet-pill" type="button" data-stage-filter="hd" aria-pressed="false">高清已出</button>
+              <button class="facet-pill" type="button" data-stage-filter="upcoming" aria-pressed="false">即将上线</button>
+            </div>
+          </div>
+          <div class="facet-utilities">
+            {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false">隐藏已入库</button>{{end}}
+            <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 6.5+ 精选</button>
+            <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+            <select class="movie-sort-select" data-movie-sort aria-label="排序方式">
+              <option value="date">最新上线</option>
+              <option value="rating">评分最高</option>
+            </select>
+            {{template "search-box" "搜索电影名…"}}
+            <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
+          </div>
+        </div>
+      </div>
+      {{end}}
+      <p class="film-calendar-note">聚合近 30 天国内外流媒体与数字发行电影，按最新上线排序。{{if eq .DigitalStatus "disabled"}}未配置 TMDB，请在「设置」页填入令牌以解锁国内外数字发行电影。{{else if eq .DigitalStatus "stale"}}大陆数字发行暂未更新，显示上次记录。{{end}}{{if eq .OverseasDigitalStatus "stale"}}海外数字发行暂未更新。{{end}}</p>
+      {{if .MovieRadarCards}}<ul class="grid film-grid" data-filterable-grid>{{range .MovieRadarCards}}{{template "film-card" .}}{{end}}</ul><p class="empty filter-empty" hidden>没有匹配筛选条件的影片。</p>{{else}}<p class="empty">近 30 天暂无已记录的高清流媒体电影。</p>{{end}}
+    </section>
+    {{else if .MovieTrending}}
+    <section class="film-list" aria-labelledby="movie-trending-title">
+      <div class="page-head">
+        <div class="page-head-left">
+          <div class="section-heading"><h1 id="movie-trending-title">本周热门</h1><span class="day-count" data-total="{{len .MovieRadarCards}}">{{len .MovieRadarCards}} 部 · TMDB 周榜</span></div>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending" aria-current="page">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a></nav>
+        </div>
+        {{if .EmbyConfigured}}
+        <div class="page-head-right">
+          <button class="btn btn--sm" type="button" data-emby-recent-sync>↻ 核对入库</button>
+        </div>
+        {{end}}
+      </div>
+      {{if .MovieRadarCards}}
+      <div class="facet-panel" data-facet-panel>
+        <div class="facet-row facet-row--top">
+          <div class="facet-group" data-facet-region-row hidden>
+            <span class="facet-label">地区</span>
+            <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
+          </div>
+          <div class="facet-utilities">
+            {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false">隐藏已入库</button>{{end}}
+            <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 6.5+ 精选</button>
+            <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+            {{template "search-box" "搜索热门电影…"}}
+            <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
+          </div>
+        </div>
+      </div>
+      {{end}}
+      <p class="film-calendar-note">TMDB 全球本周热门电影榜，适合扫查漏收的高分好片。{{if eq .OverseasDigitalStatus "disabled"}}未配置 TMDB，请在「设置」页填入令牌。{{end}}</p>
+      {{if .MovieRadarCards}}<ul class="grid film-grid" data-filterable-grid>{{range .MovieRadarCards}}{{template "film-card" .}}{{end}}</ul><p class="empty filter-empty" hidden>没有匹配筛选条件的影片。</p>{{else}}<p class="empty">正在同步 TMDB 本周热门电影，请稍候刷新。</p>{{end}}
     </section>
     {{else if .Calendar}}
     {{$calendar := .Calendar}}
@@ -77,6 +176,7 @@
             <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
           </div>
           <div class="facet-utilities">
+            {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" hidden>隐藏已入库</button>{{end}}
             <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
             <button class="filter-toggle" type="button" data-premiere-toggle aria-pressed="false" hidden>仅看新剧</button>
             <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 7.5+</button>
@@ -102,7 +202,7 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="scheduled-title">{{$calendar.Selected.Label}} · 流媒体档期</h1><span class="day-count" data-total="{{len $calendar.Selected.Cards}}">{{len $calendar.Selected.Cards}} 部已记录</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">院线热映</a><a href="/?tab=movies&amp;section=streaming" aria-current="page">流媒体日历</a></nav>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a></nav>
         </div>
         <div class="page-head-right">
           {{template "week-picker" $calendar}}
@@ -148,6 +248,7 @@
             <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
           </div>
           <div class="facet-utilities">
+            {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" hidden>隐藏已入库</button>{{end}}
             <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
             <button class="filter-toggle" type="button" data-premiere-toggle aria-pressed="false" hidden>仅看新剧</button>
             <button class="filter-toggle" type="button" data-returning-toggle aria-pressed="false" hidden>仅看回归</button>
@@ -219,6 +320,144 @@
       <p class="empty">{{if eq .DramaScope "overseas"}}近前后 14 天暂无海外新剧或续季回归排期。{{else if eq .DramaScope "domestic"}}近前后 14 天暂无国产新剧或续季回归排期。{{else}}近前后 14 天暂无已记录的新剧首播或续季回归排期。{{end}}</p>
       {{end}}
     </section>
+    {{else if .Settings}}
+    <section class="settings-page" aria-labelledby="settings-title">
+      <div class="page-head">
+        <div class="page-head-left">
+          <div class="section-heading">
+            <h1 id="settings-title">系统设置</h1>
+            <span class="mp-status-pill {{if .TMDBConfigured}}is-ok{{else}}is-unconfigured{{end}}">TMDB {{if .TMDBConfigured}}已配置{{else}}未配置{{end}}</span>
+            <span class="mp-status-pill {{if .MPConfigured}}is-{{.MPStatus}}{{else}}is-unconfigured{{end}}">MP {{if .MPConfigured}}{{if eq .MPStatus "ok"}}已连接{{else if eq .MPStatus "error"}}异常{{else}}待同步{{end}}{{else}}未配置{{end}}</span>
+            <span class="mp-status-pill {{if .EmbyConfigured}}is-{{.EmbyStatus}}{{else}}is-unconfigured{{end}}">Emby {{if .EmbyConfigured}}{{if eq .EmbyStatus "ok"}}已连接{{else if eq .EmbyStatus "error"}}异常{{else}}待同步{{end}}{{else}}未配置{{end}}</span>
+          </div>
+          {{if .ConfigPath}}<p class="settings-path-note">配置文件：<code>{{.ConfigPath}}</code> · 保存后即时热生效，无需重启容器。</p>{{end}}
+        </div>
+        <div class="page-head-right">
+          {{if or .MPConfigured .EmbyConfigured}}<button class="btn btn--sm" type="button" data-mp-sync-btn>↻ 立即同步 MP / Emby</button>{{end}}
+        </div>
+      </div>
+
+      <div class="settings-stack">
+        <section class="mp-setup-card" id="tmdb-setup-panel" aria-label="TMDB API 配置">
+          <div class="mp-setup-head">
+            <div>
+              <h2>TMDB API 令牌</h2>
+              <p>用于抓取海外主流平台剧集排期、国产剧 TMDB 分集补全、流媒体数字发行电影及高清海报。在 TMDB 官网「设置 → API」免费获取 <strong>API Read Access Token</strong>（JWT 长串）。</p>
+            </div>
+            {{if .TMDBConfigured}}<span class="settings-source-tag">{{if eq .TMDBSource "file"}}config.json{{else if eq .TMDBSource "env"}}环境变量{{else}}已启用{{end}}</span>{{end}}
+          </div>
+          <form class="mp-setup-form" id="tmdb-setup-form">
+            <label class="mp-field">
+              <span>TMDB Read Access Token{{if .TMDBTokenMask}}（当前：{{.TMDBTokenMask}}）{{end}}</span>
+              <input type="password" id="tmdb-token-input" autocomplete="off" placeholder="{{if .TMDBConfigured}}已保存，留空保持不变；输入新令牌将覆盖{{else}}eyJhbGciOiJIUzI1NiJ9...{{end}}">
+            </label>
+            <div class="mp-form-actions">
+              <button class="btn btn--sm" type="button" id="tmdb-test-btn">测试连接</button>
+              <button class="btn btn--primary btn--sm" type="submit" id="tmdb-save-btn">保存并立即生效</button>
+              {{if and .TMDBConfigured (eq .TMDBSource "file")}}<button class="mp-disconnect-btn" type="button" id="tmdb-clear-btn">清除令牌</button>{{end}}
+            </div>
+            <p class="mp-setup-feedback" id="tmdb-setup-feedback" hidden></p>
+          </form>
+        </section>
+
+        <section class="mp-setup-card" id="mp-setup-panel" aria-label="MoviePilot v3 连接设置">
+          <div class="mp-setup-head">
+            <div>
+              <h2>MoviePilot v3 连接设置</h2>
+              <p>自动同步订阅清单并对照 TMDB 排期标记已播缺集；在片单弹窗内可一键添加订阅或触发立即补搜。</p>
+            </div>
+            {{if .MPConfigured}}<span class="settings-source-tag">{{if eq .MPSource "file"}}config.json{{else if eq .MPSource "env"}}环境变量{{else}}已保存{{end}}</span>{{end}}
+          </div>
+          {{if and .MPConfigured (eq .MPStatus "error") .MPLastError}}
+          <p class="mp-setup-feedback is-error">最近同步异常：{{.MPLastError}}</p>
+          {{end}}
+          <form class="mp-setup-form" id="mp-setup-form">
+            <div class="mp-form-grid">
+              <label class="mp-field">
+                <span>MoviePilot v3 地址</span>
+                <input type="url" id="mp-url-input" value="{{.MPURL}}" placeholder="http://192.168.1.10:3000" required>
+              </label>
+              <label class="mp-field">
+                <span>API Token（X-API-KEY，推荐）</span>
+                <input type="password" id="mp-apikey-input" autocomplete="off" placeholder="{{if .MPConfigured}}已保存，留空保持不变{{else}}系统设置 → 基础设置中复制 API Token{{end}}">
+              </label>
+            </div>
+            <details class="mp-auth-extra">
+              <summary>或使用账号密码登录（未填 API Token 时生效）</summary>
+              <div class="mp-form-grid">
+                <label class="mp-field">
+                  <span>用户名</span>
+                  <input type="text" id="mp-user-input" value="{{.MPUsername}}" autocomplete="username" placeholder="admin">
+                </label>
+                <label class="mp-field">
+                  <span>密码</span>
+                  <input type="password" id="mp-pass-input" autocomplete="current-password" placeholder="{{if .MPConfigured}}留空保持不变{{else}}登录密码{{end}}">
+                </label>
+              </div>
+            </details>
+            <div class="mp-form-actions">
+              <button class="btn btn--sm" type="button" id="mp-test-btn">测试连接</button>
+              <button class="btn btn--primary btn--sm" type="submit" id="mp-save-btn">保存并同步</button>
+              {{if .MPConfigured}}<button class="mp-disconnect-btn" type="button" id="mp-disconnect-btn">断开连接</button>{{end}}
+            </div>
+            <p class="mp-setup-feedback" id="mp-setup-feedback" hidden></p>
+          </form>
+        </section>
+
+        <section class="mp-setup-card" id="emby-setup-panel" aria-label="Emby 服务器连接设置">
+          <div class="mp-setup-head">
+            <div>
+              <h2>Emby 服务器连接设置</h2>
+              <p>对照 Emby 真实媒体库展示剧集与电影入库进度，精准识别「MP 已抓取但 Emby 尚未入库」与真实缺集。</p>
+            </div>
+            {{if .EmbyConfigured}}<span class="settings-source-tag">{{if eq .EmbySource "file"}}config.json{{else if eq .EmbySource "env"}}环境变量{{else}}已保存{{end}}</span>{{end}}
+          </div>
+          {{if and .EmbyConfigured (eq .EmbyStatus "error") .EmbyLastError}}
+          <p class="mp-setup-feedback is-error">最近同步异常：{{.EmbyLastError}}</p>
+          {{end}}
+          <form class="mp-setup-form" id="emby-setup-form">
+            <div class="mp-form-grid">
+              <label class="mp-field">
+                <span>Emby 地址</span>
+                <input type="url" id="emby-url-input" value="{{.EmbyURL}}" placeholder="http://192.168.1.10:8096" required>
+              </label>
+              <label class="mp-field">
+                <span>Emby API Key（X-Emby-Token）</span>
+                <input type="password" id="emby-apikey-input" autocomplete="off" placeholder="{{if .EmbyConfigured}}已保存，留空保持不变{{else}}Emby 控制台 → API 密钥中生成{{end}}">
+              </label>
+            </div>
+            <div class="mp-form-actions">
+              <button class="btn btn--sm" type="button" id="emby-test-btn">测试连接</button>
+              <button class="btn btn--primary btn--sm" type="submit" id="emby-save-btn">保存并同步</button>
+              {{if .EmbyConfigured}}<button class="mp-disconnect-btn" type="button" id="emby-disconnect-btn">断开连接</button>{{end}}
+            </div>
+            <p class="mp-setup-feedback" id="emby-setup-feedback" hidden></p>
+          </form>
+        </section>
+
+        <section class="mp-setup-card" id="auth-setup-panel" aria-label="访问密码保护">
+          <div class="mp-setup-head">
+            <div>
+              <h2>访问密码保护（可选）</h2>
+              <p>默认关闭，本地内网使用零打扰；如需通过域名反代到外网，建议设置访问密码（也可通过环境变量 <code>JUHOU_PASSWORD</code> 配置）。</p>
+            </div>
+            {{if .AuthEnabled}}<span class="settings-source-tag">{{if eq .AuthSource "file"}}已开启 · config.json{{else}}已开启 · 环境变量{{end}}</span>{{else}}<span class="settings-source-tag">未开启</span>{{end}}
+          </div>
+          <form class="mp-setup-form" id="auth-setup-form">
+            <label class="mp-field">
+              <span>{{if .AuthEnabled}}修改访问密码{{else}}设置访问密码（至少 4 位）{{end}}</span>
+              <input type="password" id="auth-password-input" autocomplete="new-password" minlength="4" placeholder="{{if .AuthEnabled}}输入新密码覆盖当前密码{{else}}输入访问口令，保存后即时生效{{end}}">
+            </label>
+            <div class="mp-form-actions">
+              <button class="btn btn--primary btn--sm" type="submit" id="auth-save-btn">{{if .AuthEnabled}}更新密码{{else}}开启密码保护{{end}}</button>
+              {{if .AuthEnabled}}<button class="btn btn--sm" type="button" id="auth-logout-btn">退出登录</button>{{end}}
+              {{if and .AuthEnabled (eq .AuthSource "file")}}<button class="mp-disconnect-btn" type="button" id="auth-clear-btn">关闭密码保护</button>{{end}}
+            </div>
+            <p class="mp-setup-feedback" id="auth-setup-feedback" hidden></p>
+          </form>
+        </section>
+      </div>
+    </section>
     {{else if .Following}}
     <section class="drama-following" aria-labelledby="following-title">
       <div class="page-head">
@@ -232,8 +471,7 @@
         </div>
         <div class="page-head-right">
           {{if or .MPConfigured .EmbyConfigured}}<button class="btn btn--sm" type="button" data-mp-sync-btn>↻ 同步</button>{{end}}
-          <button class="btn btn--sm" type="button" data-mp-toggle-setup aria-expanded="{{if .MPConfigured}}false{{else}}true{{end}}">{{if .MPConfigured}}MP 设置{{else}}连接 MoviePilot{{end}}</button>
-          <button class="btn btn--sm" type="button" data-emby-toggle-setup aria-expanded="false">{{if .EmbyConfigured}}Emby 设置{{else}}连接 Emby{{end}}</button>
+          <a class="btn btn--sm" href="/?view=settings">⚙ 连接设置</a>
           {{if .FollowingTotal}}
           {{template "search-box" "筛选作品…"}}
           <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
@@ -241,111 +479,17 @@
         </div>
       </div>
 
-      <section class="mp-setup-card" id="mp-setup-panel" aria-label="MoviePilot v3 连接设置" {{if .MPConfigured}}hidden{{end}}>
-        <div class="mp-setup-head">
-          <div>
-            <h2>{{if .MPConfigured}}MoviePilot v3 连接设置{{else}}连接 MoviePilot v3{{end}}</h2>
-            <p>自动同步订阅清单并对照 TMDB 排期标记已播缺集；在片单弹窗内可一键添加订阅或触发立即补搜。</p>
-          </div>
-          {{if .MPConfigured}}<button class="mp-setup-close" type="button" data-mp-toggle-setup aria-label="收起设置">收起</button>{{end}}
-        </div>
-        {{if and .MPConfigured (eq .MPStatus "error") .MPLastError}}
-        <p class="mp-setup-feedback is-error">最近同步异常：{{.MPLastError}}</p>
-        {{end}}
-        <form class="mp-setup-form" id="mp-setup-form">
-          <div class="mp-form-grid">
-            <label class="mp-field">
-              <span>MoviePilot v3 地址</span>
-              <input type="url" id="mp-url-input" value="{{.MPURL}}" placeholder="http://192.168.1.10:3000" required>
-            </label>
-            <label class="mp-field">
-              <span>API Token（X-API-KEY，推荐）</span>
-              <input type="password" id="mp-apikey-input" autocomplete="off" placeholder="{{if .MPConfigured}}已保存，留空保持不变{{else}}系统设置 → 基础设置中复制 API Token{{end}}">
-            </label>
-          </div>
-          <details class="mp-auth-extra">
-            <summary>或使用账号密码登录（未填 API Token 时生效）</summary>
-            <div class="mp-form-grid">
-              <label class="mp-field">
-                <span>用户名</span>
-                <input type="text" id="mp-user-input" autocomplete="username" placeholder="admin">
-              </label>
-              <label class="mp-field">
-                <span>密码</span>
-                <input type="password" id="mp-pass-input" autocomplete="current-password" placeholder="{{if .MPConfigured}}留空保持不变{{else}}登录密码{{end}}">
-              </label>
-            </div>
-          </details>
-          <div class="mp-form-actions">
-            <button class="btn btn--sm" type="button" id="mp-test-btn">测试连接</button>
-            <button class="btn btn--primary btn--sm" type="submit" id="mp-save-btn">保存并同步</button>
-            {{if .MPConfigured}}<button class="mp-disconnect-btn" type="button" id="mp-disconnect-btn">断开连接</button>{{end}}
-          </div>
-          <p class="mp-setup-feedback" id="mp-setup-feedback" hidden></p>
-        </form>
-      </section>
-
-      <section class="mp-setup-card" id="emby-setup-panel" aria-label="Emby 服务器连接设置" hidden>
-        <div class="mp-setup-head">
-          <div>
-            <h2>{{if .EmbyConfigured}}Emby 连接设置{{else}}连接 Emby 服务器{{end}}</h2>
-            <p>对照 Emby 真实媒体库展示剧集与电影入库进度，精准识别「MP 已抓取但 Emby 尚未入库」与真实缺集。</p>
-          </div>
-          <button class="mp-setup-close" type="button" data-emby-toggle-setup aria-label="收起 Emby 设置">收起</button>
-        </div>
-        {{if and .EmbyConfigured (eq .EmbyStatus "error") .EmbyLastError}}
-        <p class="mp-setup-feedback is-error">最近同步异常：{{.EmbyLastError}}</p>
-        {{end}}
-        <form class="mp-setup-form" id="emby-setup-form">
-          <div class="mp-form-grid">
-            <label class="mp-field">
-              <span>Emby 地址</span>
-              <input type="url" id="emby-url-input" value="{{.EmbyURL}}" placeholder="http://192.168.1.10:8096" required>
-            </label>
-            <label class="mp-field">
-              <span>Emby API Key（X-Emby-Token）</span>
-              <input type="password" id="emby-apikey-input" autocomplete="off" placeholder="{{if .EmbyConfigured}}已保存，留空保持不变{{else}}Emby 控制台 → API 密钥中生成{{end}}">
-            </label>
-          </div>
-          <div class="mp-form-actions">
-            <button class="btn btn--sm" type="button" id="emby-test-btn">测试连接</button>
-            <button class="btn btn--primary btn--sm" type="submit" id="emby-save-btn">保存并同步</button>
-            {{if .EmbyConfigured}}<button class="mp-disconnect-btn" type="button" id="emby-disconnect-btn">断开连接</button>{{end}}
-          </div>
-          <p class="mp-setup-feedback" id="emby-setup-feedback" hidden></p>
-        </form>
-      </section>
-
-      {{if .MPDownloads}}
-      <section class="mp-downloads-bar" aria-label="MoviePilot 下载队列">
-        <div class="mp-downloads-head">
-          <strong>正在下载 · {{len .MPDownloads}} 项</strong>
-        </div>
-        <ul class="mp-downloads-list">
-          {{range .MPDownloads}}
-          <li class="mp-dl-item">
-            <div class="mp-dl-info">
-              <span class="mp-dl-title">{{if .Name}}{{.Name}}{{else}}{{.Title}}{{end}}{{if .SeasonEpisode}} · {{.SeasonEpisode}}{{end}}</span>
-              <span class="mp-dl-meta">{{printf "%.0f" .Progress}}%{{if .Dlspeed}} · {{.Dlspeed}}{{end}}{{if .LeftTime}} · 剩余 {{.LeftTime}}{{end}}</span>
-            </div>
-            <div class="mp-dl-track"><span class="mp-dl-fill" style="width: {{printf "%.0f" .Progress}}%"></span></div>
-          </li>
-          {{end}}
-        </ul>
-      </section>
-      {{end}}
-
-      {{if and .MPConfigured .FollowingTotal}}
+      {{if and (or .MPConfigured .EmbyConfigured) .FollowingTotal}}
       <div class="facet-panel" data-facet-panel>
         <div class="facet-row facet-row--top">
           <div class="facet-group">
             <span class="facet-label">巡检筛选</span>
             <div class="facet-pills" data-mp-filter-pills role="group" aria-label="按订阅巡检状态筛选">
               <button class="facet-pill" type="button" data-mp-filter="" aria-pressed="true">全部<small>{{.FollowingTotal}}</small></button>
-              <button class="facet-pill" type="button" data-mp-filter="aired-lack" aria-pressed="false">有缺集{{if .FollowingMissing}}<small>{{len .FollowingMissing}}</small>{{end}}</button>
+              <button class="facet-pill" type="button" data-mp-filter="aired-lack" aria-pressed="false">仅看缺集{{if .FollowingMissing}}<small>{{len .FollowingMissing}}</small>{{end}}</button>
               <button class="facet-pill" type="button" data-mp-filter="drama" aria-pressed="false">电视剧</button>
               <button class="facet-pill" type="button" data-mp-filter="movie" aria-pressed="false">电影</button>
-              <button class="facet-pill" type="button" data-mp-filter="best" aria-pressed="false">洗版中</button>
+              {{if .MPConfigured}}<button class="facet-pill" type="button" data-mp-filter="best" aria-pressed="false">洗版中</button>{{end}}
             </div>
           </div>
         </div>
@@ -463,6 +607,8 @@
       <footer class="dialog-footer">
         <div class="dialog-links">
           <a class="dialog-text-link" id="modal-open" href="#" target="_blank" rel="noopener">查看分集排期 ↗</a>
+          <a class="dialog-text-link" id="modal-emby-open" href="#" target="_blank" rel="noopener" hidden>Emby 播放 ↗</a>
+          <a class="dialog-text-link" id="modal-tv-pan" href="#" target="_blank" rel="noopener" hidden>搜网盘 ↗</a>
           <a class="dialog-text-link" id="modal-tmdb" href="#" target="_blank" rel="noopener" hidden>TMDB ↗</a>
           <a class="dialog-text-link" id="modal-douban" href="#" target="_blank" rel="noopener" hidden>豆瓣 ↗</a>
         </div>
@@ -497,6 +643,8 @@
           <button class="btn btn--primary btn--sm" type="button" id="mp-modal-search">立即补搜</button>
           <button class="btn btn--sm" type="button" id="mp-modal-toggle-state">暂停订阅</button>
           <button class="btn btn--sm" type="button" id="mp-modal-copy">复制片名</button>
+          <a class="btn btn--sm" id="mp-modal-emby-open" href="#" target="_blank" rel="noopener" hidden>Emby 播放 ↗</a>
+          <a class="btn btn--sm" id="mp-modal-pan" href="#" target="_blank" rel="noopener" hidden>搜网盘 ↗</a>
         </div>
         <button class="mp-modal-delete" type="button" id="mp-modal-delete">取消订阅</button>
       </footer>
@@ -552,12 +700,12 @@
   <dialog class="cmd-dialog" id="cmd-modal" aria-label="全局搜索">
     <div class="cmd-head">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" id="cmd-input" placeholder="全局搜索片名、平台或地区（跨全部排期）…" autocomplete="off">
+      <input type="search" id="cmd-input" placeholder="全局搜索片名（排期 · Emby 片库 · TMDB 在线）…" autocomplete="off">
       <kbd aria-hidden="true">Esc</kbd>
     </div>
     <ul class="cmd-list" id="cmd-results" role="listbox"></ul>
     <div class="cmd-foot">
-      <span>↑↓ 选择 · Enter 打开详情 · Esc 关闭</span>
+      <span id="cmd-foot-hint">↑↓ 选择 · Enter 打开详情 · Esc 关闭</span>
     </div>
   </dialog>
   <dialog class="confirm-dialog" id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
@@ -570,6 +718,31 @@
       </div>
     </div>
   </dialog>
+  <button class="back-to-top" id="back-to-top" type="button" aria-label="回到顶部" title="回到顶部" hidden>
+    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+  </button>
+  <nav class="mobile-tabbar" aria-label="移动端主导航">
+    <a href="/" {{if and (not .Movies) (not .Premieres) (not .Following) (not .Settings)}}aria-current="page"{{end}}>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+      <span>日历</span>
+    </a>
+    <a href="/?view=premieres" {{if .Premieres}}aria-current="page"{{end}}>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7z"/></svg>
+      <span>新剧</span>
+    </a>
+    <a href="/?view=following" {{if .Following}}aria-current="page"{{end}}>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+      <span>在追</span>
+    </a>
+    <a href="/?tab=movies" {{if .Movies}}aria-current="page"{{end}}>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M2 12h20M2 8h5M17 8h5M2 16h5M17 16h5"/></svg>
+      <span>电影</span>
+    </a>
+    <a href="/?view=settings" {{if .Settings}}aria-current="page"{{end}}>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>设置</span>
+    </a>
+  </nav>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
@@ -633,6 +806,7 @@
   data-mp-quality="{{.MPQuality}}"
   data-douban-total="{{.DoubanTotalEp}}"
   data-effective-total="{{.EffectiveTotalEp}}"
+  data-emby-item-id="{{.EmbyItemID}}"
   data-emby-ep="{{.EmbyEpCount}}"
   data-emby-aired-lack="{{.EmbyAiredLack}}"
   data-emby-remaining="{{.EmbyRemaining}}"
@@ -674,6 +848,9 @@
   data-key="{{.WorkKey}}"
   data-tmdb-id="{{.TMDBID}}"
   data-title="{{.Title}}"
+  data-region="{{.RegionLabel}}"
+  data-release-stage="{{.ReleaseStage}}"
+  data-release-day="{{.ReleaseDay}}"
   data-page="{{if .VerifiedPage}}{{.VerifiedPage}}{{else}}{{.Page}}{{end}}"
   data-tmdb="{{.TMDBURL}}"
   data-poster="{{img .Poster}}"
@@ -691,6 +868,7 @@
   data-mp-quality="{{.MPQuality}}"
   data-douban-total="{{.DoubanTotalEp}}"
   data-effective-total="{{.EffectiveTotalEp}}"
+  data-emby-item-id="{{.EmbyItemID}}"
   data-emby-ep="{{.EmbyEpCount}}"
   data-emby-aired-lack="{{.EmbyAiredLack}}"
   data-emby-remaining="{{.EmbyRemaining}}"
@@ -702,20 +880,27 @@
   <div class="card-picture-wrap">
     {{if .Page}}<a class="card-link card-picture{{if .Poster}} is-loading{{end}}" href="{{if .VerifiedPage}}{{.VerifiedPage}}{{else}}{{.Page}}{{end}}" target="_blank" rel="noopener" aria-label="{{if .ShowInfo}}查看《{{.Title}}》场次{{else if .VerifiedPage}}打开《{{.Title}}》爱奇艺正片{{else if .Digital}}查看《{{.Title}}》数字发行记录{{else}}查看《{{.Title}}》平台档期{{end}}">{{else}}<div class="card-link card-picture{{if .Poster}} is-loading{{end}}">{{end}}
       <span class="placeholder" aria-hidden="true">{{.Title}}</span>{{if .Poster}}<img src="{{thumb .Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{img .Fallback}}"{{end}} alt="" loading="lazy" decoding="async" width="420" height="630">{{end}}
-      {{if or .EmbyInLibrary .MPSubscribed .Followed .NextAirLabel}}<span class="card-badges">{{if .MPSubscribed}}<span class="mp-band mp-band--{{.MPBadgeTone}}">{{.MPBadgeText}}</span>{{if .MPBestVersion}}<span class="mp-band mp-band--wash">洗版</span>{{end}}{{else if .EmbyInLibrary}}<span class="mp-band mp-band--ok">Emby 已入库</span>{{else if .Followed}}<span class="follow-band">★ 在追</span>{{end}}{{if .NextAirLabel}}<span class="countdown-band">{{.NextAirLabel}}</span>{{end}}</span>{{end}}
+      <span class="card-badges">
+        {{if .EmbyInLibrary}}<span class="film-pill is-library"><i></i>已入库</span>
+        {{else if and .MPSubscribed .MPBestVersion}}<span class="film-pill is-wash"><i></i>洗版中</span>
+        {{else if .MPSubscribed}}<span class="film-pill is-sub"><i></i>已订阅</span>
+        {{else if .Followed}}<span class="film-pill is-follow"><i></i>在追</span>
+        {{else if eq .ReleaseStage "hd"}}<span class="film-pill is-hd"><i></i>高清</span>
+        {{else if eq .ReleaseStage "theater"}}<span class="film-pill is-theater"><i></i>院线</span>
+        {{else if .NextAirLabel}}<span class="film-pill is-upcoming"><i></i>{{.NextAirLabel}}</span>{{end}}
+      </span>
     {{if .Page}}</a>{{else}}</div>{{end}}
-    {{if .TMDBURL}}<a class="film-reference" href="{{.TMDBURL}}" target="_blank" rel="noopener" aria-label="在 TMDB 查看《{{.Title}}》">TMDB ↗</a>{{end}}
+    {{if .PanSearchHref}}<a class="film-reference" href="{{.PanSearchHref}}" target="_blank" rel="noopener" data-pan-title="{{.Title}}" aria-label="搜网盘《{{.Title}}》">搜网盘 ↗</a>{{end}}
   </div>
-  <div class="card-meta"><h3 title="{{.Title}}">{{.Title}}</h3></div>
+  <div class="card-meta"><h3 title="{{.Title}}">{{.Title}}</h3>{{if and .Platforms (ne .Region "US") (ne .ReleaseStage "theater")}}{{template "drama-logos" .}}{{end}}</div>
   {{if eq .Region "US"}}<p class="card-sub market-label">Netflix 美区 · {{if .FilmAccess}}{{.FilmAccess}}{{else}}官方排期{{end}}</p>{{end}}
   {{if .ShowInfo}}<p class="film-screenings">{{.ShowInfo}}</p>{{with .Date}}<p class="film-release">公映 · {{.}}</p>{{end}}
   {{else if eq .Region "OVERSEAS"}}
     <p class="film-screenings">{{.FilmAccess}}</p>
-    <p class="film-release">{{if .RatingText}}TMDB ★ {{.RatingText}}{{if .GenresText}} · {{.GenresText}}{{end}}{{else if .GenresText}}{{.GenresText}}{{else}}海外数字发行{{end}}</p>
+    <p class="film-release">{{if .Date}}{{.Date}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}{{else if .RatingText}}★ {{.RatingText}}{{if .GenresText}} · {{.GenresText}}{{end}}{{else if .GenresText}}{{.GenresText}}{{else}}海外数字发行{{end}}</p>
   {{else}}
-    {{if .VerifiedPage}}<p class="film-screenings"><a href="{{.VerifiedPage}}" target="_blank" rel="noopener">{{if .VerificationFailed}}上次核实：{{end}}爱奇艺正片 · {{.FilmAccess}} ↗</a></p>{{else if .Digital}}<p class="film-release">数字发行记录 · {{if .VerificationFailed}}暂无法核验正片{{else}}正片未核实{{end}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}</p>{{end}}
+    {{if .VerifiedPage}}<p class="film-screenings"><a href="{{.VerifiedPage}}" target="_blank" rel="noopener">{{if .VerificationFailed}}上次核实：{{end}}爱奇艺正片 · {{.FilmAccess}} ↗</a></p>{{else if .Digital}}<p class="film-release">{{if .Date}}{{.Date}} · {{end}}数字发行{{if .RatingText}} · ★ {{.RatingText}}{{end}}</p>{{else if .Date}}<p class="film-release">{{.Date}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}</p>{{end}}
     {{if .Rescheduled}}<ul class="film-platforms" aria-label="改档记录">{{range .Rescheduled}}<li><img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="15" height="15"><span>已改期至 {{.Date}}</span></li>{{end}}</ul>{{end}}
-    {{if and .Platforms (ne .Region "US")}}<ul class="film-platforms" aria-label="各平台档期">{{range .Platforms}}<li>{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noopener">{{end}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="15" height="15"><span>{{.Date}}</span>{{if .Page}}</a>{{end}}</li>{{end}}</ul>{{end}}
   {{end}}
 </li>
 {{end}}

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ type card struct {
 	catalog.Item
 	Platforms        []platformEntry
 	TMDBURL          string
+	PanSearchHref    string
 	EpisodeRange     string
 	UpdateState      string
 	PremiereTimes    []platformEntry
@@ -40,10 +42,13 @@ type card struct {
 	UnwatchedCount   int
 	NextAirLabel     string
 	NextAirDay       string
+	ReleaseStage     string
+	ReleaseDay       string
 	AiredMaxEp       int
 	MPSubscribed     bool
 	MPSubID          int
 	MPState          string
+	MPStartEp        int
 	MPTotalEp        int
 	MPLackEp         int
 	MPDownloadedEp   int
@@ -102,8 +107,21 @@ type sourceStatus struct {
 
 type pageView struct {
 	Movies, Theater       bool
+	MovieRadar            bool
+	MovieTrending         bool
+	MovieRadarCards       []card
 	Premieres             bool
 	Following             bool
+	Settings              bool
+	ConfigPath            string
+	TMDBConfigured        bool
+	TMDBSource            string
+	TMDBTokenMask         string
+	MPSource              string
+	MPUsername            string
+	EmbySource            string
+	AuthEnabled           bool
+	AuthSource            string
 	Dated                 []dateGroup
 	UpcomingPremieres     []dateGroup
 	RecentPremieres       []dateGroup
@@ -126,6 +144,7 @@ type pageView struct {
 	EmbyStatus            string
 	EmbyURL               string
 	EmbyServerName        string
+	EmbyServerID          string
 	EmbyLastSync          string
 	EmbyLastError         string
 	EmbySeriesCount       int
@@ -384,11 +403,245 @@ func buildTheater(snap snapshot, now time.Time) pageView {
 	day := now.In(catalog.Beijing).Format(time.DateOnly)
 	for _, item := range snap.Items {
 		if item.ScreeningDay == day {
-			c := card{Item: item, Platforms: []platformEntry{{theaterSource.id, theaterSource.name, logo, item.Page, item.Date}}}
+			c := card{
+				Item:         item,
+				ReleaseStage: "theater",
+				Platforms:    []platformEntry{{theaterSource.id, theaterSource.name, logo, item.Page, item.Date}},
+			}
 			c.useArtwork(tmdb.ForItem(theaterSource.id, item))
 			enrichCardMeta(&c)
 			v.Showing = append(v.Showing, c)
 		}
+	}
+	return v
+}
+
+func mergeMovieRadarCard(dst *card, src card) {
+	// Merge platforms (deduplicated by ID, keeping order).
+	havePlat := map[string]bool{}
+	for _, p := range dst.Platforms {
+		havePlat[p.ID] = true
+	}
+	for _, p := range src.Platforms {
+		if !havePlat[p.ID] {
+			havePlat[p.ID] = true
+			dst.Platforms = append(dst.Platforms, p)
+		}
+	}
+	// Merge rescheduled entries.
+	haveRes := map[string]bool{}
+	for _, p := range dst.Rescheduled {
+		haveRes[p.ID] = true
+	}
+	for _, p := range src.Rescheduled {
+		if !haveRes[p.ID] {
+			haveRes[p.ID] = true
+			dst.Rescheduled = append(dst.Rescheduled, p)
+		}
+	}
+	// Prefer HD over upcoming.
+	if dst.ReleaseStage == "upcoming" && src.ReleaseStage == "hd" {
+		dst.ReleaseStage = "hd"
+		dst.ReleaseDay = src.ReleaseDay
+		dst.NextAirLabel = ""
+		if src.Date != "" {
+			dst.Date = src.Date
+		}
+	} else if dst.ReleaseStage == src.ReleaseStage && src.ReleaseDay != "" && (dst.ReleaseDay == "" || src.ReleaseDay < dst.ReleaseDay) {
+		dst.ReleaseDay = src.ReleaseDay
+	}
+	if dst.Date == "" || (len(src.Date) > len(dst.Date) && strings.Contains(src.Date, ":")) {
+		dst.Date = src.Date
+	}
+	// Fill richer metadata.
+	if dst.TMDBID == 0 && src.TMDBID > 0 {
+		dst.TMDBID = src.TMDBID
+		dst.TMDBURL = src.TMDBURL
+		dst.WorkKey = workKeyForItem(dst.Item)
+	}
+	if dst.TMDBURL == "" && src.TMDBURL != "" {
+		dst.TMDBURL = src.TMDBURL
+	}
+	if dst.Poster == "" && src.Poster != "" {
+		dst.Poster = src.Poster
+	} else if dst.Fallback == "" && src.Poster != "" && src.Poster != dst.Poster {
+		dst.Fallback = src.Poster
+	}
+	if dst.Backdrop == "" && src.Backdrop != "" {
+		dst.Backdrop = src.Backdrop
+	}
+	if dst.Overview == "" && src.Overview != "" {
+		dst.Overview = src.Overview
+	}
+	if dst.VoteAverage == 0 && src.VoteAverage > 0 {
+		dst.VoteAverage = src.VoteAverage
+		dst.RatingText = src.RatingText
+	}
+	if len(dst.Genres) == 0 && len(src.Genres) > 0 {
+		dst.Genres = src.Genres
+		dst.GenresText = src.GenresText
+	}
+	if dst.Year == 0 && src.Year > 0 {
+		dst.Year = src.Year
+	}
+	if dst.VerifiedPage == "" && src.VerifiedPage != "" {
+		dst.VerifiedPage = src.VerifiedPage
+		dst.FilmAccess = src.FilmAccess
+	}
+	if dst.Page == "" && src.Page != "" {
+		dst.Page = src.Page
+	}
+	if dst.FilmAccess == "" && src.FilmAccess != "" {
+		dst.FilmAccess = src.FilmAccess
+	}
+}
+
+func buildMovieRadar(snapshots []snapshot, digital, overseasDigital snapshot, now time.Time, extras ...snapshot) pageView {
+	base := buildStreamingWithOverseas(snapshots, digital, overseasDigital, now, "", extras...)
+	local := now.In(catalog.Beijing)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, catalog.Beijing)
+	cutoff := today.AddDate(0, 0, -30)
+
+	byTMDB := map[int64]int{}
+	byTitle := map[string]int{}
+	byWorkKey := map[string]int{}
+	var cards []card
+
+	for _, g := range base.Dated {
+		if g.Day.Before(cutoff) {
+			continue
+		}
+		dayStr := g.Day.Format(time.DateOnly)
+		isUpcoming := g.Day.After(today)
+		for _, c := range g.Cards {
+			enrichCardMeta(&c)
+			c.ReleaseDay = dayStr
+			if isUpcoming {
+				c.ReleaseStage = "upcoming"
+				c.NextAirLabel = daysLabel(g.Day, today)
+			} else {
+				c.ReleaseStage = "hd"
+			}
+			if c.RegionLabel == "" {
+				if c.Region == "OVERSEAS" || c.Region == "US" {
+					c.RegionLabel = "海外"
+				} else {
+					c.RegionLabel = "华语"
+				}
+			}
+			if c.Date == "" || !strings.Contains(c.Date, ":") {
+				for _, p := range c.Platforms {
+					if p.Date != "" && (c.Date == "" || (strings.Contains(p.Date, ":") && !strings.Contains(c.Date, ":"))) {
+						c.Date = p.Date
+					}
+				}
+				if c.Date == "" {
+					c.Date = g.Day.Format("1月2日")
+				}
+			}
+
+			normTitle := normalizeMPTitle(c.Title)
+			mergeIdx := -1
+			if c.TMDBID > 0 {
+				if idx, ok := byTMDB[c.TMDBID]; ok {
+					mergeIdx = idx
+				}
+			}
+			if mergeIdx == -1 && c.WorkKey != "" {
+				if idx, ok := byWorkKey[c.WorkKey]; ok {
+					mergeIdx = idx
+				}
+			}
+			if mergeIdx == -1 && normTitle != "" {
+				if idx, ok := byTitle[normTitle]; ok {
+					existing := cards[idx]
+					if c.TMDBID == 0 || existing.TMDBID == 0 || c.TMDBID == existing.TMDBID {
+						mergeIdx = idx
+					}
+				}
+			}
+
+			if mergeIdx >= 0 {
+				mergeMovieRadarCard(&cards[mergeIdx], c)
+				if cards[mergeIdx].TMDBID > 0 {
+					byTMDB[cards[mergeIdx].TMDBID] = mergeIdx
+				}
+				if cards[mergeIdx].WorkKey != "" {
+					byWorkKey[cards[mergeIdx].WorkKey] = mergeIdx
+				}
+				continue
+			}
+
+			idx := len(cards)
+			cards = append(cards, c)
+			if c.TMDBID > 0 {
+				byTMDB[c.TMDBID] = idx
+			}
+			if c.WorkKey != "" {
+				byWorkKey[c.WorkKey] = idx
+			}
+			if normTitle != "" {
+				byTitle[normTitle] = idx
+			}
+		}
+	}
+
+	slices.SortStableFunc(cards, func(a, b card) int {
+		aUp := a.ReleaseStage == "upcoming"
+		bUp := b.ReleaseStage == "upcoming"
+		if aUp != bUp {
+			if aUp {
+				return 1
+			}
+			return -1
+		}
+		if aUp {
+			if c := cmp.Compare(a.ReleaseDay, b.ReleaseDay); c != 0 {
+				return c
+			}
+		} else {
+			if c := cmp.Compare(b.ReleaseDay, a.ReleaseDay); c != 0 {
+				return c
+			}
+		}
+		if c := cmp.Compare(b.VoteAverage, a.VoteAverage); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Title, b.Title)
+	})
+
+	base.MovieRadar = true
+	base.MovieRadarCards = cards
+	base.MovieCalendar = nil
+	return base
+}
+
+func buildTrendingMovies(snap snapshot, now time.Time) pageView {
+	v := pageView{
+		Movies:                true,
+		MovieTrending:         true,
+		OverseasDigitalStatus: snap.Status,
+	}
+	seen := map[int64]bool{}
+	for _, item := range snap.Items {
+		if item.TMDBID > 0 && seen[item.TMDBID] {
+			continue
+		}
+		if item.TMDBID > 0 {
+			seen[item.TMDBID] = true
+		}
+		regionLabel := "海外"
+		if item.Region == "CN" {
+			regionLabel = "华语"
+		}
+		c := card{
+			Item:         item,
+			TMDBURL:      item.Page,
+			RegionLabel:  regionLabel,
+			ReleaseStage: "trending",
+		}
+		enrichCardMeta(&c)
+		v.MovieRadarCards = append(v.MovieRadarCards, c)
 	}
 	return v
 }
@@ -416,6 +669,63 @@ func releaseNoteFor(numbers []int, total int) string {
 		return "季终"
 	}
 	return ""
+}
+
+func formatPanSearchURL(tpl, title string, year int, tmdbID int64) string {
+	title = strings.TrimSpace(title)
+	if title == "" && tmdbID <= 0 {
+		return ""
+	}
+	trimmed := strings.TrimSpace(tpl)
+	// When using the default re0.me config, jump straight to /movie/{tmdbid}
+	// whenever TMDBID is known, and fall back to search when TMDBID is missing.
+	if trimmed == "" || trimmed == defaultMoviePanSearchURL {
+		if tmdbID > 0 {
+			trimmed = defaultMoviePanDetailURL
+		} else {
+			trimmed = defaultMoviePanSearchURL
+		}
+	}
+	if strings.Contains(trimmed, "{tmdbid}") && tmdbID <= 0 {
+		trimmed = defaultMoviePanSearchURL
+	}
+	yearStr := ""
+	if year > 0 {
+		yearStr = strconv.Itoa(year)
+	}
+	tmdbStr := ""
+	if tmdbID > 0 {
+		tmdbStr = strconv.FormatInt(tmdbID, 10)
+	}
+	r := strings.NewReplacer(
+		"{tmdbid}", url.PathEscape(tmdbStr),
+		"{title}", url.QueryEscape(title),
+		"{year}", url.QueryEscape(yearStr),
+	)
+	return r.Replace(trimmed)
+}
+
+func applyPanSearchURL(v *pageView, tpl string) {
+	if v == nil {
+		return
+	}
+	fill := func(cards []card) {
+		for i := range cards {
+			if cards[i].Movie {
+				cards[i].PanSearchHref = formatPanSearchURL(tpl, cards[i].Title, cards[i].Year, cards[i].TMDBID)
+			}
+		}
+	}
+	fill(v.Showing)
+	fill(v.MovieRadarCards)
+	fill(v.FollowingMissing)
+	fill(v.FollowingToday)
+	fill(v.FollowingUpcoming)
+	fill(v.FollowingRecent)
+	fill(v.FollowingOther)
+	if v.MovieCalendar != nil {
+		fill(v.MovieCalendar.Selected.Cards)
+	}
 }
 
 func applyUserPrefs(v *pageView, prefs userPrefs) {
@@ -455,6 +765,9 @@ func applyUserPrefs(v *pageView, prefs userPrefs) {
 	}
 	if len(v.Showing) > 0 {
 		v.Showing, _ = filterCards(v.Showing)
+	}
+	if len(v.MovieRadarCards) > 0 {
+		v.MovieRadarCards, _ = filterCards(v.MovieRadarCards)
 	}
 	for _, cal := range []*dramaCalendar{v.Calendar, v.MovieCalendar} {
 		if cal == nil {
@@ -567,48 +880,126 @@ func (c card) MPBadgeText() string {
 	return "待更"
 }
 
-func annotateCardWithMP(c *card, sub moviepilot.Subscription) {
+// countPastAiredEpisodes counts episodes with air date strictly before todayKey.
+// Episodes scheduled for today are still pending and are not treated as missing.
+func countPastAiredEpisodes(seasonEps []catalog.Episode, startEp int, todayKey string) int {
+	if startEp <= 0 {
+		startEp = 1
+	}
+	if todayKey == "" {
+		return 0
+	}
+	seen := map[int]bool{}
+	for _, ep := range seasonEps {
+		if ep.Number >= startEp && ep.Day != "" && ep.Day < todayKey {
+			seen[ep.Number] = true
+		}
+	}
+	return len(seen)
+}
+
+// countMissingAiredEpisodes counts genuinely missing episodes:
+//  1. Episodes whose air date is strictly before todayKey (already aired) and missing.
+//  2. Mid-season gaps before the highest already-acquired episode (e.g. acquired up to
+//     E12, missing E10), even when TMDB air dates are unavailable.
+func countMissingAiredEpisodes(seasonEps []catalog.Episode, startEp int, have map[int]bool, todayKey string) int {
+	if startEp <= 0 {
+		startEp = 1
+	}
+	maxHave := 0
+	for n := range have {
+		if n >= startEp && n > maxHave {
+			maxHave = n
+		}
+	}
+	pastAiredMax := 0
+	pastAiredSet := map[int]bool{}
+	for _, ep := range seasonEps {
+		if ep.Number < startEp {
+			continue
+		}
+		if ep.Day != "" && todayKey != "" && ep.Day < todayKey {
+			pastAiredSet[ep.Number] = true
+			if ep.Number > pastAiredMax {
+				pastAiredMax = ep.Number
+			}
+		}
+	}
+	upper := max(pastAiredMax, maxHave)
+	if upper < startEp {
+		return 0
+	}
+	missing := 0
+	for n := startEp; n <= upper; n++ {
+		if have[n] {
+			continue
+		}
+		if n < maxHave || pastAiredSet[n] {
+			missing++
+		}
+	}
+	return missing
+}
+
+func annotateCardWithMP(c *card, sub moviepilot.Subscription, todayKey string) {
 	c.MPSubscribed = true
 	c.MPSubID = sub.ID
 	c.MPState = sub.StateLabel()
+	c.MPStartEp = sub.StartEpisode
 	c.MPTotalEp = sub.TotalEpisode
 	c.MPLackEp = sub.LackEpisode
 	c.MPDownloadedEp = sub.DownloadedEpisodes()
 	c.MPBestVersion = sub.BestVersion
 	c.MPQuality = formatMPQuality(sub)
 	c.Followed = true
-	if !c.Movie && c.AiredMaxEp > 0 {
-		if len(sub.Note) > 0 && len(c.SeasonEpisodes) > 0 {
-			todayKey := time.Now().In(catalog.Beijing).Format(time.DateOnly)
-			startEp := sub.StartEpisode
-			if startEp <= 0 {
-				startEp = 1
-			}
-			missing := 0
-			for _, ep := range c.SeasonEpisodes {
-				if ep.Number >= startEp && ep.Number <= c.AiredMaxEp && ep.Day != "" && ep.Day <= todayKey && !slices.Contains(sub.Note, ep.Number) {
-					missing++
+	if c.Movie {
+		return
+	}
+	if todayKey == "" {
+		todayKey = time.Now().In(catalog.Beijing).Format(time.DateOnly)
+	}
+	startEp := sub.StartEpisode
+	if startEp <= 0 {
+		startEp = 1
+	}
+	if len(sub.Note) > 0 {
+		have := make(map[int]bool, len(sub.Note))
+		minNote := 0
+		for _, n := range sub.Note {
+			if n >= startEp {
+				have[n] = true
+				if minNote == 0 || n < minNote {
+					minNote = n
 				}
 			}
+		}
+		// In MoviePilot, if a user subscribed mid-series without setting start_episode,
+		// sub.Note only records episodes MP downloaded (e.g. 90..169) while earlier
+		// episodes (1..89) were already in the library and counted in MPDownloadedEp.
+		if sub.StartEpisode <= 0 && minNote > startEp && c.MPDownloadedEp > len(have) {
+			for n := startEp; n < minNote; n++ {
+				have[n] = true
+			}
+		}
+		missing := countMissingAiredEpisodes(c.SeasonEpisodes, startEp, have, todayKey)
+		if c.MPLackEp > 0 && missing > c.MPLackEp {
+			missing = c.MPLackEp
+		}
+		c.MPAiredLack = missing
+		return
+	}
+	if c.MPTotalEp > 0 {
+		pastCount := countPastAiredEpisodes(c.SeasonEpisodes, startEp, todayKey)
+		if missing := pastCount - c.MPDownloadedEp; missing > 0 {
 			if c.MPLackEp > 0 && missing > c.MPLackEp {
 				missing = c.MPLackEp
 			}
 			c.MPAiredLack = missing
-			return
-		}
-		if c.MPTotalEp > 0 {
-			missing := c.AiredMaxEp - c.MPDownloadedEp
-			if missing > 0 {
-				if c.MPLackEp > 0 && missing > c.MPLackEp {
-					missing = c.MPLackEp
-				}
-				c.MPAiredLack = missing
-			}
 		}
 	}
 }
 
-func applyMoviePilotStatus(v *pageView, mp mpViewState) {
+func applyMoviePilotStatus(v *pageView, mp mpViewState, todayKey string) {
 	v.MPConfigured = mp.Configured
 	v.MPStatus = mp.Status
 	v.MPURL = mp.BaseURL
@@ -628,11 +1019,14 @@ func applyMoviePilotStatus(v *pageView, mp mpViewState) {
 	if !mp.Configured || len(mp.Subs) == 0 {
 		return
 	}
+	if todayKey == "" {
+		todayKey = time.Now().In(catalog.Beijing).Format(time.DateOnly)
+	}
 	idx := buildMPSubIndex(mp.Subs)
 	annotateSlice := func(cards []card) {
 		for i := range cards {
 			if sub, ok := idx.matchCard(cards[i].TMDBID, cards[i].Title, cards[i].Season, cards[i].Movie); ok {
-				annotateCardWithMP(&cards[i], sub)
+				annotateCardWithMP(&cards[i], sub, todayKey)
 				if mp.DoubanTotals != nil && mp.DoubanTotals[sub.ID] > 0 {
 					cards[i].DoubanTotalEp = mp.DoubanTotals[sub.ID]
 				}
@@ -640,6 +1034,7 @@ func applyMoviePilotStatus(v *pageView, mp mpViewState) {
 		}
 	}
 	annotateSlice(v.Showing)
+	annotateSlice(v.MovieRadarCards)
 	for _, cal := range []*dramaCalendar{v.Calendar, v.MovieCalendar} {
 		if cal == nil {
 			continue
@@ -717,26 +1112,23 @@ func annotateCardWithEmby(c *card, idx embyIndex, configured bool, todayKey stri
 	if total > c.EmbyEpCount {
 		c.EmbyRemaining = total - c.EmbyEpCount
 	}
-	if c.AiredMaxEp > 0 {
-		if len(c.SeasonEpisodes) > 0 {
-			missing := 0
-			for _, ep := range c.SeasonEpisodes {
-				if ep.Number > 0 && ep.Number <= c.AiredMaxEp && ep.Day != "" && ep.Day <= todayKey && !epSet[ep.Number] {
-					missing++
-				}
-			}
-			c.EmbyAiredLack = missing
-		} else if c.AiredMaxEp > c.EmbyEpCount {
-			c.EmbyAiredLack = c.AiredMaxEp - c.EmbyEpCount
-		}
+	startEp := c.MPStartEp
+	if startEp <= 0 {
+		startEp = 1
+	}
+	if len(epSet) > 0 {
+		c.EmbyAiredLack = countMissingAiredEpisodes(c.SeasonEpisodes, startEp, epSet, todayKey)
+	} else if c.MPSubscribed {
+		c.EmbyAiredLack = countPastAiredEpisodes(c.SeasonEpisodes, startEp, todayKey)
 	}
 }
 
-func applyEmbyStatus(v *pageView, es embyViewState) {
+func applyEmbyStatus(v *pageView, es embyViewState, todayKey string) {
 	v.EmbyConfigured = es.Configured
 	v.EmbyStatus = es.Status
 	v.EmbyURL = es.BaseURL
 	v.EmbyServerName = es.ServerName
+	v.EmbyServerID = es.ServerID
 	v.EmbyLastError = es.LastError
 	v.EmbySeriesCount = es.SeriesCount
 	v.EmbyMovieCount = es.MovieCount
@@ -746,14 +1138,17 @@ func applyEmbyStatus(v *pageView, es embyViewState) {
 	if !es.Configured {
 		return
 	}
+	if todayKey == "" {
+		todayKey = time.Now().In(catalog.Beijing).Format(time.DateOnly)
+	}
 	idx := buildEmbyIndex(es)
-	todayKey := time.Now().In(catalog.Beijing).Format(time.DateOnly)
 	annotateSlice := func(cards []card) {
 		for i := range cards {
 			annotateCardWithEmby(&cards[i], idx, true, todayKey)
 		}
 	}
 	annotateSlice(v.Showing)
+	annotateSlice(v.MovieRadarCards)
 	for _, cal := range []*dramaCalendar{v.Calendar, v.MovieCalendar} {
 		if cal == nil {
 			continue
