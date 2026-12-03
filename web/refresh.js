@@ -101,11 +101,11 @@ if (refreshBar) {
     const remaining = Math.max(0, Math.ceil((nextAt - performance.now()) / 1000));
     const busy = submitting || status.running;
     button.disabled = busy || performance.now() < canRequestAt;
-    button.textContent = busy ? '刷新中…' : '刷新';
+    button.textContent = busy ? '刷新中…' : '刷新排期';
     refreshBar.dataset.refreshState = busy ? 'busy' : status.failed ? 'stale' : 'ready';
-    const shortLabel = busy ? '同步中' : status.failed ? '部分待更' : '已同步';
+    const shortLabel = busy ? '排期更新中' : status.failed ? '排期部分待更' : '排期正常';
     if (message.textContent !== shortLabel) message.textContent = shortLabel;
-    const nextHint = status.next_source ? `下次自动拉取：${status.next_source}` : '点击查看各数据源同步状态';
+    const nextHint = status.next_source ? `下次自动拉取排期：${status.next_source}` : '点击查看各平台排期抓取状态';
     if (pill) pill.title = status.failed ? `部分来源暂未更新 · ${nextHint}` : nextHint;
     countdown.hidden = busy;
     countdown.textContent = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;

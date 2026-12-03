@@ -4,13 +4,15 @@
   let toastTimer;
 
   function showToast(text) {
-    const toast = mpEpSearchDialog?.open
-      ? mpEpSearchToast
-      : mpDialog?.open
-        ? mpModalToast
-        : dialog?.open
-          ? modalToast
-          : toastEl;
+    const toast = mpPreSubDialog?.open
+      ? mpPreSubToast
+      : mpEpSearchDialog?.open
+        ? mpEpSearchToast
+        : mpDialog?.open
+          ? mpModalToast
+          : dialog?.open
+            ? modalToast
+            : toastEl;
     if (!toast) return;
     if (activeToast && activeToast !== toast) activeToast.hidden = true;
     activeToast = toast;
@@ -868,6 +870,24 @@
   const mpEpExactToggle = document.getElementById('mp-ep-exact-toggle');
   const mpEpFreeToggle = document.getElementById('mp-ep-free-toggle');
   const mpEpKeywordInput = document.getElementById('mp-ep-keyword');
+
+  // Pre-subscription setup modal (#mp-presub-modal): search PT sites for reference, then pick rules before adding subscription.
+  const mpPreSubDialog = document.getElementById('mp-presub-modal');
+  const mpPreSubPoster = document.getElementById('mp-presub-poster');
+  const mpPreSubTitle = document.getElementById('mp-presub-title');
+  const mpPreSubSub = document.getElementById('mp-presub-sub');
+  const mpPreSubClose = document.getElementById('mp-presub-close');
+  const mpPreSubSitesList = document.getElementById('mp-presub-sites-list');
+  const mpPreSubEpisodeField = document.getElementById('mp-presub-ep-field');
+  const mpPreSubEpisodeInput = document.getElementById('mp-presub-episode');
+  const mpPreSubSearchGo = document.getElementById('mp-presub-search-go');
+  const mpPreSubSearchResults = document.getElementById('mp-presub-search-results');
+  const mpPreSubForm = document.getElementById('mp-presub-form');
+  const mpPreSubCancel = document.getElementById('mp-presub-cancel');
+  const mpPreSubSubmit = document.getElementById('mp-presub-submit');
+  const mpPreSubToast = document.getElementById('mp-presub-toast');
+  let mpPreSubState = null;
+  let mpPreSubSearchController = null;
   const mpEpSortSelect = document.getElementById('mp-ep-sort');
   const mpEpSearchCount = document.getElementById('mp-ep-search-count');
   const mpEpSearchBody = document.getElementById('mp-ep-search-body');
@@ -2906,6 +2926,593 @@
     void loadMPEpisodeHistory();
   }
 
+  function renderMPPreSubSitesBar() {
+    if (!mpPreSubSitesList) return;
+    mpPreSubSitesList.replaceChildren();
+    const sites = Array.isArray(mpSitesCache) ? mpSitesCache : [];
+    const selected = mpPreSubState?.selectedSites || [];
+
+    if (sites.length === 0) {
+      const hint = document.createElement('span');
+      hint.className = 'mp-sites-hint';
+      hint.textContent = '正在加载站点列表…';
+      mpPreSubSitesList.append(hint);
+      return;
+    }
+
+    for (const site of sites) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mp-filter-chip';
+      btn.textContent = site.name;
+      btn.dataset.siteId = String(site.id);
+      const isActive = selected.includes(site.id);
+      btn.setAttribute('aria-pressed', String(isActive));
+      btn.addEventListener('click', () => {
+        if (!mpPreSubState) return;
+        const next = new Set(mpPreSubState.selectedSites);
+        if (next.has(site.id)) {
+          next.delete(site.id);
+        } else {
+          if (next.size >= MP_MAX_SEARCH_SITES) {
+            showToast(`为避免远程主机负载过高，单次最多选择 ${MP_MAX_SEARCH_SITES} 个站点`);
+            return;
+          }
+          next.add(site.id);
+        }
+        mpPreSubState.selectedSites = Array.from(next);
+        renderMPPreSubSitesBar();
+      });
+      mpPreSubSitesList.append(btn);
+    }
+  }
+
+  function renderMPPreSubSearchMessage(kind, text) {
+    if (!mpPreSubSearchResults) return;
+    mpPreSubSearchResults.replaceChildren();
+    const box = document.createElement('div');
+    box.className = 'mp-presub-state ' + kind;
+    box.textContent = text;
+    mpPreSubSearchResults.append(box);
+  }
+
+  function applyTorrentSpecsToPreSub(item) {
+    const applied = [];
+    const resSel = document.getElementById('mp-presub-res');
+    const qualSel = document.getElementById('mp-presub-qual');
+    const effSel = document.getElementById('mp-presub-eff');
+    const hay = `${item.resolution || ''} ${item.title || ''} ${item.description || ''}`.toUpperCase();
+    const pickOption = (sel, candidates) => {
+      if (!sel) return '';
+      const opts = Array.from(sel.options);
+      for (const cand of candidates) {
+        const match = opts.find((o) => o.value && (o.value.toUpperCase() === cand.toUpperCase() || o.value.toUpperCase().includes(cand.toUpperCase())));
+        if (match) {
+          sel.value = match.value;
+          return match.label || match.value;
+        }
+      }
+      return '';
+    };
+    const resCandidates = [];
+    if (item.resolution) resCandidates.push(item.resolution);
+    if (/2160P|4K/i.test(hay)) resCandidates.push('2160p', '4k');
+    else if (/1080P/i.test(hay)) resCandidates.push('1080p');
+    else if (/720P/i.test(hay)) resCandidates.push('720p');
+    const pickedRes = pickOption(resSel, resCandidates);
+    if (pickedRes) applied.push(pickedRes);
+
+    const qualCandidates = extractTorrentQualities(item);
+    if (/REMUX/i.test(hay)) qualCandidates.push('REMUX');
+    if (/BLURAY|BLU-RAY/i.test(hay)) qualCandidates.push('BluRay');
+    if (/WEB-DL|WEBDL/i.test(hay)) qualCandidates.push('WEB-DL');
+    if (/WEBRIP/i.test(hay)) qualCandidates.push('WEBRip');
+    const pickedQual = pickOption(qualSel, qualCandidates);
+    if (pickedQual) applied.push(pickedQual);
+
+    const effCandidates = [];
+    if (/DOVI|DOLBY\s*VISION|\bDV\b/i.test(hay)) effCandidates.push('Dolby Vision', 'DoVi', 'DV');
+    if (/HDR10\+/i.test(hay)) effCandidates.push('HDR10+');
+    else if (/HDR/i.test(hay)) effCandidates.push('HDR');
+    const pickedEff = pickOption(effSel, effCandidates);
+    if (pickedEff) applied.push(pickedEff);
+
+    if (applied.length > 0) {
+      showToast(`已套用参考规格：${applied.join(' · ')}`);
+    } else {
+      showToast('该种子未识别出可套用的规格，可手动选择上方规则');
+    }
+  }
+
+  function renderMPPreSubSearchResults(hits) {
+    if (!mpPreSubSearchResults) return;
+    if (!Array.isArray(hits) || hits.length === 0) {
+      renderMPPreSubSearchMessage('is-empty', '未在所选站点检索到参考资源（新剧首播前通常无种，可直接按偏好设置上方规则）。');
+      return;
+    }
+    if (!mpPreSubState) return;
+    mpPreSubState.hits = hits;
+    mpPreSubState.resFilter = '';
+    mpPreSubState.keyword = '';
+    mpPreSubState.sort = 'seeders';
+    mpPreSubState.limit = 12;
+
+    const getResBucket = (item) => {
+      const r = (item.resolution || '').toLowerCase();
+      if (r) return r;
+      const hay = `${item.title || ''} ${item.description || ''}`;
+      if (/2160p|4k/i.test(hay)) return '2160p';
+      if (/1080p/i.test(hay)) return '1080p';
+      if (/720p/i.test(hay)) return '720p';
+      return '其他';
+    };
+
+    const resCounts = new Map();
+    for (const h of hits) {
+      const b = getResBucket(h);
+      resCounts.set(b, (resCounts.get(b) || 0) + 1);
+    }
+    const resOrder = ['2160p', '4k', '1080p', '720p', '其他'];
+    const sortedRes = Array.from(resCounts.entries()).sort((a, b) => {
+      const ia = resOrder.indexOf(a[0]);
+      const ib = resOrder.indexOf(b[0]);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return b[1] - a[1];
+    });
+
+    mpPreSubSearchResults.replaceChildren();
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'mp-presub-toolbar';
+
+    const pillsWrap = document.createElement('div');
+    pillsWrap.className = 'mp-presub-res-pills';
+
+    const toolsRight = document.createElement('div');
+    toolsRight.className = 'mp-presub-tools-right';
+
+    const kwInput = document.createElement('input');
+    kwInput.type = 'search';
+    kwInput.className = 'mp-presub-filter-input';
+    kwInput.placeholder = '筛词/站点/字幕组…';
+    kwInput.autocomplete = 'off';
+
+    const sortSel = document.createElement('select');
+    sortSel.className = 'mp-presub-sort-select';
+    sortSel.setAttribute('aria-label', '排序方式');
+    for (const [val, label] of [
+      ['seeders', '做种最多'],
+      ['size_desc', '体积最大'],
+      ['size_asc', '体积最小'],
+      ['default', '默认顺序'],
+    ]) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      sortSel.append(opt);
+    }
+    sortSel.value = mpPreSubState.sort;
+
+    const countEl = document.createElement('span');
+    countEl.className = 'mp-presub-count';
+
+    toolsRight.append(kwInput, sortSel, countEl);
+    toolbar.append(pillsWrap, toolsRight);
+
+    const scrollBox = document.createElement('div');
+    scrollBox.className = 'mp-presub-torrent-scroll';
+
+    const renderList = () => {
+      if (!mpPreSubState) return;
+      const rf = mpPreSubState.resFilter;
+      const kw = mpPreSubState.keyword.trim().toLowerCase();
+      const sortBy = mpPreSubState.sort;
+
+      let filtered = mpPreSubState.hits.filter((item) => {
+        if (rf && getResBucket(item) !== rf) return false;
+        if (kw) {
+          const hay = `${item.title || ''} ${item.description || ''} ${item.site_name || ''}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      });
+
+      if (sortBy === 'seeders') {
+        filtered = [...filtered].sort((a, b) => (Number(b.seeders) || 0) - (Number(a.seeders) || 0));
+      } else if (sortBy === 'size_desc') {
+        filtered = [...filtered].sort((a, b) => (Number(b.size_bytes) || 0) - (Number(a.size_bytes) || 0));
+      } else if (sortBy === 'size_asc') {
+        filtered = [...filtered].sort((a, b) => (Number(a.size_bytes) || 0) - (Number(b.size_bytes) || 0));
+      }
+
+      const shown = filtered.slice(0, mpPreSubState.limit);
+      countEl.textContent = filtered.length === mpPreSubState.hits.length
+        ? `${filtered.length} 条`
+        : `${filtered.length}/${mpPreSubState.hits.length}`;
+
+      scrollBox.replaceChildren();
+      if (shown.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'mp-presub-state is-empty';
+        empty.textContent = '没有符合当前筛选条件的种子';
+        scrollBox.append(empty);
+        return;
+      }
+
+      for (const item of shown) {
+        const row = document.createElement('div');
+        row.className = 'mp-presub-torrent-row';
+
+        const main = document.createElement('div');
+        main.className = 'mp-presub-torrent-main';
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'mp-presub-torrent-title';
+        titleEl.textContent = item.title || '未命名种子';
+        titleEl.title = [item.title, item.description].filter(Boolean).join('\n');
+
+        const sub = document.createElement('div');
+        sub.className = 'mp-presub-torrent-sub';
+        if (item.site_name) {
+          const sTag = document.createElement('span');
+          sTag.className = 'mp-torrent-tag is-site';
+          sTag.textContent = item.site_name;
+          sub.append(sTag);
+        }
+        if (item.resolution) {
+          const rTag = document.createElement('span');
+          rTag.className = 'mp-torrent-tag';
+          rTag.textContent = item.resolution;
+          sub.append(rTag);
+        }
+        for (const q of extractTorrentQualities(item).slice(0, 2)) {
+          const qTag = document.createElement('span');
+          qTag.className = 'mp-torrent-tag';
+          qTag.textContent = q;
+          sub.append(qTag);
+        }
+        if (item.free) {
+          const fTag = document.createElement('span');
+          fTag.className = 'mp-torrent-tag is-free';
+          fTag.textContent = '免费';
+          sub.append(fTag);
+        }
+        const stat = document.createElement('span');
+        stat.className = 'mp-presub-torrent-stat';
+        const parts = [];
+        const sizeStr = formatTorrentBytes(item.size_bytes);
+        if (sizeStr) parts.push(sizeStr);
+        parts.push(`↑${item.seeders ?? 0}`);
+        stat.textContent = parts.join(' · ');
+        sub.append(stat);
+
+        main.append(titleEl, sub);
+
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button';
+        applyBtn.className = 'btn btn--sm mp-presub-apply-btn';
+        applyBtn.textContent = '套用';
+        applyBtn.title = '自动填入该种子的画质与规格到上方规则';
+        applyBtn.addEventListener('click', () => applyTorrentSpecsToPreSub(item));
+
+        row.append(main, applyBtn);
+        scrollBox.append(row);
+      }
+
+      const remaining = filtered.length - shown.length;
+      if (remaining > 0) {
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'mp-presub-more-btn';
+        moreBtn.textContent = `展开剩余 ${remaining} 条种子`;
+        moreBtn.addEventListener('click', () => {
+          mpPreSubState.limit += 25;
+          renderList();
+        });
+        scrollBox.append(moreBtn);
+      }
+    };
+
+    const renderResPills = () => {
+      pillsWrap.replaceChildren();
+      const addPill = (val, label) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mp-filter-chip';
+        btn.textContent = label;
+        btn.setAttribute('aria-pressed', String(mpPreSubState.resFilter === val));
+        btn.addEventListener('click', () => {
+          mpPreSubState.resFilter = val;
+          mpPreSubState.limit = 12;
+          renderResPills();
+          renderList();
+        });
+        pillsWrap.append(btn);
+      };
+      addPill('', `全部 ${hits.length}`);
+      for (const [res, cnt] of sortedRes) {
+        addPill(res, `${res} ${cnt}`);
+      }
+    };
+
+    kwInput.addEventListener('input', () => {
+      mpPreSubState.keyword = kwInput.value;
+      mpPreSubState.limit = 12;
+      renderList();
+    });
+    sortSel.addEventListener('change', () => {
+      mpPreSubState.sort = sortSel.value;
+      mpPreSubState.limit = 12;
+      renderList();
+    });
+
+    renderResPills();
+    renderList();
+    mpPreSubSearchResults.append(toolbar, scrollBox);
+  }
+
+  async function runMPPreSubSearch() {
+    if (!mpPreSubState) return;
+    const chosenSites = mpPreSubState.selectedSites || [];
+    if (chosenSites.length === 0) {
+      renderMPPreSubSearchMessage('is-error', `请先勾选 1～${MP_MAX_SEARCH_SITES} 个站点再检索。`);
+      return;
+    }
+    const isMovie = mpPreSubState.work.kind === 'movie';
+    const epNum = Number(mpPreSubEpisodeInput?.value || 1) || 1;
+    mpPreSubSearchController?.abort();
+    const controller = mpPreSubSearchController = new AbortController();
+    if (mpPreSubSearchGo) {
+      mpPreSubSearchGo.disabled = true;
+      mpPreSubSearchGo.textContent = '检索中…';
+    }
+    renderMPPreSubSearchMessage(
+      'is-loading',
+      isMovie
+        ? `正在从 ${chosenSites.length} 个站点检索参考资源…`
+        : `正在从 ${chosenSites.length} 个站点检索第 ${epNum} 集参考资源…`,
+    );
+    try {
+      const resp = await fetch('/api/mp/episode/search', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-Juhou-Action': '1'},
+        body: JSON.stringify({
+          sub_id: 0,
+          tmdbid: Number(mpPreSubState.work.tmdbId || 0),
+          title: mpPreSubState.work.title || '',
+          season: mpPreSubState.work.kind === 'movie' ? 0 : Number(mpPreSubState.work.season || 1),
+          episode: mpPreSubState.work.kind === 'movie' ? 1 : epNum,
+          sites: chosenSites,
+        }),
+        signal: controller.signal,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      if (!resp.ok || data.ok === false) throw new Error(data.error || '检索失败');
+      renderMPPreSubSearchResults(data.results);
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      renderMPPreSubSearchMessage('is-error', err.message || '检索失败');
+    } finally {
+      if (!controller.signal.aborted && mpPreSubSearchGo) {
+        mpPreSubSearchGo.disabled = false;
+        mpPreSubSearchGo.textContent = '检索参考';
+      }
+    }
+  }
+
+  function renderMPPreSubForm() {
+    if (!mpPreSubForm || !mpPreSubState) return;
+    mpPreSubForm.replaceChildren();
+    const makeField = (label, id, value, type = 'text', placeholder = '') => {
+      const wrap = document.createElement('label');
+      wrap.className = 'mp-field';
+      const s = document.createElement('span');
+      s.textContent = label;
+      const inp = document.createElement('input');
+      inp.type = type;
+      inp.id = id;
+      inp.value = value ?? '';
+      if (placeholder) inp.placeholder = placeholder;
+      wrap.append(s, inp);
+      return wrap;
+    };
+    const makeSelectField = (label, id, options) => {
+      const wrap = document.createElement('label');
+      wrap.className = 'mp-field';
+      const s = document.createElement('span');
+      s.textContent = label;
+      const sel = document.createElement('select');
+      sel.className = 'mp-select';
+      sel.id = id;
+      for (const opt of options) {
+        const optionEl = document.createElement('option');
+        optionEl.value = opt.value;
+        optionEl.textContent = opt.label;
+        sel.append(optionEl);
+      }
+      wrap.append(s, sel);
+      return wrap;
+    };
+    const coreGrid = document.createElement('div');
+    coreGrid.className = 'mp-presub-core-grid';
+    coreGrid.append(
+      makeSelectField('分辨率', 'mp-presub-res', MP_RESOLUTION_OPTIONS),
+      makeSelectField('质量', 'mp-presub-qual', MP_QUALITY_OPTIONS),
+      makeSelectField('视频特效', 'mp-presub-eff', MP_EFFECT_OPTIONS),
+    );
+
+    const ruleBar = document.createElement('div');
+    ruleBar.className = 'mp-presub-rule-bar';
+
+    const bestLabel = document.createElement('label');
+    bestLabel.className = 'mp-check-field';
+    const bestCheck = document.createElement('input');
+    bestCheck.type = 'checkbox';
+    bestCheck.id = 'mp-presub-best';
+    const bestText = document.createElement('span');
+    bestText.textContent = '开启洗版（自动升级更高规格）';
+    bestLabel.append(bestCheck, bestText);
+
+    const advToggle = document.createElement('button');
+    advToggle.type = 'button';
+    advToggle.className = 'mp-presub-adv-toggle';
+    advToggle.textContent = '高级规则（路径 / 包含 / 排除）▾';
+
+    const advGrid = document.createElement('div');
+    advGrid.className = 'mp-presub-adv-grid';
+    advGrid.hidden = true;
+    advGrid.append(
+      makeField('保存路径', 'mp-presub-path', '', 'text', '系统默认'),
+      makeField('包含词', 'mp-presub-inc', '', 'text', '正则或 | 分隔'),
+      makeField('排除词', 'mp-presub-exc', '', 'text', '正则或 | 分隔'),
+    );
+
+    advToggle.addEventListener('click', () => {
+      advGrid.hidden = !advGrid.hidden;
+      advToggle.textContent = advGrid.hidden
+        ? '高级规则（路径 / 包含 / 排除）▾'
+        : '收起高级规则 ▴';
+    });
+
+    ruleBar.append(bestLabel, advToggle);
+    mpPreSubForm.append(coreGrid, ruleBar, advGrid);
+  }
+
+  function openMPPreSubModal(work, card) {
+    if (!mpPreSubDialog || !mpPreSubDialog.showModal) return;
+    mpPreSubSearchController?.abort();
+    const isMovie = work.kind === 'movie';
+    mpPreSubState = {
+      work,
+      card,
+      selectedSites: [],
+    };
+    if (mpPreSubPoster) {
+      mpPreSubPoster.replaceChildren();
+      if (work.poster) {
+        const img = document.createElement('img');
+        img.src = work.poster;
+        img.alt = '';
+        mpPreSubPoster.append(img);
+      } else {
+        const ph = document.createElement('span');
+        ph.className = 'placeholder';
+        ph.textContent = work.title || '';
+        mpPreSubPoster.append(ph);
+      }
+    }
+    if (mpPreSubTitle) mpPreSubTitle.textContent = work.title || '新增订阅';
+    if (mpPreSubSub) {
+      mpPreSubSub.replaceChildren();
+      const addChip = (text, cls = '') => {
+        if (!text) return;
+        const s = document.createElement('span');
+        s.className = 'mp-meta-chip' + (cls ? ' ' + cls : '');
+        s.textContent = text;
+        mpPreSubSub.append(s);
+      };
+      addChip(isMovie ? '电影' : `第 ${work.season || 1} 季`);
+      const yr = work.year || (work.date ? work.date.slice(0, 4) : '');
+      if (yr) addChip(yr);
+      if (work.rating) addChip(`★ ${work.rating}`, 'is-rating');
+    }
+    if (mpPreSubEpisodeField) mpPreSubEpisodeField.hidden = isMovie;
+    if (mpPreSubEpisodeInput) mpPreSubEpisodeInput.value = '1';
+    renderMPPreSubSitesBar();
+    renderMPPreSubForm();
+    renderMPPreSubSearchMessage('is-empty', '勾选 1～5 个站点后点击「检索参考」，可预览种子并一键套用画质规格。');
+    if (mpPreSubSubmit) {
+      mpPreSubSubmit.disabled = false;
+      mpPreSubSubmit.textContent = '确认订阅';
+    }
+    mpPreSubDialog.showModal();
+    mpPreSubTitle?.focus({preventScroll: true});
+    void loadMPSites().then(() => renderMPPreSubSitesBar());
+  }
+
+  async function submitMPPreSub() {
+    if (!mpPreSubState) return;
+    const {work, card} = mpPreSubState;
+    if (mpPreSubSubmit) {
+      mpPreSubSubmit.disabled = true;
+      mpPreSubSubmit.textContent = '订阅中…';
+    }
+    try {
+      const data = await callMPAPI('/api/mp/subscribe', {
+        tmdbid: work.tmdbId,
+        name: work.title,
+        year: work.year || (work.date ? work.date.slice(0, 4) : ''),
+        kind: work.kind,
+        season: work.season ? Number(work.season) : 0,
+        resolution: document.getElementById('mp-presub-res')?.value.trim() || '',
+        quality: document.getElementById('mp-presub-qual')?.value.trim() || '',
+        effect: document.getElementById('mp-presub-eff')?.value.trim() || '',
+        save_path: document.getElementById('mp-presub-path')?.value.trim() || '',
+        include: document.getElementById('mp-presub-inc')?.value.trim() || '',
+        exclude: document.getElementById('mp-presub-exc')?.value.trim() || '',
+        best_version: Boolean(document.getElementById('mp-presub-best')?.checked),
+      });
+      const sub = data.subscription;
+      work.mpSubscribed = true;
+      work.followed = true;
+      work.mpSubId = sub?.id || work.mpSubId || 0;
+      work.mpState = '订阅中';
+      work.mpTotalEp = sub?.total_episode || work.totalEp || 0;
+      work.mpLackEp = sub?.lack_episode ?? work.mpTotalEp;
+      work.mpDownloadedEp = Math.max(0, work.mpTotalEp - work.mpLackEp);
+      work.mpAiredLack = (!work.kind || work.kind === 'drama') && work.airedMax > work.mpDownloadedEp
+        ? Math.max(0, work.airedMax - work.mpDownloadedEp)
+        : 0;
+      syncCardBadges(card, {
+        followed: true,
+        mpSubscribed: true,
+        mpSubId: work.mpSubId,
+        mpState: work.mpState,
+        mpTotal: work.mpTotalEp,
+        mpLack: work.mpLackEp,
+        mpDownloaded: work.mpDownloadedEp,
+        mpAiredLack: work.mpAiredLack,
+        mpBest: Boolean(sub?.best_version),
+      });
+      syncFollowToggle();
+      applyFilter();
+      mpPreSubDialog.close();
+      dialog.close();
+      showToast(data.message || `已加入 MoviePilot 订阅：${work.title}`);
+      if (work.mpSubId > 0) {
+        void openMPModalWithWork(work, card);
+      }
+    } catch (err) {
+      showToast(err.message || '订阅失败');
+    } finally {
+      if (mpPreSubSubmit) {
+        mpPreSubSubmit.disabled = false;
+        mpPreSubSubmit.textContent = '确认订阅';
+      }
+    }
+  }
+
+  if (mpPreSubDialog) {
+    mpPreSubClose?.addEventListener('click', () => mpPreSubDialog.close());
+    mpPreSubCancel?.addEventListener('click', () => mpPreSubDialog.close());
+    mpPreSubDialog.addEventListener('click', (e) => {
+      if (e.target === mpPreSubDialog) mpPreSubDialog.close();
+    });
+    mpPreSubDialog.addEventListener('close', () => {
+      mpPreSubSearchController?.abort();
+      if (mpPreSubToast) mpPreSubToast.hidden = true;
+    });
+    mpPreSubSearchGo?.addEventListener('click', () => {
+      void runMPPreSubSearch();
+    });
+    mpPreSubSubmit?.addEventListener('click', () => {
+      void submitMPPreSub();
+    });
+  }
+
   function renderMPRulesCard(work, detail) {
     if (!mpModalRulesCard) return;
     mpModalRulesCard.replaceChildren();
@@ -3578,60 +4185,9 @@
       }
     });
 
-    modalMpAction?.addEventListener('click', async () => {
+    modalMpAction?.addEventListener('click', () => {
       if (!activeWork || !(activeWork.tmdbId > 0)) return;
-      const title = activeWork.title || '此作品';
-      const confirmed = await confirmAction({
-        title: '确认添加 MoviePilot 订阅？',
-        message: `将把《${title}》加入 MoviePilot 自动追更订阅。`,
-        confirmText: '确认订阅',
-        danger: false,
-      });
-      if (!confirmed) return;
-      modalMpAction.disabled = true;
-      modalMpAction.textContent = '订阅中…';
-      try {
-        const data = await callMPAPI('/api/mp/subscribe', {
-          tmdbid: activeWork.tmdbId,
-          name: activeWork.title,
-          year: activeWork.year || (activeWork.date ? activeWork.date.slice(0, 4) : ''),
-          kind: activeWork.kind,
-          season: activeWork.season ? Number(activeWork.season) : 0,
-        });
-        const sub = data.subscription;
-        activeWork.mpSubscribed = true;
-        activeWork.followed = true;
-        activeWork.mpSubId = sub?.id || activeWork.mpSubId || 0;
-        activeWork.mpState = '订阅中';
-        activeWork.mpTotalEp = sub?.total_episode || activeWork.totalEp || 0;
-        activeWork.mpLackEp = sub?.lack_episode ?? activeWork.mpTotalEp;
-        activeWork.mpDownloadedEp = Math.max(0, activeWork.mpTotalEp - activeWork.mpLackEp);
-        activeWork.mpAiredLack = (!activeWork.kind || activeWork.kind === 'drama') && activeWork.airedMax > activeWork.mpDownloadedEp
-          ? Math.max(0, activeWork.airedMax - activeWork.mpDownloadedEp)
-          : 0;
-        syncCardBadges(activeCard, {
-          followed: true,
-          mpSubscribed: true,
-          mpSubId: activeWork.mpSubId,
-          mpState: activeWork.mpState,
-          mpTotal: activeWork.mpTotalEp,
-          mpLack: activeWork.mpLackEp,
-          mpDownloaded: activeWork.mpDownloadedEp,
-          mpAiredLack: activeWork.mpAiredLack,
-          mpBest: Boolean(sub?.best_version),
-        });
-        syncFollowToggle();
-        applyFilter();
-        dialog.close();
-        showToast(data.message || `已加入 MoviePilot 订阅：${activeWork.title}`);
-        if (activeWork.mpSubId > 0) {
-          void openMPModalWithWork(activeWork, activeCard);
-        }
-      } catch (err) {
-        modalMpAction.disabled = false;
-        modalMpAction.textContent = '+ MP 订阅';
-        showToast(err.message || '订阅失败');
-      }
+      openMPPreSubModal(activeWork, activeCard);
     });
   }
 
@@ -4092,87 +4648,78 @@
   const cmdInput = document.getElementById('cmd-input');
   const cmdResults = document.getElementById('cmd-results');
   let cmdTimer;
+  let cmdTMDBTimer = null;
   let cmdController = null;
+  let cmdRawItems = [];
   let cmdItems = [];
   let cmdActiveIndex = 0;
+  let cmdScope = 'all';
+  let cmdLastQuery = '';
+  const CMD_HISTORY_KEY = 'juhou.cmd.history';
+  const cmdFilterBar = document.getElementById('cmd-filter-bar');
+  const cmdHistoryBar = document.getElementById('cmd-history');
+  const cmdFootHint = document.getElementById('cmd-foot-hint');
 
-  function renderCmdResults(items) {
-    if (!cmdResults) return;
-    cmdItems = items || [];
-    cmdActiveIndex = 0;
-    cmdResults.replaceChildren();
-    if (cmdItems.length === 0) {
-      const empty = document.createElement('li');
-      empty.className = 'cmd-empty';
-      empty.textContent = '没有找到匹配的剧集或电影';
-      cmdResults.append(empty);
+  function loadCmdHistory() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(CMD_HISTORY_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.trim()) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCmdHistoryQuery(raw) {
+    const q = (raw || '').trim();
+    if (!q || q.length < 2) return;
+    try {
+      const next = [q, ...loadCmdHistory().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 6);
+      localStorage.setItem(CMD_HISTORY_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  function renderCmdHistory() {
+    if (!cmdHistoryBar) return;
+    const q = (cmdInput?.value || '').trim();
+    const list = loadCmdHistory();
+    if (q || list.length === 0) {
+      cmdHistoryBar.hidden = true;
       return;
     }
-    cmdItems.forEach((item, idx) => {
-      const li = document.createElement('li');
-      li.className = 'cmd-item' + (idx === 0 ? ' is-active' : '');
-      li.setAttribute('role', 'option');
-      li.setAttribute('aria-selected', String(idx === 0));
-
-      const posterWrap = document.createElement('div');
-      posterWrap.className = 'cmd-poster';
-      if (item.thumb || item.poster) {
-        const img = document.createElement('img');
-        img.src = item.thumb || item.poster;
-        img.alt = '';
-        posterWrap.append(img);
-      }
-
-      const info = document.createElement('div');
-      info.className = 'cmd-info';
-      const titleEl = document.createElement('div');
-      titleEl.className = 'cmd-title';
-      titleEl.textContent = (item.followed ? '★ ' : '') + item.title;
-      const metaEl = document.createElement('div');
-      metaEl.className = 'cmd-meta';
-      metaEl.textContent = [
-        item.region,
-        item.year,
-        item.platforms,
-        item.season ? `第 ${item.season} 季` : '',
-        item.emby_ep_count ? `Emby ${item.emby_ep_count} 集` : '',
-        item.rating ? `TMDB ${item.rating}` : '',
-      ].filter(Boolean).join(' · ');
-      info.append(titleEl, metaEl);
-
-      li.append(posterWrap, info);
-      if (item.next_label) {
-        const nextBadge = document.createElement('span');
-        nextBadge.className = 'cmd-next';
-        if (item.emby_in_library || item.source === 'emby') nextBadge.classList.add('is-emby');
-        else if (item.mp_subscribed) nextBadge.classList.add('is-mp');
-        else if (item.source === 'tmdb') nextBadge.classList.add('is-tmdb');
-        nextBadge.textContent = item.next_label;
-        li.append(nextBadge);
-      }
-
-      li.addEventListener('mouseenter', () => setCmdActive(idx));
-      li.addEventListener('click', () => selectCmdItem(idx));
-      cmdResults.append(li);
+    cmdHistoryBar.hidden = false;
+    cmdHistoryBar.replaceChildren();
+    const lbl = document.createElement('span');
+    lbl.className = 'cmd-history-label';
+    lbl.textContent = '最近';
+    cmdHistoryBar.append(lbl);
+    for (const term of list) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'cmd-history-chip';
+      chip.textContent = term;
+      chip.addEventListener('click', () => {
+        if (!cmdInput) return;
+        cmdInput.value = term;
+        cmdInput.focus();
+        renderCmdHistory();
+        void fetchCmdSearch(term, false);
+      });
+      cmdHistoryBar.append(chip);
+    }
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'cmd-history-clear';
+    clearBtn.textContent = '清空';
+    clearBtn.addEventListener('click', () => {
+      try { localStorage.removeItem(CMD_HISTORY_KEY); } catch {}
+      renderCmdHistory();
     });
+    cmdHistoryBar.append(clearBtn);
   }
 
-  function setCmdActive(idx) {
-    if (!cmdResults || cmdItems.length === 0) return;
-    cmdActiveIndex = Math.max(0, Math.min(cmdItems.length - 1, idx));
-    const rows = Array.from(cmdResults.querySelectorAll('.cmd-item'));
-    rows.forEach((row, i) => {
-      const active = i === cmdActiveIndex;
-      row.classList.toggle('is-active', active);
-      row.setAttribute('aria-selected', String(active));
-      if (active) row.scrollIntoView({block: 'nearest'});
-    });
-  }
-
-  function selectCmdItem(idx) {
-    const sr = cmdItems[idx];
-    if (!sr) return;
-    cmdDialog?.close();
+  function buildCmdWork(sr) {
     const matchedCard = sr.key ? document.querySelector(`.card[data-key="${CSS.escape(sr.key)}"]`) : null;
     const work = {
       key: sr.key || '',
@@ -4224,6 +4771,263 @@
         ? Array.from(matchedCard.querySelectorAll('.card-meta .logos img, .market-label .mini-logo')).map((el) => el.cloneNode())
         : [],
     };
+    return {work, matchedCard};
+  }
+
+  function appendHighlightedText(parent, text, query) {
+    const raw = String(text || '');
+    const cleanQ = (query || '').trim().replace(/\s+(?:19|20)\d{2}$/, '').trim();
+    if (!cleanQ || cleanQ.length < 1 || /^https?:|^tmdb:/i.test(cleanQ)) {
+      parent.append(document.createTextNode(raw));
+      return;
+    }
+    const lowerRaw = raw.toLowerCase();
+    const lowerQ = cleanQ.toLowerCase();
+    const pos = lowerRaw.indexOf(lowerQ);
+    if (pos === -1) {
+      parent.append(document.createTextNode(raw));
+      return;
+    }
+    if (pos > 0) parent.append(document.createTextNode(raw.slice(0, pos)));
+    const mark = document.createElement('mark');
+    mark.className = 'cmd-hl';
+    mark.textContent = raw.slice(pos, pos + cleanQ.length);
+    parent.append(mark);
+    if (pos + cleanQ.length < raw.length) {
+      parent.append(document.createTextNode(raw.slice(pos + cleanQ.length)));
+    }
+  }
+
+  function getCmdPanHref(item) {
+    if (item.pan_search_href) return item.pan_search_href;
+    if (Number(item.tmdb_id) > 0) {
+      return item.kind === 'movie'
+        ? `https://re0.me/tmdb/movie/${Number(item.tmdb_id)}`
+        : `https://re0.me/tmdb/tv/${Number(item.tmdb_id)}`;
+    }
+    if (item.title) return 'https://re0.me/search?keyword=' + encodeURIComponent(item.title);
+    return '';
+  }
+
+  function renderCmdResults(rawItems, preserveKey = '') {
+    if (!cmdResults) return;
+    cmdRawItems = rawItems || [];
+    const q = (cmdInput?.value || '').trim();
+    const mpConfigured = document.querySelector('main.page-main')?.dataset.mpConfigured === '1';
+
+    const filtered = cmdRawItems.filter((item) => {
+      if (cmdScope === 'movie') return item.kind === 'movie';
+      if (cmdScope === 'drama') return item.kind !== 'movie';
+      if (cmdScope === 'emby') return Boolean(item.emby_in_library || item.source === 'emby');
+      return true;
+    });
+
+    const groups = [];
+    if (q) {
+      const embyGroup = filtered.filter((it) => it.emby_in_library || it.source === 'emby');
+      const schedGroup = filtered.filter((it) => !it.emby_in_library && it.source !== 'emby' && it.source !== 'tmdb');
+      const tmdbGroup = filtered.filter((it) => !it.emby_in_library && it.source === 'tmdb');
+      if (embyGroup.length) groups.push({label: `Emby 已入库 (${embyGroup.length})`, items: embyGroup});
+      if (schedGroup.length) groups.push({label: `近期排期 (${schedGroup.length})`, items: schedGroup});
+      if (tmdbGroup.length) groups.push({label: `TMDB 全库 (${tmdbGroup.length})`, items: tmdbGroup});
+    } else if (filtered.length) {
+      groups.push({label: '', items: filtered});
+    }
+
+    const flatItems = [];
+    for (const g of groups) {
+      for (const it of g.items) flatItems.push(it);
+    }
+    if (q) {
+      flatItems.push({
+        _fallback: true,
+        key: '__fallback__',
+        title: q,
+        pan_search_href: 'https://re0.me/search?keyword=' + encodeURIComponent(q),
+      });
+    }
+
+    cmdItems = flatItems;
+    let nextActive = 0;
+    if (preserveKey) {
+      const keptIdx = cmdItems.findIndex((it) => it.key === preserveKey);
+      if (keptIdx >= 0) nextActive = keptIdx;
+    }
+    cmdActiveIndex = Math.max(0, Math.min(cmdItems.length - 1, nextActive));
+
+    cmdResults.replaceChildren();
+    if (cmdItems.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'cmd-empty';
+      empty.textContent = '没有找到匹配的剧集或电影';
+      cmdResults.append(empty);
+      return;
+    }
+
+    let runningIdx = 0;
+    const renderItemRow = (item) => {
+      const idx = runningIdx++;
+      const isActive = idx === cmdActiveIndex;
+      const li = document.createElement('li');
+      li.className = 'cmd-item' + (isActive ? ' is-active' : '') + (item._fallback ? ' is-fallback' : '');
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(isActive));
+
+      if (item._fallback) {
+        const icon = document.createElement('div');
+        icon.className = 'cmd-fallback-icon';
+        icon.textContent = '↗';
+        const info = document.createElement('div');
+        info.className = 'cmd-info';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'cmd-title';
+        titleEl.textContent = `直接去 re0.me 搜索「${item.title}」`;
+        const metaEl = document.createElement('div');
+        metaEl.className = 'cmd-meta';
+        metaEl.textContent = '未命中或想查更多网盘资源时，新标签页直接打开 re0 搜索';
+        info.append(titleEl, metaEl);
+        li.append(icon, info);
+      } else {
+        const posterWrap = document.createElement('div');
+        posterWrap.className = 'cmd-poster';
+        if (item.thumb || item.poster) {
+          const img = document.createElement('img');
+          img.src = item.thumb || item.poster;
+          img.alt = '';
+          posterWrap.append(img);
+        }
+
+        const info = document.createElement('div');
+        info.className = 'cmd-info';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'cmd-title';
+        if (item.followed) titleEl.append(document.createTextNode('★ '));
+        appendHighlightedText(titleEl, item.title, q);
+        const metaEl = document.createElement('div');
+        metaEl.className = 'cmd-meta';
+        metaEl.textContent = [
+          item.region,
+          item.year,
+          item.platforms,
+          item.season ? `第 ${item.season} 季` : '',
+          item.emby_ep_count ? `Emby ${item.emby_ep_count} 集` : '',
+          item.rating ? `TMDB ${item.rating}` : '',
+        ].filter(Boolean).join(' · ');
+        info.append(titleEl, metaEl);
+
+        const actions = document.createElement('div');
+        actions.className = 'cmd-row-actions';
+
+        const embyPlayURL = item.emby_item_id ? buildEmbyPlayURL(item.emby_item_id) : '';
+        if (embyPlayURL) {
+          const embyLink = document.createElement('a');
+          embyLink.className = 'cmd-act-btn is-emby';
+          embyLink.href = embyPlayURL;
+          embyLink.target = '_blank';
+          embyLink.rel = 'noopener';
+          embyLink.textContent = 'Emby ↗';
+          embyLink.addEventListener('click', (e) => {
+            e.stopPropagation();
+            saveCmdHistoryQuery(q || item.title);
+          });
+          actions.append(embyLink);
+        }
+
+        const panHref = getCmdPanHref(item);
+        if (panHref) {
+          const panLink = document.createElement('a');
+          panLink.className = 'cmd-act-btn is-pan';
+          panLink.href = panHref;
+          panLink.target = '_blank';
+          panLink.rel = 'noopener';
+          panLink.textContent = '搜网盘 ↗';
+          panLink.addEventListener('click', (e) => {
+            e.stopPropagation();
+            saveCmdHistoryQuery(q || item.title);
+          });
+          actions.append(panLink);
+        }
+
+        if (mpConfigured && !item.mp_subscribed && Number(item.tmdb_id) > 0) {
+          const subBtn = document.createElement('button');
+          subBtn.type = 'button';
+          subBtn.className = 'cmd-act-btn is-sub';
+          subBtn.textContent = '+ 订阅';
+          subBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            saveCmdHistoryQuery(q || item.title);
+            cmdDialog?.close();
+            const {work, matchedCard} = buildCmdWork(item);
+            openMPPreSubModal(work, matchedCard);
+          });
+          actions.append(subBtn);
+        }
+
+        li.append(posterWrap, info, actions);
+      }
+
+      li.addEventListener('mouseenter', () => setCmdActive(idx));
+      li.addEventListener('click', () => selectCmdItem(idx));
+      cmdResults.append(li);
+    };
+
+    for (const g of groups) {
+      if (g.label) {
+        const header = document.createElement('li');
+        header.className = 'cmd-group-label';
+        header.setAttribute('aria-hidden', 'true');
+        header.textContent = g.label;
+        cmdResults.append(header);
+      }
+      for (const it of g.items) {
+        renderItemRow(it);
+      }
+    }
+    if (q) {
+      renderItemRow(cmdItems[cmdItems.length - 1]);
+    }
+  }
+
+  function setCmdActive(idx) {
+    if (!cmdResults || cmdItems.length === 0) return;
+    cmdActiveIndex = Math.max(0, Math.min(cmdItems.length - 1, idx));
+    const rows = Array.from(cmdResults.querySelectorAll('.cmd-item'));
+    rows.forEach((row, i) => {
+      const active = i === cmdActiveIndex;
+      row.classList.toggle('is-active', active);
+      row.setAttribute('aria-selected', String(active));
+      if (active) row.scrollIntoView({block: 'nearest'});
+    });
+  }
+
+  function selectCmdItem(idx, opts = {}) {
+    const sr = cmdItems[idx];
+    if (!sr) return;
+    const q = (cmdInput?.value || '').trim();
+    saveCmdHistoryQuery(q || sr.title);
+    if (sr._fallback) {
+      cmdDialog?.close();
+      window.open(sr.pan_search_href, '_blank', 'noopener');
+      return;
+    }
+    if (opts.openPan) {
+      const panHref = getCmdPanHref(sr);
+      if (panHref) {
+        cmdDialog?.close();
+        window.open(panHref, '_blank', 'noopener');
+        return;
+      }
+    }
+    if (opts.openEmby && sr.emby_item_id) {
+      const playURL = buildEmbyPlayURL(sr.emby_item_id);
+      if (playURL) {
+        cmdDialog?.close();
+        window.open(playURL, '_blank', 'noopener');
+        return;
+      }
+    }
+    cmdDialog?.close();
+    const {work, matchedCard} = buildCmdWork(sr);
     if (work.mpSubscribed) {
       void openMPModalWithWork(work, matchedCard);
     } else {
@@ -4231,38 +5035,43 @@
     }
   }
 
-  let cmdTMDBTimer = null;
-  const cmdFootHint = document.getElementById('cmd-foot-hint');
+  function isDirectTMDBQuery(q) {
+    return /themoviedb\.org\/(movie|tv)\/\d+/i.test(q) || /^tmdb:(?:(movie|tv):)?\d+$/i.test(q);
+  }
 
   async function fetchCmdSearch(q, includeTMDB = false) {
     cmdController?.abort();
     const controller = cmdController = new AbortController();
+    const direct = isDirectTMDBQuery(q);
+    const shouldTMDB = includeTMDB || direct;
+    const prevSelectedKey = (q === cmdLastQuery && cmdItems[cmdActiveIndex]) ? cmdItems[cmdActiveIndex].key : '';
+    cmdLastQuery = q;
     try {
-      const url = '/search?q=' + encodeURIComponent(q) + (includeTMDB ? '&tmdb=1' : '');
+      const url = '/search?q=' + encodeURIComponent(q) + (shouldTMDB ? '&tmdb=1' : '');
       const resp = await fetch(url, {signal: controller.signal});
       if (!resp.ok) return;
       const data = await resp.json();
       if (controller.signal.aborted) return;
-      renderCmdResults(data.results || []);
+      renderCmdResults(data.results || [], shouldTMDB ? prevSelectedKey : '');
       if (cmdFootHint) {
         if (!q) {
-          cmdFootHint.textContent = '↑↓ 选择 · Enter 打开详情 · 支持搜排期 / Emby 片库 / TMDB';
-        } else if (includeTMDB) {
-          cmdFootHint.textContent = '已搜索排期' + (data.emby_enabled ? ' · Emby 片库' : '') + (data.tmdb_enabled ? ' · TMDB 在线' : '') + ' · Enter 打开详情';
+          cmdFootHint.textContent = '↑↓ 选择 · Enter 详情 · ⌘↵ 直跳 re0 搜网盘 · 粘贴 TMDB 链接直达';
+        } else if (shouldTMDB) {
+          cmdFootHint.textContent = '已搜索排期' + (data.emby_enabled ? ' · Emby 片库' : '') + (data.tmdb_enabled ? ' · TMDB 在线' : '') + ' · ⌘↵ 直跳 re0';
         } else if (data.tmdb_enabled && q.length >= 2) {
-          cmdFootHint.textContent = '正在补充 TMDB 在线结果…';
+          cmdFootHint.textContent = '正在补充 TMDB 在线结果… · ⌘↵ 直跳 re0';
         } else {
-          cmdFootHint.textContent = '↑↓ 选择 · Enter 打开详情 · Esc 关闭';
+          cmdFootHint.textContent = '↑↓ 选择 · Enter 详情 · ⌘↵ 直跳 re0 · Esc 关闭';
         }
       }
-      if (!includeTMDB && data.tmdb_enabled && q.length >= 2) {
+      if (!shouldTMDB && data.tmdb_enabled && q.length >= 2) {
         clearTimeout(cmdTMDBTimer);
         cmdTMDBTimer = setTimeout(() => {
           cmdTMDBTimer = null;
           if (cmdDialog?.open && cmdInput?.value.trim() === q) {
             void fetchCmdSearch(q, true);
           }
-        }, 260);
+        }, 240);
       }
     } catch {
       // Ignore abort or transient offline error.
@@ -4276,8 +5085,15 @@
     if (mpDialog?.open) mpDialog.close();
     clearTimeout(cmdTMDBTimer);
     cmdInput.value = '';
+    cmdScope = 'all';
+    if (cmdFilterBar) {
+      for (const p of cmdFilterBar.querySelectorAll('[data-cmd-scope]')) {
+        p.setAttribute('aria-pressed', String(p.dataset.cmdScope === 'all'));
+      }
+    }
     cmdDialog.showModal();
     cmdInput.focus();
+    renderCmdHistory();
     void fetchCmdSearch('', false);
   }
 
@@ -4288,6 +5104,19 @@
     }
   });
 
+  if (cmdFilterBar) {
+    cmdFilterBar.addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-cmd-scope]');
+      if (!pill) return;
+      cmdScope = pill.dataset.cmdScope || 'all';
+      for (const p of cmdFilterBar.querySelectorAll('[data-cmd-scope]')) {
+        p.setAttribute('aria-pressed', String(p === pill));
+      }
+      renderCmdResults(cmdRawItems);
+      cmdInput?.focus();
+    });
+  }
+
   if (cmdDialog) {
     cmdDialog.addEventListener('click', (e) => {
       if (e.target === cmdDialog) cmdDialog.close();
@@ -4295,10 +5124,13 @@
     cmdInput?.addEventListener('input', () => {
       clearTimeout(cmdTimer);
       clearTimeout(cmdTMDBTimer);
+      renderCmdHistory();
+      const q = cmdInput.value.trim();
+      const delay = isDirectTMDBQuery(q) ? 10 : 60;
       cmdTimer = setTimeout(() => {
         cmdTimer = null;
-        void fetchCmdSearch(cmdInput.value.trim(), false);
-      }, 60);
+        void fetchCmdSearch(q, false);
+      }, delay);
     });
     cmdInput?.addEventListener('keydown', async (e) => {
       if (e.key === 'ArrowDown') {
@@ -4314,7 +5146,10 @@
           cmdTimer = null;
           await fetchCmdSearch(cmdInput.value.trim(), false);
         }
-        selectCmdItem(cmdActiveIndex);
+        selectCmdItem(cmdActiveIndex, {
+          openPan: e.metaKey || e.ctrlKey,
+          openEmby: e.shiftKey,
+        });
       }
     });
   }

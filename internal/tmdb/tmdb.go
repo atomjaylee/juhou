@@ -317,6 +317,81 @@ func (c *Client) SearchMulti(ctx context.Context, query string) ([]MultiResult, 
 	return append([]MultiResult(nil), out...), nil
 }
 
+// GetByID fetches a single movie or tv item by its TMDB ID.
+func (c *Client) GetByID(ctx context.Context, mediaType string, id int64) (*MultiResult, error) {
+	if c == nil || !c.HasToken() || id < 1 {
+		return nil, nil
+	}
+	if mediaType != "movie" && mediaType != "tv" {
+		return nil, nil
+	}
+	cacheKey := "id:" + mediaType + ":" + strconv.FormatInt(id, 10)
+	now := time.Now()
+	c.mu.Lock()
+	if entry, ok := c.searchCache[cacheKey]; ok && now.Before(entry.until) {
+		c.mu.Unlock()
+		if len(entry.results) == 0 {
+			return nil, nil
+		}
+		res := entry.results[0]
+		return &res, nil
+	}
+	c.mu.Unlock()
+
+	var row struct {
+		ID            int64    `json:"id"`
+		Title         string   `json:"title"`
+		Name          string   `json:"name"`
+		OriginalTitle string   `json:"original_title"`
+		OriginalName  string   `json:"original_name"`
+		ReleaseDate   string   `json:"release_date"`
+		FirstAirDate  string   `json:"first_air_date"`
+		PosterPath    string   `json:"poster_path"`
+		Overview      string   `json:"overview"`
+		VoteAverage   float64  `json:"vote_average"`
+		Popularity    float64  `json:"popularity"`
+		OriginCountry []string `json:"origin_country"`
+	}
+	path := mediaType + "/" + strconv.FormatInt(id, 10) + "?language=zh-CN"
+	if !c.get(ctx, path, &row) || row.ID < 1 {
+		return nil, errors.New("tmdb item not found")
+	}
+	title := strings.TrimSpace(row.Title)
+	if title == "" {
+		title = strings.TrimSpace(row.Name)
+	}
+	orig := strings.TrimSpace(row.OriginalTitle)
+	if orig == "" {
+		orig = strings.TrimSpace(row.OriginalName)
+	}
+	if title == "" {
+		title = orig
+	}
+	rel := strings.TrimSpace(row.ReleaseDate)
+	if rel == "" {
+		rel = strings.TrimSpace(row.FirstAirDate)
+	}
+	res := MultiResult{
+		ID:            row.ID,
+		MediaType:     mediaType,
+		Title:         title,
+		OriginalTitle: orig,
+		ReleaseDate:   rel,
+		PosterPath:    strings.TrimSpace(row.PosterPath),
+		Overview:      strings.TrimSpace(row.Overview),
+		VoteAverage:   row.VoteAverage,
+		Popularity:    row.Popularity,
+		OriginCountry: row.OriginCountry,
+	}
+	c.mu.Lock()
+	if c.searchCache == nil || len(c.searchCache) >= 128 {
+		c.searchCache = make(map[string]cachedMulti)
+	}
+	c.searchCache[cacheKey] = cachedMulti{results: []MultiResult{res}, until: now.Add(10 * time.Minute)}
+	c.mu.Unlock()
+	return &res, nil
+}
+
 func (c *Client) get(ctx context.Context, path string, target any) bool {
 	tok := c.token()
 	if tok == "" {

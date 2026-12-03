@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -203,6 +204,52 @@ func (c card) NextLabel(bucket string) string {
 	}
 }
 
+var (
+	reTMDBURLQuery  = regexp.MustCompile(`(?i)themoviedb\.org/(movie|tv)/(\d+)`)
+	reTMDBPrefQuery = regexp.MustCompile(`(?i)^tmdb:(?:(movie|tv):)?(\d+)$`)
+	reTrailingYear  = regexp.MustCompile(`^(.*?)\s+((?:19|20)\d{2})$`)
+)
+
+type parsedSearchQuery struct {
+	raw        string
+	text       string // cleaned query without trailing year
+	lower      string
+	year       string
+	directID   int64
+	directType string // "movie", "tv", or ""
+}
+
+func parseSearchQuery(raw string) parsedSearchQuery {
+	trimmed := strings.TrimSpace(raw)
+	pq := parsedSearchQuery{raw: trimmed, text: trimmed, lower: strings.ToLower(trimmed)}
+	if trimmed == "" {
+		return pq
+	}
+	if m := reTMDBURLQuery.FindStringSubmatch(trimmed); len(m) == 3 {
+		if id, err := strconv.ParseInt(m[2], 10, 64); err == nil && id > 0 {
+			pq.directType = strings.ToLower(m[1])
+			pq.directID = id
+			return pq
+		}
+	}
+	if m := reTMDBPrefQuery.FindStringSubmatch(trimmed); len(m) == 3 {
+		if id, err := strconv.ParseInt(m[2], 10, 64); err == nil && id > 0 {
+			pq.directType = strings.ToLower(m[1])
+			pq.directID = id
+			return pq
+		}
+	}
+	if m := reTrailingYear.FindStringSubmatch(trimmed); len(m) == 3 {
+		head := strings.TrimSpace(m[1])
+		if head != "" {
+			pq.text = head
+			pq.lower = strings.ToLower(head)
+			pq.year = m[2]
+		}
+	}
+	return pq
+}
+
 func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyManager, tmdbClient *tmdb.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -232,9 +279,10 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 			movieSnaps = append(movieSnaps, s)
 		}
 
-		rawQ := strings.TrimSpace(r.URL.Query().Get("q"))
-		q := strings.ToLower(rawQ)
-		wantTMDB := r.URL.Query().Get("tmdb") == "1"
+		pq := parseSearchQuery(r.URL.Query().Get("q"))
+		rawQ := pq.text
+		q := pq.lower
+		wantTMDB := r.URL.Query().Get("tmdb") == "1" || pq.directID > 0
 
 		type candidate struct {
 			res        searchResult
@@ -277,10 +325,23 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 			seen[c.WorkKey] = true
 			sr := cardToSearchResult(c, bucket, prefs)
 			score := 0
-			if q != "" {
+			if pq.directID > 0 {
+				if c.TMDBID != pq.directID {
+					return
+				}
+				if pq.directType == "movie" && !c.Movie {
+					return
+				}
+				if pq.directType == "tv" && c.Movie {
+					return
+				}
+				score = 140
+			} else if q != "" {
 				titleLower := strings.ToLower(sr.Title)
 				metaLower := strings.ToLower(sr.Region + " " + sr.Platforms + " " + sr.Genres)
 				switch {
+				case titleLower == q:
+					score = 115
 				case strings.HasPrefix(titleLower, q):
 					score = 100
 				case strings.Contains(titleLower, q):
@@ -289,6 +350,9 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 					score = 35
 				default:
 					return
+				}
+				if pq.year != "" && sr.Year == pq.year {
+					score += 35
 				}
 			} else {
 				switch bucket {
@@ -333,17 +397,42 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 		}
 
 		// Search local Emby 20k+ library in-memory (zero network calls) when a query is entered.
-		if q != "" && emState.Configured && len(emState.Items) > 0 {
+		if (q != "" || pq.directID > 0) && emState.Configured && len(emState.Items) > 0 {
 			embyHits := 0
 			for _, item := range emState.Items {
 				nameLower := strings.ToLower(strings.TrimSpace(item.Name))
-				if nameLower == "" || !strings.Contains(nameLower, q) {
+				if nameLower == "" {
 					continue
 				}
 				isMovie := strings.EqualFold(item.Type, "movie")
 				kind := "drama"
 				if isMovie {
 					kind = "movie"
+				}
+				score := 58
+				if pq.directID > 0 {
+					if item.TMDBID != pq.directID {
+						continue
+					}
+					if pq.directType == "movie" && !isMovie {
+						continue
+					}
+					if pq.directType == "tv" && isMovie {
+						continue
+					}
+					score = 135
+				} else {
+					if !strings.Contains(nameLower, q) {
+						continue
+					}
+					if nameLower == q {
+						score = 92
+					} else if strings.HasPrefix(nameLower, q) {
+						score = 78
+					}
+					if pq.year != "" && item.Year > 0 && strconv.Itoa(item.Year) == pq.year {
+						score += 35
+					}
 				}
 				if item.TMDBID > 0 {
 					if _, exists := seenTMDB[kind+":"+strconv.FormatInt(item.TMDBID, 10)]; exists {
@@ -352,12 +441,6 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 				}
 				if seenTitle[kind+":"+nameLower] {
 					continue
-				}
-				score := 58
-				if nameLower == q {
-					score = 92
-				} else if strings.HasPrefix(nameLower, q) {
-					score = 78
 				}
 				var yearStr string
 				if item.Year > 0 {
@@ -421,11 +504,25 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 			}
 		}
 
-		// Optional TMDB online multi-search (triggered on phase 2 when user stops typing).
+		// Optional TMDB online multi-search or direct ID lookup.
 		tmdbEnabled := tmdbClient != nil && tmdbClient.HasToken()
-		if wantTMDB && tmdbEnabled && len([]rune(rawQ)) >= 2 {
+		if wantTMDB && tmdbEnabled && (pq.directID > 0 || len([]rune(rawQ)) >= 2) {
 			tctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			tmdbHits, terr := tmdbClient.SearchMulti(tctx, rawQ)
+			var tmdbHits []tmdb.MultiResult
+			var terr error
+			if pq.directID > 0 {
+				types := []string{"movie", "tv"}
+				if pq.directType != "" {
+					types = []string{pq.directType}
+				}
+				for _, mt := range types {
+					if hit, err := tmdbClient.GetByID(tctx, mt, pq.directID); err == nil && hit != nil {
+						tmdbHits = append(tmdbHits, *hit)
+					}
+				}
+			} else {
+				tmdbHits, terr = tmdbClient.SearchMulti(tctx, rawQ)
+			}
 			cancel()
 			if terr == nil {
 				for _, hit := range tmdbHits {
@@ -515,10 +612,15 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 						}
 					}
 					score := 42
-					if strings.EqualFold(hit.Title, rawQ) {
+					if pq.directID > 0 {
+						score = 130
+					} else if strings.EqualFold(hit.Title, rawQ) {
 						score = 68
 					} else if strings.HasPrefix(strings.ToLower(hit.Title), q) {
 						score = 55
+					}
+					if pq.year != "" && yearStr == pq.year {
+						score += 35
 					}
 					recordMatch(candidate{res: sr, score: score, popularity: hit.Popularity})
 				}

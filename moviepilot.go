@@ -1052,6 +1052,12 @@ func registerMoviePilotRoutes(mux *http.ServeMux, mp *mpManager, em *embyManager
 			Kind        string `json:"kind"`
 			Season      int    `json:"season"`
 			BestVersion bool   `json:"best_version"`
+			Resolution  string `json:"resolution"`
+			Quality     string `json:"quality"`
+			Effect      string `json:"effect"`
+			Include     string `json:"include"`
+			Exclude     string `json:"exclude"`
+			SavePath    string `json:"save_path"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&reqBody); err != nil {
 			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "无效的请求格式"})
@@ -1083,6 +1089,12 @@ func registerMoviePilotRoutes(mux *http.ServeMux, mp *mpManager, em *embyManager
 			Type:        mpType,
 			TMDBID:      reqBody.TMDBID,
 			Season:      seasonPtr,
+			Resolution:  strings.TrimSpace(reqBody.Resolution),
+			Quality:     strings.TrimSpace(reqBody.Quality),
+			Effect:      strings.TrimSpace(reqBody.Effect),
+			Include:     strings.TrimSpace(reqBody.Include),
+			Exclude:     strings.TrimSpace(reqBody.Exclude),
+			SavePath:    strings.TrimSpace(reqBody.SavePath),
 			BestVersion: bestPtr,
 		})
 		if err != nil {

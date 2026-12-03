@@ -44,9 +44,9 @@
           <span>{{if and .MPConfigured (eq .MPStatus "error") .EmbyConfigured (eq .EmbyStatus "error")}}MP/Emby 异常{{else if and .MPConfigured (eq .MPStatus "error")}}MP 异常{{else}}Emby 异常{{end}}</span>
         </button>
         {{end}}
-        <button class="cmd-trigger" type="button" data-open-cmd aria-label="全局搜索" title="全局搜索 (⌘K)">
-          <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <span>搜索</span>
+        <button class="cmd-trigger" type="button" data-open-cmd aria-label="全局搜索" title="全局搜索片名、Emby 片库或 TMDB (⌘K)">
+          <svg viewBox="0 0 24 24" width="14.5" height="14.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>搜片名 / 片库 / 搜网盘…</span>
           <kbd>⌘K</kbd>
         </button>
         <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换深色/浅色主题" title="切换深色/浅色主题">
@@ -470,7 +470,7 @@
           </div>
         </div>
         <div class="page-head-right">
-          {{if or .MPConfigured .EmbyConfigured}}<button class="btn btn--sm" type="button" data-mp-sync-btn>↻ 同步</button>{{end}}
+          {{if or .MPConfigured .EmbyConfigured}}<button class="btn btn--sm" type="button" data-mp-sync-btn>{{if and .MPConfigured .EmbyConfigured}}↻ 同步 MP / Emby{{else if .MPConfigured}}↻ 同步 MP 订阅{{else}}↻ 同步 Emby 片库{{end}}</button>{{end}}
           <a class="btn btn--sm" href="/?view=settings">⚙ 连接设置</a>
           {{if .FollowingTotal}}
           {{template "search-box" "筛选作品…"}}
@@ -697,15 +697,74 @@
     </div>
     <div class="toast dialog-toast" id="mp-ep-search-toast" role="status" aria-live="polite" hidden></div>
   </dialog>
+  <dialog class="mp-dialog mp-presub-dialog" id="mp-presub-modal" aria-labelledby="mp-presub-title">
+    <div class="mp-dialog-sheet">
+      <header class="mp-modal-header mp-presub-header">
+        <div class="mp-modal-poster mp-presub-poster" id="mp-presub-poster"></div>
+        <div class="mp-modal-head-main">
+          <div class="mp-modal-title-row">
+            <h2 id="mp-presub-title" tabindex="-1">新增订阅</h2>
+            <span class="mp-modal-state is-active">MoviePilot</span>
+          </div>
+          <div class="mp-modal-meta" id="mp-presub-sub"></div>
+        </div>
+        <button class="mp-modal-close" type="button" id="mp-presub-close" aria-label="关闭新增订阅">✕</button>
+      </header>
+      <div class="mp-modal-body mp-presub-body" id="mp-presub-body">
+        <section class="mp-modal-card mp-presub-form-card" id="mp-presub-form-card">
+          <div class="mp-rules-head">
+            <span class="mp-prog-title">订阅规则</span>
+            <span class="mp-presub-head-hint">留空则沿用 MoviePilot 默认规则</span>
+          </div>
+          <form class="mp-rule-form" id="mp-presub-form"></form>
+        </section>
+        <section class="mp-modal-card mp-presub-search-card" id="mp-presub-search-card">
+          <div class="mp-presub-search-head">
+            <div class="mp-presub-search-title-group">
+              <span class="mp-prog-title">PT 站点参考</span>
+              <span class="mp-presub-head-hint">仅预览，不下载</span>
+            </div>
+            <div class="mp-presub-search-controls">
+              <label class="mp-presub-ep-inline" id="mp-presub-ep-field">
+                <span>第</span>
+                <input type="number" id="mp-presub-episode" value="1" min="1" inputmode="numeric">
+                <span>集</span>
+              </label>
+              <button class="btn btn--sm" type="button" id="mp-presub-search-go">检索参考</button>
+            </div>
+          </div>
+          <div class="mp-presub-sites" id="mp-presub-sites-list" role="group" aria-label="选择检索站点"></div>
+          <div class="mp-presub-results" id="mp-presub-search-results"></div>
+        </section>
+      </div>
+      <footer class="mp-modal-footer">
+        <div class="mp-modal-footer-left">
+          <span class="mp-presub-foot-note">提交后将加入 MoviePilot 自动追更</span>
+        </div>
+        <div class="mp-presub-footer-actions">
+          <button class="btn btn--sm" type="button" id="mp-presub-cancel">取消</button>
+          <button class="btn btn--primary btn--sm" type="button" id="mp-presub-submit">确认订阅</button>
+        </div>
+      </footer>
+    </div>
+    <div class="toast dialog-toast" id="mp-presub-toast" role="status" aria-live="polite" hidden></div>
+  </dialog>
   <dialog class="cmd-dialog" id="cmd-modal" aria-label="全局搜索">
     <div class="cmd-head">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" id="cmd-input" placeholder="全局搜索片名（排期 · Emby 片库 · TMDB 在线）…" autocomplete="off">
+      <input type="search" id="cmd-input" placeholder="搜片名、片名+年份，或粘贴 TMDB 链接…" autocomplete="off">
       <kbd aria-hidden="true">Esc</kbd>
     </div>
+    <div class="cmd-filter-bar" id="cmd-filter-bar" role="group" aria-label="筛选搜索范围">
+      <button class="cmd-filter-pill" type="button" data-cmd-scope="all" aria-pressed="true">全部</button>
+      <button class="cmd-filter-pill" type="button" data-cmd-scope="movie" aria-pressed="false">电影</button>
+      <button class="cmd-filter-pill" type="button" data-cmd-scope="drama" aria-pressed="false">剧集</button>
+      <button class="cmd-filter-pill" type="button" data-cmd-scope="emby" aria-pressed="false">Emby 已入库</button>
+    </div>
+    <div class="cmd-history-bar" id="cmd-history" hidden></div>
     <ul class="cmd-list" id="cmd-results" role="listbox"></ul>
     <div class="cmd-foot">
-      <span id="cmd-foot-hint">↑↓ 选择 · Enter 打开详情 · Esc 关闭</span>
+      <span id="cmd-foot-hint">↑↓ 选择 · Enter 详情 · ⌘↵ 直跳 re0 搜网盘 · Esc 关闭</span>
     </div>
   </dialog>
   <dialog class="confirm-dialog" id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
@@ -763,14 +822,14 @@
 {{end}}
 {{define "refresh-bar"}}
 <div class="refresh-bar" data-refresh-scope="{{if .Theater}}theater{{else if .Movies}}streaming{{else}}drama{{end}}">
-  <button class="refresh-pill" type="button" aria-expanded="false" aria-controls="status-popover" title="查看数据源同步详情">
+  <button class="refresh-pill" type="button" aria-expanded="false" aria-controls="status-popover" title="查看各平台排期数据源状态">
     <span class="refresh-dot" aria-hidden="true"></span>
-    <span class="refresh-status" role="status">同步中</span>
+    <span class="refresh-status" role="status">排期更新中</span>
     <span class="refresh-countdown" hidden></span>
   </button>
-  <button class="refresh-button btn btn--sm" type="button" disabled>刷新</button>
+  <button class="refresh-button btn btn--sm" type="button" disabled title="手动拉取最新平台与 TMDB 排期">刷新排期</button>
   <div class="status-popover" id="status-popover" hidden>
-    <div class="popover-head"><strong>数据源状态</strong><span class="popover-summary">正在读取…</span></div>
+    <div class="popover-head"><strong>排期数据源状态</strong><span class="popover-summary">正在读取…</span></div>
     <ul class="popover-list"></ul>
   </div>
 </div>

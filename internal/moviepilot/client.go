@@ -588,12 +588,18 @@ func (r rawDownloadTask) normalize() DownloadTask {
 
 // AddRequest represents payload fields accepted by MoviePilot POST /api/v1/subscribe/.
 type AddRequest struct {
-	Name        string `json:"name"`
-	Year        string `json:"year,omitempty"`
-	Type        string `json:"type"`
-	TMDBID      int64  `json:"tmdbid"`
-	Season      *int   `json:"season,omitempty"`
-	BestVersion *int   `json:"best_version,omitempty"`
+	Name        string  `json:"name"`
+	Year        string  `json:"year,omitempty"`
+	Type        string  `json:"type"`
+	TMDBID      int64   `json:"tmdbid"`
+	Season      *int    `json:"season,omitempty"`
+	BestVersion *int    `json:"best_version,omitempty"`
+	Resolution  string  `json:"resolution,omitempty"`
+	Quality     string  `json:"quality,omitempty"`
+	Effect      string  `json:"effect,omitempty"`
+	Include     string  `json:"include,omitempty"`
+	Exclude     string  `json:"exclude,omitempty"`
+	SavePath    string  `json:"save_path,omitempty"`
 }
 
 // TestResult reports MoviePilot connectivity and auth verification details.
