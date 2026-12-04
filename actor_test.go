@@ -53,10 +53,10 @@ func TestActorPageRendersTimelineAndReturnsToWork(t *testing.T) {
 			t.Errorf("actor page missing %q", want)
 		}
 	}
-	if strings.Contains(body, "已排除片目") || strings.Count(body, "<h3>近期剧集</h3>") != 1 {
+	if strings.Contains(body, "已排除片目") || strings.Count(body, ">近期剧集</h3>") != 1 {
 		t.Fatal("actor page contains an excluded or duplicate work")
 	}
-	first, second, third := strings.Index(body, "<h3>近期剧集</h3>"), strings.Index(body, "<h3>早期电影</h3>"), strings.Index(body, "<h3>待定剧集</h3>")
+	first, second, third := strings.Index(body, ">近期剧集</h3>"), strings.Index(body, ">早期电影</h3>"), strings.Index(body, ">待定剧集</h3>")
 	if first < 0 || second <= first || third <= second {
 		t.Fatal("actor page did not sort dated and undated works")
 	}

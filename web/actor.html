@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="{{asset "/style.css"}}">
   <link rel="stylesheet" href="{{asset "/showtime.css"}}">
   <link rel="stylesheet" href="{{asset "/actor.css"}}">
+  <script defer src="{{asset "/actor.js"}}"></script>
 </head>
 <body class="showtime actor-page">
   {{if .PosterColumns}}
@@ -62,20 +63,33 @@
 
     <section class="actor-works" aria-label="参演作品">
       {{if .Works}}
-      <ol class="actor-timeline">
+      <div class="actor-work-toolbar" hidden>
+        <div class="actor-work-filters" role="group" aria-label="作品类型">
+          <button type="button" data-actor-kind="" aria-pressed="true">全部</button>
+          <button type="button" data-actor-kind="电影" aria-pressed="false">电影</button>
+          <button type="button" data-actor-kind="剧集" aria-pressed="false">剧集</button>
+        </div>
+        <nav class="actor-work-pages" aria-label="参演作品分页">
+          <button type="button" data-actor-prev aria-label="上一页">‹</button>
+          <span data-actor-page role="status"></span>
+          <button type="button" data-actor-next aria-label="下一页">›</button>
+        </nav>
+      </div>
+      <ol class="actor-work-grid">
         {{range .Works}}
-        <li>
-          {{if .Date}}<time class="actor-date" datetime="{{.Date}}"><strong>{{.Year}}</strong><span>{{.Month}}</span></time>
-          {{else}}<div class="actor-date"><strong>{{.Year}}</strong></div>{{end}}
+        <li data-work-kind="{{.Kind}}">
           <a class="actor-work" href="{{.URL}}" target="_top">
-            {{if .Poster}}<img class="actor-work-poster" src="{{.Poster}}" alt="" width="58" height="87" loading="lazy" decoding="async">{{end}}
+            <div class="actor-work-art">
+              {{if .Poster}}<img class="actor-work-poster" src="{{.Poster}}" alt="" width="112" height="168" loading="lazy" decoding="async">{{end}}
+              {{if .Rating}}<span class="actor-rating"><img src="{{asset "/logos/tmdb.png"}}" alt="TMDB" width="12" height="12">{{.Rating}}</span>{{end}}
+            </div>
             <div class="actor-work-info">
-              <h3>{{.Title}}</h3>
+              <h3 title="{{.Title}}">{{.Title}}</h3>
               <div class="actor-work-meta">
                 <span>{{.Kind}}</span>
-                {{if .Rating}}<span class="actor-rating"><img src="{{asset "/logos/tmdb.png"}}" alt="TMDB" width="14" height="14">{{.Rating}}</span>{{end}}
+                {{if .Date}}<time datetime="{{.Date}}">{{.Year}} · {{.Month}}</time>{{else}}<span>待定</span>{{end}}
               </div>
-              {{if .Role}}<p class="actor-role">饰演 {{.Role}}</p>{{end}}
+              {{if .Role}}<p class="actor-role" title="{{.Role}}">饰演 {{.Role}}</p>{{end}}
             </div>
           </a>
         </li>

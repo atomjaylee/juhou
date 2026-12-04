@@ -80,9 +80,9 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 		view.Instagram = profile.Instagram
 	}
 	bio := []rune(profile.Biography)
-	if len(bio) > 102 {
-		end := 102
-		for i := end - 1; i >= 50; i-- {
+	if len(bio) > 70 {
+		end := 70
+		for i := end - 1; i >= 40; i-- {
 			if strings.ContainsRune("。！？.!?\n", bio[i]) {
 				end = i + 1
 				break
@@ -162,21 +162,22 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 		}
 		return 0
 	})
+	const columns, postersPerColumn = 4, 5
 	var posters []string
 	for _, work := range featured {
 		if work.Poster == "" || slices.Contains(posters, work.Poster) {
 			continue
 		}
 		posters = append(posters, work.Poster)
-		if len(posters) == 15 {
+		if len(posters) == columns*postersPerColumn {
 			break
 		}
 	}
 	if len(posters) > 0 {
-		for column := range 3 {
+		for column := range columns {
 			var lane []string
-			for row := range 5 {
-				lane = append(lane, posters[(row*3+column)%len(posters)])
+			for row := range postersPerColumn {
+				lane = append(lane, posters[(row*columns+column)%len(posters)])
 			}
 			view.PosterColumns = append(view.PosterColumns, lane)
 		}
