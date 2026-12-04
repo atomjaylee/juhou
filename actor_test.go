@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomjaylee/juhou/internal/emby"
 	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
@@ -35,7 +37,20 @@ func TestActorPageRendersTimelineAndReturnsToWork(t *testing.T) {
 			]}
 		}`))}, nil
 	})}}
-	h := handlerWithSettings(db, time.Now, nil, nil, "", nil, nil, &settingsService{tmdb: client})
+	em := newEmbyManager(db, time.Now)
+	if err := em.SaveConfig(context.Background(), embyConfigPatch{URL: "http://127.0.0.1:8096", APIKey: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	em.index = buildEmbyIndexFromParts([]emby.MediaItem{
+		{Type: "Movie", TMDBID: 10, Name: "早期电影"},
+		{Type: "Series", TMDBID: 12, Name: "库内另一个译名"},
+		{Type: "Series", Name: "近期剧集"},
+	}, nil)
+	em.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		t.Fatalf("actor page unexpectedly requested Emby: %s", r.URL.Path)
+		return nil, nil
+	})}
+	h := handlerWithSettings(db, time.Now, nil, nil, "", nil, em, &settingsService{tmdb: client})
 	path := "/actors/42?from=" + url.QueryEscape("/?work=tv%3A10&scope=domestic")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
@@ -61,6 +76,15 @@ func TestActorPageRendersTimelineAndReturnsToWork(t *testing.T) {
 	}
 	if strings.Contains(body, "已排除片目") || strings.Count(body, ">近期剧集</h3>") != 1 {
 		t.Fatal("actor page contains an excluded or duplicate work")
+	}
+	const badge = `class="actor-work-in-library"`
+	if got := strings.Count(body, badge); got != 2 {
+		t.Errorf("actor page shows %d library badges, want 2", got)
+	}
+	for _, card := range strings.Split(body, "<li data-work-kind=")[1:] {
+		if strings.Contains(card, ">近期剧集</h3>") && strings.Contains(card, badge) {
+			t.Error("actor page marked a series in library based only on a shared title or movie ID")
+		}
 	}
 	first, second, third := strings.Index(body, ">近期剧集</h3>"), strings.Index(body, ">早期电影</h3>"), strings.Index(body, ">待定剧集</h3>")
 	if first < 0 || second <= first || third <= second {

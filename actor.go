@@ -29,6 +29,7 @@ type actorWork struct {
 	Title, Kind, Role, Poster, URL string
 	Date, Year, Month, Rating      string
 	PanURL                         string
+	InLibrary                      bool
 	wallPoster                     actorWallPoster
 	popularity                     float64
 }
@@ -45,7 +46,7 @@ func actorReturnURL(raw string) string {
 	return path.RequestURI()
 }
 
-func actorPageHandler(client *tmdb.Client, webDir string) http.HandlerFunc {
+func actorPageHandler(client *tmdb.Client, webDir string, em *embyManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
 		if err != nil || id < 1 {
@@ -59,7 +60,7 @@ func actorPageHandler(client *tmdb.Client, webDir string) http.HandlerFunc {
 		} else if profile, err := client.Person(r.Context(), id); err != nil {
 			status, view.Error = http.StatusBadGateway, "暂时无法读取演员资料，请稍后再试。"
 		} else {
-			view = buildActorView(profile, view.BackURL)
+			view = buildActorView(profile, view.BackURL, em.State(r.Context()).Index)
 		}
 		tpl := actorTemplate
 		if webDir != "" {
@@ -76,7 +77,7 @@ func actorPageHandler(client *tmdb.Client, webDir string) http.HandlerFunc {
 	}
 }
 
-func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
+func buildActorView(profile tmdb.PersonProfile, backURL string, library *embyIndex) actorView {
 	view := actorView{
 		Name:     profile.Name,
 		Portrait: posterProxyURL(profile.PortraitURL(), false),
@@ -105,8 +106,9 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 		if credit.ID < 1 || credit.Adult || (credit.MediaType != "movie" && credit.MediaType != "tv") {
 			continue
 		}
+		isMovie := credit.MediaType == "movie"
 		title, kind, date := credit.Title, "电影", credit.ReleaseDate
-		if credit.MediaType == "tv" {
+		if !isMovie {
 			title, kind, date = credit.Name, "剧集", credit.FirstAirDate
 		}
 		title = strings.TrimSpace(title)
@@ -123,7 +125,7 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 			continue
 		}
 		path := "/?work=" + url.QueryEscape(key)
-		if credit.MediaType == "movie" {
+		if isMovie {
 			path += "&tab=movies"
 		}
 		poster := (tmdb.Artwork{ID: credit.ID, Path: credit.PosterPath}).URL()
@@ -133,13 +135,16 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 			Role:   role,
 			Poster: posterProxyURL(poster, true),
 			URL:    path,
-			PanURL: buildSearchPanHref(credit.MediaType == "movie", credit.ID, title),
+			PanURL: buildSearchPanHref(isMovie, credit.ID, title),
 			Year:   "待定",
 			wallPoster: actorWallPoster{
 				Original: posterProxyURL(strings.Replace(poster, "/t/p/w780/", "/t/p/original/", 1), false),
 				Fallback: posterProxyURL(poster, false),
 			},
 			popularity: credit.Popularity,
+		}
+		if library != nil {
+			_, work.InLibrary = library.byTMDB[embyItemKey{tmdbID: credit.ID, isMovie: isMovie}]
 		}
 		if day, err := time.Parse(time.DateOnly, date); err == nil {
 			work.Date = date
