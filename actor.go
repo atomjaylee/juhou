@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
@@ -202,4 +204,107 @@ func buildActorView(profile tmdb.PersonProfile, backURL string, library *embyInd
 		}
 	}
 	return view
+}
+
+type actorEpisodeCheck struct {
+	Season  int    `json:"season,omitempty"`
+	Seasons []int  `json:"seasons,omitempty"`
+	Summary string `json:"summary"`
+	Missing string `json:"missing,omitempty"`
+}
+
+func actorEpisodeCheckHandler(client *tmdb.Client, em *embyManager, now func() time.Time) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		reply := func(status int, summary string) {
+			writeJSONResponse(w, status, actorEpisodeCheck{Summary: summary})
+		}
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id < 1 {
+			reply(http.StatusBadRequest, "剧集编号无效。")
+			return
+		}
+		season := 0
+		if raw := r.URL.Query().Get("season"); raw != "" {
+			season, err = strconv.Atoi(raw)
+			if err != nil || season < 1 {
+				reply(http.StatusBadRequest, "季数无效。")
+				return
+			}
+		}
+		ctx := r.Context()
+		state := em.State(ctx)
+		if !state.Configured {
+			reply(http.StatusOK, "连接 Emby 后可检测缺集。")
+			return
+		}
+		if state.Index == nil {
+			reply(http.StatusOK, "Emby 片库尚未同步，请稍后检测。")
+			return
+		}
+		item, inLibrary := state.Index.byTMDB[embyItemKey{tmdbID: id}]
+		if !inLibrary {
+			reply(http.StatusOK, "整部剧未在 Emby 片库中找到。")
+			return
+		}
+		if client == nil || !client.HasToken() {
+			reply(http.StatusOK, "连接 TMDB 后可对比分集排期。")
+			return
+		}
+		seasons, lastAired, err := client.TVSeasons(ctx, id)
+		if err != nil {
+			reply(http.StatusBadGateway, "暂时无法读取分季信息，请重试。")
+			return
+		}
+		if len(seasons) == 0 {
+			reply(http.StatusOK, "暂无可检测的分季资料。")
+			return
+		}
+		if season == 0 {
+			season = seasons[0]
+			if slices.Contains(seasons, lastAired) {
+				season = lastAired
+			}
+		} else if !slices.Contains(seasons, season) {
+			reply(http.StatusBadRequest, "没有该季的分集资料。")
+			return
+		}
+		schedule, err := client.TVSeasonEpisodes(ctx, id, season)
+		if err != nil {
+			reply(http.StatusBadGateway, "暂时无法读取本季分集排期，请重试。")
+			return
+		}
+		episodes := em.RefreshSeriesEpisodes(ctx, item.ID)
+		if episodes == nil {
+			reply(http.StatusBadGateway, "暂时无法读取 Emby 分集，请重试。")
+			return
+		}
+		have := map[int]bool{}
+		for _, ep := range episodes {
+			if ep.Season == season && ep.Episode > 0 {
+				have[ep.Episode] = true
+			}
+		}
+		today := now().In(catalog.Beijing).Format(time.DateOnly)
+		upcoming := map[int]bool{}
+		for _, ep := range schedule {
+			if ep.Day >= today && !have[ep.Number] {
+				upcoming[ep.Number] = true
+			}
+		}
+		missing := missingAiredEpisodeNumbers(schedule, 1, have, today)
+		missing = slices.DeleteFunc(missing, func(number int) bool { return upcoming[number] })
+		summary := fmt.Sprintf("第 %d 季 · 已入库 %d 集", season, len(have))
+		switch {
+		case len(missing) > 0:
+			summary += fmt.Sprintf(" · 缺 %d 集", len(missing))
+		case len(have) == 0:
+			summary += " · 暂无可核对的已播集"
+		default:
+			summary += " · 未发现缺集"
+		}
+		if len(upcoming) > 0 {
+			summary += fmt.Sprintf(" · 待播 %d 集", len(upcoming))
+		}
+		writeJSONResponse(w, http.StatusOK, actorEpisodeCheck{Season: season, Seasons: seasons, Summary: summary, Missing: episodeRange(missing)})
+	}
 }

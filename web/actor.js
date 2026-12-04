@@ -43,11 +43,17 @@
   const filters = Array.from(toolbar.querySelectorAll('[data-actor-kind]'));
   const libraryFilters = Array.from(toolbar.querySelectorAll('[data-actor-library]'));
   const empty = works.querySelector('[data-actor-filter-empty]');
+  const episodeCheck = preview.querySelector('.actor-episode-check');
+  const checkButton = episodeCheck.querySelector('[data-actor-check]');
+  const seasonSelect = episodeCheck.querySelector('select');
+  const checkResult = episodeCheck.querySelector('.actor-episode-result');
+  const missingEpisodes = episodeCheck.querySelector('.actor-episode-missing');
   const embedded = document.documentElement.hasAttribute('data-actor-embedded');
   const scrollPort = embedded ? content : document.scrollingElement;
   if (embedded) content.tabIndex = 0;
   let kind = '';
   let library = '';
+  let seriesId = 0;
   let previewRequest = null;
   let selectedLink = null;
   let listScrollY = 0;
@@ -108,6 +114,16 @@
     summary.textContent = '正在加载简介…';
     open.href = link.href;
     open.textContent = '打开完整详情';
+    seriesId = media === 'drama' ? id : 0;
+    episodeCheck.hidden = !seriesId;
+    checkButton.disabled = false;
+    checkButton.textContent = '缺集检测';
+    seasonSelect.replaceChildren();
+    seasonSelect.hidden = true;
+    seasonSelect.disabled = false;
+    checkResult.hidden = true;
+    missingEpisodes.hidden = true;
+
     toolbar.hidden = true;
     grid.hidden = true;
     preview.hidden = false;
@@ -134,6 +150,42 @@
     }
   }
 
+  async function detectMissingEpisodes() {
+    if (!seriesId || checkButton.disabled) return;
+    const {signal} = previewRequest;
+    const season = seasonSelect.value;
+    const path = '/api/tv/' + seriesId + '/missing-episodes' + (season ? '?season=' + encodeURIComponent(season) : '');
+    checkButton.disabled = true;
+    seasonSelect.disabled = true;
+    checkResult.textContent = '正在核对分集排期和 Emby 片库…';
+    checkResult.hidden = false;
+    missingEpisodes.hidden = true;
+    try {
+      const response = await fetch(path, {signal});
+      const result = await response.json();
+      if (signal.aborted) return;
+      checkResult.textContent = result.summary || '暂时无法检测缺集，请重试。';
+      if (result.seasons?.length > 1) {
+        const options = result.seasons.map(number => new Option('第 ' + number + ' 季', String(number)));
+        seasonSelect.replaceChildren(...options);
+        seasonSelect.value = String(result.season);
+        seasonSelect.hidden = false;
+      }
+      if (result.missing) {
+        missingEpisodes.textContent = '缺第 ' + result.missing + ' 集';
+        missingEpisodes.hidden = false;
+      }
+    } catch {
+      if (!signal.aborted) checkResult.textContent = '暂时无法检测缺集，请重试。';
+    } finally {
+      if (!signal.aborted) {
+        checkButton.textContent = '重新检测';
+        checkButton.disabled = false;
+        seasonSelect.disabled = false;
+      }
+    }
+  }
+
   grid.addEventListener('click', (event) => {
     const link = event.target.closest('.actor-work');
     if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -144,6 +196,8 @@
     void showPreview(link, key, work[1] === 'movie' ? 'movie' : 'drama', Number(work[2]));
   });
   back.addEventListener('click', closePreview);
+  checkButton.addEventListener('click', detectMissingEpisodes);
+  seasonSelect.addEventListener('change', detectMissingEpisodes);
   preview.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();

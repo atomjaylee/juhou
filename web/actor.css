@@ -499,6 +499,31 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
   margin-top: 10px;
 }
 
+.actor-episode-check {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.actor-episode-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.actor-episode-result,
+.actor-episode-missing {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.actor-episode-missing {
+  color: var(--accent-hover);
+  font-weight: 650;
+}
+
 .actor-empty,
 .actor-source {
   color: var(--muted);

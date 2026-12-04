@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -94,5 +95,92 @@ func TestActorPageRendersTimelineAndReturnsToWork(t *testing.T) {
 	}
 	if got := actorReturnURL("//example.org/"); got != "/" {
 		t.Errorf("external return URL accepted: %q", got)
+	}
+}
+
+func TestActorMissingEpisodesUsesSeasonAndAiredDates(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := func() time.Time { return time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC) }
+	em := newEmbyManager(db, now)
+	if err := em.SaveConfig(context.Background(), embyConfigPatch{URL: "http://127.0.0.1:8096", APIKey: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	em.index = buildEmbyIndexFromParts([]emby.MediaItem{{ID: "series-10", Type: "Series", TMDBID: 10}}, nil)
+	embyRequests := 0
+	failEmby := false
+	em.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		embyRequests++
+		if failEmby {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		if r.URL.Path != "/emby/Shows/series-10/Episodes" {
+			t.Fatalf("unexpected Emby request: %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"Items":[
+			{"Id":"s1e1","ParentIndexNumber":1,"IndexNumber":1},
+			{"Id":"s2e1","ParentIndexNumber":2,"IndexNumber":1},
+			{"Id":"s2e5","ParentIndexNumber":2,"IndexNumber":5}
+		]}`))}, nil
+	})}
+	tmdbClient := &tmdb.Client{Token: "test", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var payload string
+		switch r.URL.Path {
+		case "/3/tv/10":
+			payload = `{"id":10,"seasons":[{"season_number":0},{"season_number":1},{"season_number":2},{"season_number":3}],"last_episode_to_air":{"season_number":2}}`
+		case "/3/tv/10/season/1":
+			payload = `{"season_number":1,"episodes":[{"season_number":1,"episode_number":1,"air_date":"2025-12-03"}]}`
+		case "/3/tv/10/season/2":
+			payload = `{"season_number":2,"episodes":[
+				{"season_number":2,"episode_number":1,"air_date":"2026-11-30"},
+				{"season_number":2,"episode_number":2,"air_date":"2026-12-02"},
+				{"season_number":2,"episode_number":3},
+				{"season_number":2,"episode_number":4,"air_date":"2026-12-08"},
+				{"season_number":2,"episode_number":5,"air_date":"2026-12-03"},
+				{"season_number":2,"episode_number":6,"air_date":"2026-12-04"},
+				{"season_number":2,"episode_number":7}
+			]}`
+		default:
+			t.Fatalf("unexpected TMDB request: %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}, nil
+	})}}
+	h := handlerWithSettings(db, now, nil, nil, "", nil, em, &settingsService{tmdb: tmdbClient})
+	for _, tc := range []struct {
+		path, summary, missing string
+		code, season           int
+	}{
+		{"/api/tv/10/missing-episodes", "缺 2 集", "2–3", http.StatusOK, 2},
+		{"/api/tv/10/missing-episodes?season=1", "未发现缺集", "", http.StatusOK, 1},
+		{"/api/tv/10/missing-episodes?season=4", "没有该季", "", http.StatusBadRequest, 0},
+		{"/api/tv/11/missing-episodes", "未在 Emby", "", http.StatusOK, 0},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		var result struct {
+			Summary string `json:"summary"`
+			Missing string `json:"missing"`
+			Season  int    `json:"season"`
+			Seasons []int  `json:"seasons"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != tc.code ||
+			result.Season != tc.season || result.Missing != tc.missing || !strings.Contains(result.Summary, tc.summary) {
+			t.Errorf("%s: got %d %s", tc.path, w.Code, w.Body.String())
+		}
+		if tc.season == 2 && len(result.Seasons) != 3 {
+			t.Errorf("regular season options: %v", result.Seasons)
+		}
+	}
+	if embyRequests != 2 {
+		t.Errorf("got %d Emby requests, want only 2 checks for a known series and season", embyRequests)
+	}
+	failEmby = true
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tv/10/missing-episodes", nil))
+	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "无法读取 Emby 分集") {
+		t.Errorf("unavailable library episode data: got %d %s", w.Code, w.Body.String())
 	}
 }

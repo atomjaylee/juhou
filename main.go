@@ -544,6 +544,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em, settings.tmdb))
 	mux.HandleFunc("GET /api/movie/{id}/cast", movieCastHandler(settings.tmdb))
 	mux.HandleFunc("GET /actors/{id}", actorPageHandler(settings.tmdb, webDir, em))
+	mux.HandleFunc("GET /api/tv/{id}/missing-episodes", actorEpisodeCheckHandler(settings.tmdb, em, now))
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))
 	mux.Handle("POST /refresh", refreshHandler(tasks, now))
 	mux.HandleFunc("GET /readyz", readiness(db, tasks, now))

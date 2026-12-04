@@ -29,6 +29,40 @@ type seasonRef struct {
 	Date   string `json:"air_date"`
 }
 
+func (c *Client) TVSeasons(ctx context.Context, id int64) (numbers []int, lastAired int, err error) {
+	var show struct {
+		ID          int64
+		Seasons     []seasonRef
+		LastEpisode struct {
+			Season int `json:"season_number"`
+		} `json:"last_episode_to_air"`
+	}
+	path := "tv/" + strconv.FormatInt(id, 10) + "?language=zh-CN"
+	if id < 1 || !c.get(ctx, path, &show) || show.ID != id {
+		return nil, 0, fmt.Errorf("TMDB series %d unavailable", id)
+	}
+	for _, season := range show.Seasons {
+		if season.Number > 0 {
+			numbers = append(numbers, season.Number)
+		}
+	}
+	slices.Sort(numbers)
+	return slices.Compact(numbers), show.LastEpisode.Season, nil
+}
+
+func (c *Client) TVSeasonEpisodes(ctx context.Context, id int64, number int) ([]catalog.Episode, error) {
+	var season struct {
+		Number   int           `json:"season_number"`
+		Episodes []tmdbEpisode `json:"episodes"`
+	}
+	path := fmt.Sprintf("tv/%d/season/%d?language=zh-CN", id, number)
+	if id < 1 || number < 1 || !c.get(ctx, path, &season) || season.Number != number || season.Episodes == nil {
+		return nil, fmt.Errorf("TMDB series %d season %d unavailable", id, number)
+	}
+	_, episodes := collectSeasonEpisodes(season.Episodes, number, "", "")
+	return episodes, nil
+}
+
 func (c *Client) Calendar(ctx context.Context, now time.Time) ([]catalog.Item, error) {
 	local := now.In(catalog.Beijing)
 	start, end := local.AddDate(0, 0, -14).Format(time.DateOnly), local.AddDate(0, 0, 14).Format(time.DateOnly)

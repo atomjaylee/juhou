@@ -915,11 +915,15 @@ func countPastAiredEpisodes(seasonEps []catalog.Episode, startEp int, todayKey s
 	return len(seen)
 }
 
-// countMissingAiredEpisodes counts genuinely missing episodes:
+func countMissingAiredEpisodes(seasonEps []catalog.Episode, startEp int, have map[int]bool, todayKey string) int {
+	return len(missingAiredEpisodeNumbers(seasonEps, startEp, have, todayKey))
+}
+
+// missingAiredEpisodeNumbers identifies genuinely missing episodes:
 //  1. Episodes whose air date is strictly before todayKey (already aired) and missing.
 //  2. Mid-season gaps before the highest already-acquired episode (e.g. acquired up to
 //     E12, missing E10), even when TMDB air dates are unavailable.
-func countMissingAiredEpisodes(seasonEps []catalog.Episode, startEp int, have map[int]bool, todayKey string) int {
+func missingAiredEpisodeNumbers(seasonEps []catalog.Episode, startEp int, have map[int]bool, todayKey string) []int {
 	if startEp <= 0 {
 		startEp = 1
 	}
@@ -943,16 +947,13 @@ func countMissingAiredEpisodes(seasonEps []catalog.Episode, startEp int, have ma
 		}
 	}
 	upper := max(pastAiredMax, maxHave)
-	if upper < startEp {
-		return 0
-	}
-	missing := 0
+	var missing []int
 	for n := startEp; n <= upper; n++ {
 		if have[n] {
 			continue
 		}
 		if n < maxHave || pastAiredSet[n] {
-			missing++
+			missing = append(missing, n)
 		}
 	}
 	return missing
