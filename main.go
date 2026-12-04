@@ -487,6 +487,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 		"/posters.js", "/refresh.js", "/app.js",
 		"/fonts/source-serif-4-latin.woff2", "/fonts/plus-jakarta-sans-latin.woff2",
 		"/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png", "/logos/netflix.png",
+		"/logos/emby.png", "/logos/re0.png", "/logos/tmdb.png", "/logos/douban.png", "/logos/moviepilot.png",
 	} {
 		if webDir != "" {
 			mux.Handle("GET "+path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

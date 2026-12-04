@@ -4874,9 +4874,9 @@
       li.setAttribute('aria-selected', String(isActive));
 
       if (item._fallback) {
-        const icon = document.createElement('div');
+        const icon = document.createElement('span');
         icon.className = 'cmd-fallback-icon';
-        icon.textContent = '↗';
+        icon.dataset.actionLogo = 're0';
         const info = document.createElement('div');
         info.className = 'cmd-info';
         const titleEl = document.createElement('div');
@@ -4922,6 +4922,7 @@
         if (embyPlayURL) {
           const embyLink = document.createElement('a');
           embyLink.className = 'cmd-act-btn is-emby';
+          embyLink.dataset.actionLogo = 'emby';
           embyLink.href = embyPlayURL;
           embyLink.target = '_blank';
           embyLink.rel = 'noopener';
@@ -4952,6 +4953,7 @@
           const subBtn = document.createElement('button');
           subBtn.type = 'button';
           subBtn.className = 'cmd-act-btn is-sub';
+          subBtn.dataset.actionLogo = 'moviepilot';
           subBtn.textContent = '+ 订阅';
           subBtn.addEventListener('click', (e) => {
             e.stopPropagation();

@@ -2848,6 +2848,7 @@ html:has(.mp-dialog[open]) {
   z-index: 3;
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   min-height: 21px;
   padding: 0 7px;
   border-radius: 5px;
@@ -3630,11 +3631,15 @@ html:has(.mp-dialog[open]) {
 .dialog-links {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 0 12px;
   min-width: 0;
 }
 
 .dialog-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12.5px;
   font-weight: 560;
   color: var(--fg);
@@ -3645,6 +3650,43 @@ html:has(.mp-dialog[open]) {
   color: var(--accent-hover);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+:where([data-action-logo], .dialog-text-link, .film-reference, .cmd-act-btn, #mp-modal-pan)::before {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+
+[data-action-logo="emby"]::before {
+  content: "";
+  background-image: url("/logos/emby.png");
+}
+
+[data-action-logo="re0"]::before,
+:is(.dialog-text-link, .film-reference, .cmd-act-btn, #mp-modal-pan)[href^="https://re0.me/"]::before {
+  content: "";
+  background-image: url("/logos/re0.png");
+}
+
+.dialog-text-link[href^="https://www.themoviedb.org/"]::before {
+  content: "";
+  background-image: url("/logos/tmdb.png");
+}
+
+[data-action-logo="douban"]::before {
+  content: "";
+  background-image: url("/logos/douban.png");
+}
+
+[data-action-logo="moviepilot"]::before {
+  content: "";
+  background-image: url("/logos/moviepilot.png");
 }
 
 .dialog-hide-link {
@@ -3832,8 +3874,6 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 .detail-dialog--drama .dialog-text-link {
-  display: inline-flex;
-  align-items: center;
   min-height: 26px;
   font-size: 11.5px;
   color: var(--sheet-muted);
@@ -5358,6 +5398,7 @@ html[data-theme="dark"] .toast {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
@@ -5434,18 +5475,15 @@ html[data-theme="dark"] .toast {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: var(--accent-soft);
-  color: var(--accent);
   display: grid;
   place-items: center;
   flex: none;
-  font-size: 14px;
-  font-weight: 700;
 }
 
-:root[data-theme="dark"] .cmd-fallback-icon {
-  background: rgba(217, 119, 87, .18);
-  color: var(--accent-hover);
+.cmd-fallback-icon::before {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
 }
 
 @media (max-width: 640px) {
