@@ -4224,16 +4224,20 @@
       actorModalFrame.removeAttribute('src');
       actorModalLoading.hidden = true;
     });
-    actorModalFrame.addEventListener('load', () => {
+    function revealActorContent() {
       const content = actorModalFrame.contentDocument;
-      if (!actorModal.open || !content || content.URL === 'about:blank') return;
+      if (!actorModal.open || !content || content.URL === 'about:blank' ||
+        actorModalFrame.classList.contains('is-ready')) return;
       actorModalFrame.classList.add('is-ready');
       content.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || !actorModal.open) return;
         e.preventDefault();
         closeActorModal();
       });
-    });
+    }
+
+    actorModalFrame.addEventListener('actor-ready', revealActorContent);
+    actorModalFrame.addEventListener('load', revealActorContent);
   }
 
   if (dialog) {

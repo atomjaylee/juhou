@@ -1,4 +1,6 @@
 (() => {
+  window.frameElement?.dispatchEvent(new Event('actor-ready'));
+
   if ('IntersectionObserver' in window) {
     const originals = new Map();
     const observer = new IntersectionObserver((entries) => {
