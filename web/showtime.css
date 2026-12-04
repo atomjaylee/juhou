@@ -3428,11 +3428,23 @@ html:has(.mp-dialog[open]) {
   gap: 8px;
 }
 
+.sched-ep-drawer:focus {
+  outline: none;
+}
+
 .sched-ep-drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.sched-ep-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .sched-ep-drawer-date {
@@ -3873,6 +3885,10 @@ html:has(.detail-dialog--drama[open]) {
 
 .detail-dialog--drama :is(.dialog-sheet, .mp-dialog-sheet) {
   max-height: min(678px, calc(100dvh - 34px));
+}
+
+.detail-dialog--drama :is(.dialog-sheet, .mp-dialog-sheet):has(.sched-ep-drawer:not([hidden])) {
+  height: var(--schedule-open-height, auto);
 }
 
 .detail-dialog--drama .dialog-scroll {

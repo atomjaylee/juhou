@@ -1261,6 +1261,9 @@
   function renderModalSchedule(work, target = modalSchedule, {minDays = 2, trackProgress = true} = {}) {
     if (!target) return false;
     target.replaceChildren();
+    const sheet = target.closest('.dialog-sheet, .mp-dialog-sheet');
+    const scrollArea = target.closest('.dialog-scroll, .mp-modal-body');
+    sheet?.style.removeProperty('--schedule-open-height');
     const {dayMap, months, currMonthKey, fullSeason} = parseScheduleData(work.schedule, work.seasonDetail);
     const minRequired = fullSeason ? 1 : minDays;
     if (dayMap.size < minRequired || months.length === 0) {
@@ -1274,6 +1277,7 @@
     const beijingToday = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Shanghai'});
     let activeMonth = defaultIdx;
     let selectedDay = '';
+    let calendarScrollTop = 0;
 
     const bar = document.createElement('div');
     bar.className = 'sched-cal-month-bar';
@@ -1294,7 +1298,9 @@
       button.setAttribute('aria-controls', target.id + '-grid');
       button.addEventListener('click', () => {
         const next = activeMonth + step;
-        if (months[next]) renderMonth(next);
+        if (!months[next]) return;
+        if (selectedDay) selectScheduleDay('', null, false);
+        renderMonth(next);
       });
       return button;
     }) : [];
@@ -1322,9 +1328,44 @@
 
     const drawer = document.createElement('div');
     drawer.className = 'sched-ep-drawer';
+    drawer.id = target.id + '-episodes';
+    drawer.tabIndex = -1;
+    drawer.setAttribute('role', 'region');
+    drawer.setAttribute('aria-label', '当天分集详情');
     drawer.hidden = true;
 
     target.append(bar, grid, drawer);
+
+    function selectScheduleDay(day, cell, restorePosition = true) {
+      const previousCell = weeksWrap.querySelector('.sched-cal-cell.is-selected');
+      if (!selectedDay && day) {
+        calendarScrollTop = scrollArea?.scrollTop || 0;
+        if (sheet) sheet.style.setProperty('--schedule-open-height', `${sheet.getBoundingClientRect().height}px`);
+      }
+      selectedDay = day;
+      previousCell?.classList.remove('is-selected');
+      cell?.classList.add('is-selected');
+      renderDrawer();
+
+      if (!day) {
+        sheet?.style.removeProperty('--schedule-open-height');
+        if (restorePosition) {
+          if (scrollArea) scrollArea.scrollTop = calendarScrollTop;
+          previousCell?.focus({preventScroll: true});
+        }
+        return;
+      }
+
+      drawer.focus({preventScroll: true});
+      if (!scrollArea) return;
+      const viewport = scrollArea.getBoundingClientRect();
+      const details = drawer.getBoundingClientRect();
+      if (details.top >= viewport.top && details.bottom <= viewport.bottom) return;
+      const alignTop = details.height > viewport.height - 16 || details.top < viewport.top;
+      const distance = alignTop ? details.top - viewport.top - 8 : details.bottom - viewport.bottom + 8;
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      scrollArea.scrollBy({top: distance, behavior: reduceMotion ? 'auto' : 'smooth'});
+    }
 
     function renderDrawer() {
       drawer.replaceChildren();
@@ -1341,7 +1382,9 @@
       const label = document.createElement('span');
       label.className = 'sched-ep-drawer-date';
       label.textContent = `${dateTitle} · 第 ${info.epLabel} 集`;
-      head.append(label);
+      const actions = document.createElement('div');
+      actions.className = 'sched-ep-drawer-actions';
+      head.append(label, actions);
 
       if (trackProgress && info.maxEp > 0) {
         const progBtn = document.createElement('button');
@@ -1367,8 +1410,16 @@
             showToast('保存进度失败');
           }
         });
-        head.append(progBtn);
+        actions.append(progBtn);
       }
+
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'btn btn--sm btn--ghost';
+      close.textContent = '收起';
+      close.setAttribute('aria-label', '收起分集详情');
+      close.addEventListener('click', () => selectScheduleDay(''));
+      actions.append(close);
 
       const list = document.createElement('div');
       list.className = 'sched-ep-list';
@@ -1461,10 +1512,10 @@
             epEl.textContent = info.epLabel;
             cell.append(epEl);
             cell.tabIndex = 0;
+            cell.setAttribute('aria-controls', drawer.id);
             const toggleDay = () => {
-              selectedDay = selectedDay === iso ? '' : iso;
-              renderMonth(activeMonth);
-              renderDrawer();
+              if (selectedDay === iso) selectScheduleDay('');
+              else selectScheduleDay(iso, cell);
             };
             cell.addEventListener('click', toggleDay);
             cell.addEventListener('keydown', (e) => {
