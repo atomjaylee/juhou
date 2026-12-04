@@ -169,27 +169,7 @@
         </div>
       </div>
       {{if $calendar.Selected.Cards}}
-      <div class="facet-panel" data-facet-panel>
-        <div class="facet-row facet-row--top">
-          <div class="facet-group" data-facet-region-row hidden>
-            <span class="facet-label">地区</span>
-            <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
-          </div>
-          <div class="facet-utilities">
-            {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" hidden title="隐藏已入库">隐藏入库</button>{{end}}
-            <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
-            <button class="filter-toggle" type="button" data-premiere-toggle aria-pressed="false" hidden>新剧</button>
-            <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 7.5+</button>
-            <button class="filter-toggle" type="button" data-full-season-toggle aria-pressed="false" hidden>全季放出</button>
-            {{template "search-box" "筛选当前…"}}
-            <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
-          </div>
-        </div>
-        <div class="facet-row" data-facet-platform-row hidden>
-          <span class="facet-label">平台</span>
-          <div class="facet-pills" data-facet-platform role="group" aria-label="按平台筛选"></div>
-        </div>
-      </div>
+      {{template "drama-filters" .}}
       <ul class="grid drama-grid" data-filterable-grid>{{range $calendar.Selected.Cards}}{{template "drama-card" .}}{{end}}</ul>
       <p class="empty filter-empty" hidden>没有匹配筛选条件的剧集。</p>
       {{else}}
@@ -241,28 +221,7 @@
         </div>
       </div>
       {{if or .UpcomingPremieres .RecentPremieres}}
-      <div class="facet-panel" data-facet-panel>
-        <div class="facet-row facet-row--top">
-          <div class="facet-group" data-facet-region-row hidden>
-            <span class="facet-label">地区</span>
-            <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
-          </div>
-          <div class="facet-utilities">
-            {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" hidden title="隐藏已入库">隐藏入库</button>{{end}}
-            <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
-            <button class="filter-toggle" type="button" data-premiere-toggle aria-pressed="false" hidden>新剧</button>
-            <button class="filter-toggle" type="button" data-returning-toggle aria-pressed="false" hidden>回归</button>
-            <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 7.5+</button>
-            <button class="filter-toggle" type="button" data-full-season-toggle aria-pressed="false" hidden>全季放出</button>
-            {{template "search-box" "筛选当前…"}}
-            <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
-          </div>
-        </div>
-        <div class="facet-row" data-facet-platform-row hidden>
-          <span class="facet-label">平台</span>
-          <div class="facet-pills" data-facet-platform role="group" aria-label="按平台筛选"></div>
-        </div>
-      </div>
+      {{template "drama-filters" .}}
       <div class="premiere-timeline" data-filterable-container>
         {{if .UpcomingPremieres}}
         <div class="premiere-section" data-premiere-section>
@@ -804,6 +763,24 @@
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
+{{define "drama-filters"}}
+<div class="facet-panel drama-filters" data-facet-panel>
+  <div class="drama-filter-fields">
+    <select class="drama-filter-select" data-facet-region-row data-facet-region aria-label="地区筛选" hidden></select>
+    <select class="drama-filter-select" data-facet-platform-row data-facet-platform aria-label="平台筛选" hidden></select>
+    {{template "search-box" "搜片名…"}}
+  </div>
+  <div class="drama-filter-shortcuts" role="group" aria-label="快捷筛选">
+    {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" hidden title="隐藏已入库">隐藏入库</button>{{end}}
+    <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+    <button class="filter-toggle" type="button" data-premiere-toggle aria-pressed="false" hidden>新剧</button>
+    {{if .Premieres}}<button class="filter-toggle" type="button" data-returning-toggle aria-pressed="false" hidden>回归</button>{{end}}
+    <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 7.5+</button>
+    <button class="filter-toggle" type="button" data-full-season-toggle aria-pressed="false" hidden>全季放出</button>
+    <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
+  </div>
+</div>
+{{end}}
 {{define "search-box"}}
 <label class="search-input">
   <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>

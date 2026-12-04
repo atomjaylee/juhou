@@ -274,6 +274,14 @@
 
     const maxInlinePlatforms = 9;
 
+    function renderFacetSelect(select, defaultLabel, selected, options) {
+      select.replaceChildren(new Option(defaultLabel, ''));
+      for (const [label, count] of options) {
+        select.add(new Option(`${label} · ${count}`, label));
+      }
+      select.value = selected;
+    }
+
     function selectRegion(nextRegion) {
       selectedRegion = nextRegion;
       const nextPlatforms = computePlatformStats(selectedRegion);
@@ -296,6 +304,10 @@
         return;
       }
       regionRow.hidden = false;
+      if (regionWrap instanceof HTMLSelectElement) {
+        renderFacetSelect(regionWrap, '全部地区', selectedRegion, sortedRegions);
+        return;
+      }
       regionWrap.replaceChildren();
       regionWrap.append(makePill('全部', null, selectedRegion === '', () => {
         selectRegion('');
@@ -307,6 +319,13 @@
       }
     }
 
+    function selectPlatform(nextPlatform) {
+      selectedPlatform = nextPlatform;
+      persistCurrentFilters();
+      renderPlatforms();
+      applyFilter();
+    }
+
     function renderPlatforms() {
       if (!platformWrap || !platformRow) return;
       const {sorted: sortedPlatforms} = computePlatformStats(selectedRegion);
@@ -316,12 +335,13 @@
         return;
       }
       platformRow.hidden = false;
+      if (platformWrap instanceof HTMLSelectElement) {
+        renderFacetSelect(platformWrap, '全部平台', selectedPlatform, sortedPlatforms);
+        return;
+      }
       platformWrap.replaceChildren();
       platformWrap.append(makePill('全部', null, selectedPlatform === '', () => {
-        selectedPlatform = '';
-        persistCurrentFilters();
-        renderPlatforms();
-        applyFilter();
+        selectPlatform('');
       }));
       const visibleList = platformsExpanded ? sortedPlatforms : sortedPlatforms.slice(0, maxInlinePlatforms);
       if (!platformsExpanded && selectedPlatform && !visibleList.some(([p]) => p === selectedPlatform)) {
@@ -330,10 +350,7 @@
       }
       for (const [label, count] of visibleList) {
         platformWrap.append(makePill(label, count, selectedPlatform === label, () => {
-          selectedPlatform = selectedPlatform === label ? '' : label;
-          persistCurrentFilters();
-          renderPlatforms();
-          applyFilter();
+          selectPlatform(selectedPlatform === label ? '' : label);
         }));
       }
       const hiddenCount = sortedPlatforms.length - maxInlinePlatforms;
@@ -352,12 +369,11 @@
 
     renderRegions();
     renderPlatforms();
-    if (regionRow && regionRow.hidden && platformRow && !platformRow.hidden) {
-      const topRow = regionRow.closest('.facet-row--top');
-      if (topRow) {
-        platformRow.className = 'facet-group';
-        topRow.prepend(platformRow);
-      }
+    if (regionWrap instanceof HTMLSelectElement) {
+      regionWrap.addEventListener('change', () => selectRegion(regionWrap.value));
+    }
+    if (platformWrap instanceof HTMLSelectElement) {
+      platformWrap.addEventListener('change', () => selectPlatform(platformWrap.value));
     }
 
     syncFollowToggle = () => {

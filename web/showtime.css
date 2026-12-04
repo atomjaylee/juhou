@@ -601,7 +601,7 @@ html {
   color: var(--accent-hover);
 }
 
-/* Refined Inline Expanded Facet Filter Shelf (Zero <select>, Whisper-Quiet Editorial Matrix) */
+/* Faceted filters */
 .facet-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -612,6 +612,74 @@ html {
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: 0 1px 2px rgba(20, 20, 19, .025);
+}
+
+.drama-filters {
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.drama-filter-fields,
+.drama-filter-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.drama-filter-select {
+  max-width: min(124px, 27vw);
+  min-height: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.drama-filter-select:has(option:checked:not(:first-child)) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.drama-filter-fields .search-input {
+  flex: 1 1 84px;
+  min-width: 84px;
+  width: 156px;
+}
+
+.drama-filter-shortcuts {
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--border);
+}
+
+.drama-filter-shortcuts:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.drama-filter-shortcuts .filter-toggle:not([aria-pressed="true"]) {
+  border-color: transparent;
+  background: var(--linen);
+}
+
+@media (max-width: 1060px) {
+  .drama-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .drama-filter-shortcuts {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .drama-filter-fields .search-input kbd { display: none; }
 }
 
 .facet-row {
