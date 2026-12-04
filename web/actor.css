@@ -371,12 +371,18 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
 
 .actor-work-badges {
   position: absolute;
-  inset-block-end: 4px;
-  inset-inline: 4px;
+  inset-block-end: 3px;
+  inset-inline: 3px;
   display: flex;
+  flex-wrap: wrap-reverse;
   align-items: flex-end;
   justify-content: space-between;
   gap: 2px;
+}
+
+.actor-work-art:not(:has(.actor-work-poster)) .actor-work-badges {
+  position: static;
+  padding-inline: 3px;
 }
 
 .actor-rating,
@@ -398,9 +404,22 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
 }
 
 .actor-work-in-library {
-  background: #244533;
-  font-size: 10px;
-  font-weight: 600;
+  min-height: 19px;
+  gap: 2px;
+  background: #cef4b8;
+  color: #193622;
+  box-shadow: 0 1px 3px #14141366;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.actor-work-in-library::before {
+  width: 8px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: translateY(-1px) rotate(-45deg);
+  content: "";
 }
 
 .actor-work-pan {
@@ -523,8 +542,7 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
     inset-inline: 2px;
   }
 
-  .actor-rating,
-  .actor-work-in-library {
+  .actor-rating {
     gap: 2px;
     padding-inline: 2px;
     font-size: 10px;
