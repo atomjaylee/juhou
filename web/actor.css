@@ -321,7 +321,7 @@ html[data-actor-embedded] .actor-hero {
 .actor-work-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 12px 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -330,29 +330,32 @@ html[data-actor-embedded] .actor-hero {
 .actor-work {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  height: 100%;
-  padding: 7px;
-  border: 1px solid #ffe6ca33;
-  border-radius: 11px;
-  background: var(--actor-panel);
+  align-items: center;
+  gap: 4px;
   color: var(--actor-ink);
+  text-align: center;
 }
 
 .actor-work:hover {
-  border-color: var(--actor-line);
-  background: var(--actor-panel-hover);
   color: var(--actor-ink);
+}
+
+.actor-work:hover h3 {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .actor-work-art {
   position: relative;
-  width: min(100%, 108px);
-  margin-inline: auto;
+  width: min(100%, 88px);
   aspect-ratio: 2 / 3;
   border-radius: 6px;
   overflow: hidden;
-  background: var(--actor-canvas);
+}
+
+.actor-work-art:not(:has(.actor-work-poster)) {
+  min-height: 22px;
+  aspect-ratio: auto;
 }
 
 .actor-work-poster {
@@ -364,6 +367,7 @@ html[data-actor-embedded] .actor-hero {
 
 .actor-work-info {
   min-width: 0;
+  max-width: 100%;
 }
 
 .actor-work h3 {
@@ -381,10 +385,11 @@ html[data-actor-embedded] .actor-hero {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 2px 5px;
   margin-top: 3px;
   color: var(--actor-secondary);
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 .actor-rating {
@@ -400,16 +405,6 @@ html[data-actor-embedded] .actor-hero {
   color: #fff9f0;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-}
-
-.actor-role {
-  margin: 3px 0 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--actor-secondary);
-  font-size: 11px;
-  line-height: 1.45;
 }
 
 .actor-empty,
@@ -445,7 +440,4 @@ html[data-actor-embedded] .actor-hero {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .actor-work {
-    padding: 5px;
-  }
 }

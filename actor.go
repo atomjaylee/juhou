@@ -28,6 +28,7 @@ type actorView struct {
 type actorWork struct {
 	Title, Kind, Role, Poster, URL string
 	Date, Year, Month, Rating      string
+	wallPoster                     string
 	popularity                     float64
 }
 
@@ -120,13 +121,15 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 		if credit.MediaType == "movie" {
 			path += "&tab=movies"
 		}
+		poster := (tmdb.Artwork{ID: credit.ID, Path: credit.PosterPath}).URL()
 		work := actorWork{
 			Title:      title,
 			Kind:       kind,
 			Role:       role,
-			Poster:     posterProxyURL((tmdb.Artwork{ID: credit.ID, Path: credit.PosterPath}).URL(), true),
+			Poster:     posterProxyURL(poster, true),
 			URL:        path,
 			Year:       "待定",
+			wallPoster: posterProxyURL(poster, false),
 			popularity: credit.Popularity,
 		}
 		if day, err := time.Parse(time.DateOnly, date); err == nil {
@@ -165,10 +168,10 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 	const columns, postersPerColumn = 4, 5
 	var posters []string
 	for _, work := range featured {
-		if work.Poster == "" || slices.Contains(posters, work.Poster) {
+		if work.wallPoster == "" || slices.Contains(posters, work.wallPoster) {
 			continue
 		}
-		posters = append(posters, work.Poster)
+		posters = append(posters, work.wallPoster)
 		if len(posters) == columns*postersPerColumn {
 			break
 		}
