@@ -208,6 +208,71 @@ func TestMPPreviewReturnsReadySitesWithoutFilteringEpisodes(t *testing.T) {
 	}
 }
 
+func TestMPPreviewQuickEmptyCanBeRecheckedExactly(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var calls []string
+	var callsMu sync.Mutex
+	mpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callsMu.Lock()
+		calls = append(calls, r.URL.Path)
+		callsMu.Unlock()
+		if r.URL.Query().Get("sites") != "2" || r.URL.Query().Has("episode") {
+			t.Errorf("unexpected search scope: %s", r.URL)
+		}
+		switch r.URL.Path {
+		case "/api/v1/search/title":
+			if r.URL.Query().Get("keyword") == "疾风劲草" {
+				_, _ = w.Write([]byte(`{"success":false,"message":"未搜索到任何资源"}`))
+			} else {
+				_, _ = w.Write([]byte(`{"success":false,"message":"站点暂不可用"}`))
+			}
+		case "/api/v1/search/media/300451":
+			_, _ = w.Write([]byte(`{"data":[{"torrent_info":{"title":"精确搜索结果"}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mpSrv.Close()
+	mp := newMPManager(db, time.Now)
+	if err := mp.SaveConfig(context.Background(), mpConfigPatch{URL: mpSrv.URL, APIKey: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithAll(db, time.Now, nil, nil, "", mp)
+	for _, tc := range []struct {
+		body  string
+		paths string
+		empty bool
+	}{
+		{`{"tmdbid":300451,"season":1,"title":"疾风劲草","sites":[2]}`, "/api/v1/search/title", true},
+		{`{"tmdbid":300451,"season":1,"title":"疾风劲草","sites":[2],"exact":true}`, "/api/v1/search/media/300451", false},
+		{`{"tmdbid":300451,"season":1,"title":"临时错误样本","sites":[2]}`, "/api/v1/search/title,/api/v1/search/media/300451", false},
+	} {
+		callsMu.Lock()
+		calls = nil
+		callsMu.Unlock()
+		req := httptest.NewRequest(http.MethodPost, "/api/mp/subscribe/preview-search", strings.NewReader(tc.body))
+		req.Header.Set("X-Juhou-Action", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		var batch struct {
+			QuickEmpty bool                          `json:"quick_empty"`
+			Results    []moviepilot.TorrentSearchHit `json:"results"`
+		}
+		callsMu.Lock()
+		callsForSearch := strings.Join(calls, ",")
+		callsMu.Unlock()
+		if err := json.Unmarshal(w.Body.Bytes(), &batch); err != nil || w.Code != http.StatusOK ||
+			batch.QuickEmpty != tc.empty || (len(batch.Results) == 0) != tc.empty ||
+			callsForSearch != tc.paths {
+			t.Errorf("unexpected quick search: %s → calls %s, status %d, body %s", tc.body, callsForSearch, w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestTitleFallbackDetailStatusAndUpdate(t *testing.T) {
 	db, err := openDB(filepath.Join(t.TempDir(), "mp-detail.db"))
 	if err != nil {

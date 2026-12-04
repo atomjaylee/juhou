@@ -5402,6 +5402,10 @@ html[data-theme="dark"] .toast {
   background: #FCF0EA;
 }
 
+.mp-presub-exact-retry {
+  margin-inline-start: 7px;
+}
+
 .mp-presub-toolbar {
   display: flex;
   align-items: center;

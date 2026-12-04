@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,16 +14,19 @@ import (
 )
 
 type mpPreviewRequest struct {
-	TMDBID int64 `json:"tmdbid"`
-	Movie  bool  `json:"movie"`
-	Season int   `json:"season"`
-	Sites  []int `json:"sites"`
+	TMDBID int64  `json:"tmdbid"`
+	Movie  bool   `json:"movie"`
+	Season int    `json:"season"`
+	Sites  []int  `json:"sites"`
+	Title  string `json:"title"`
+	Exact  bool   `json:"exact"`
 }
 
 type mpPreviewBatch struct {
-	SiteID  int                           `json:"site_id"`
-	Results []moviepilot.TorrentSearchHit `json:"results,omitempty"`
-	Failed  bool                          `json:"failed,omitempty"`
+	SiteID     int                           `json:"site_id"`
+	Results    []moviepilot.TorrentSearchHit `json:"results,omitempty"`
+	Failed     bool                          `json:"failed,omitempty"`
+	QuickEmpty bool                          `json:"quick_empty,omitempty"`
 }
 
 func (m *mpManager) previewSearch(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +96,8 @@ func (m *mpManager) previewSearch(w http.ResponseWriter, r *http.Request) {
 	waves := (len(sites) + parallelSites - 1) / parallelSites
 	siteTimeout := mpTorrentSearchTimeout / time.Duration(waves)
 	mediaID := strconv.FormatInt(request.TMDBID, 10)
+	title := strings.TrimSpace(request.Title)
+	quickSearch := len(sites) == 1 && !request.Movie && !request.Exact && title != ""
 	for range min(parallelSites, len(sites)) {
 		workers.Go(func() {
 			for site := range queue {
@@ -100,6 +106,16 @@ func (m *mpManager) previewSearch(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				siteCtx, stop := context.WithTimeout(ctx, siteTimeout)
+				if quickSearch {
+					probeCtx, stopProbe := context.WithTimeout(siteCtx, 2*time.Second)
+					empty := client.TitleSearchEmpty(probeCtx, title, site)
+					stopProbe()
+					if empty {
+						stop()
+						results <- mpPreviewBatch{SiteID: site, QuickEmpty: true}
+						continue
+					}
+				}
 				hits, err := client.SearchMediaTorrents(siteCtx, "themoviedb", mediaID, request.Movie, request.Season, []int{site})
 				stop()
 				results <- mpPreviewBatch{SiteID: site, Results: hits, Failed: err != nil}

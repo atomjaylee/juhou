@@ -1430,6 +1430,32 @@ func (c *Client) SearchMediaTorrents(ctx context.Context, mediaSource, mediaID s
 	return c.searchTorrents(ctx, mediaSource, mediaID, mediaType, season, 0, siteIDs)
 }
 
+// TitleSearchEmpty reports a confirmed empty search for a TV title at one site.
+// An error or an unfamiliar response leaves the caller free to search by media ID.
+func (c *Client) TitleSearchEmpty(ctx context.Context, title string, siteID int) bool {
+	q := url.Values{
+		"keyword": {title},
+		"mtype":   {"电视剧"},
+		"page":    {"0"},
+		"sites":   {strconv.Itoa(siteID)},
+	}
+	status, data, _, err := c.doJSON(ctx, http.MethodGet, "/api/v1/search/title?"+q.Encode(), nil)
+	if err != nil || status != http.StatusOK {
+		return false
+	}
+	if bytes.Equal(bytes.TrimSpace(data), []byte("[]")) {
+		return true
+	}
+	var response apiEnvelope
+	if err := json.Unmarshal(data, &response); err != nil {
+		return false
+	}
+	if !response.Success {
+		return strings.TrimSpace(response.Message) == "未搜索到任何资源"
+	}
+	return bytes.Equal(bytes.TrimSpace(response.Data), []byte("[]"))
+}
+
 func (c *Client) searchTorrents(ctx context.Context, mediaSource, mediaID, mediaType string, season, episode int, siteIDs []int) ([]TorrentSearchHit, error) {
 	mediaID = strings.TrimSpace(mediaID)
 	if mediaID == "" {

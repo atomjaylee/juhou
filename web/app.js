@@ -2894,6 +2894,7 @@
     box.className = 'mp-presub-state ' + kind;
     box.textContent = text;
     mpPreSubSearchResults.append(box);
+    return box;
   }
 
   function applyTorrentSpecsToPreSub(item) {
@@ -3184,7 +3185,7 @@
     mpPreSubSearchProgress.hidden = !text;
   }
 
-  async function runMPPreSubSearch() {
+  async function runMPPreSubSearch({exact = false} = {}) {
     if (!mpPreSubState) return;
     const {work, selectedSites: chosenSites} = mpPreSubState;
     if (chosenSites.length === 0) {
@@ -3205,15 +3206,18 @@
     let reader;
     let completed = 0;
     let failed = 0;
+    let quickEmpty = false;
     try {
       const resp = await fetch('/api/mp/subscribe/preview-search', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-Juhou-Action': '1'},
         body: JSON.stringify({
           tmdbid: Number(work.tmdbId || 0),
+          title: work.title || '',
           movie: work.kind === 'movie',
           season: Number(work.season || 0),
           sites: chosenSites,
+          exact,
         }),
         signal: controller.signal,
       });
@@ -3235,6 +3239,7 @@
           const batch = JSON.parse(line);
           completed++;
           if (batch.failed) failed++;
+          if (batch.quick_empty) quickEmpty = true;
           if (batch.results?.length) {
             hits.push(...batch.results);
             if (refreshResults) refreshResults();
@@ -3248,6 +3253,14 @@
       if (!hits.length) {
         if (failed === completed) {
           renderMPPreSubSearchMessage('is-error', '所选站点暂时无法返回结果，请稍后重试。');
+        } else if (quickEmpty) {
+          const box = renderMPPreSubSearchMessage('is-empty', '按片名没搜到参考资源，可以直接订阅。');
+          const retry = document.createElement('button');
+          retry.type = 'button';
+          retry.className = 'btn btn--sm mp-presub-exact-retry';
+          retry.textContent = '精确再搜';
+          retry.addEventListener('click', () => void runMPPreSubSearch({exact: true}));
+          box?.append(retry);
         } else {
           renderMPPreSubSearchMessage('is-empty', '已完成的站点暂无参考资源，可直接设置订阅规则。');
         }
