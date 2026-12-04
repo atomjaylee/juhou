@@ -117,6 +117,15 @@ html[data-theme="dark"] .actor-page {
   gap: 14px;
 }
 
+html[data-actor-embedded] .actor-nav {
+  display: none;
+}
+
+html[data-actor-embedded] .actor-hero {
+  min-height: clamp(240px, 46svh, 365px);
+  padding-top: 30px;
+}
+
 .actor-back,
 .actor-brand {
   display: inline-flex;

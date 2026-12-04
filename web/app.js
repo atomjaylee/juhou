@@ -820,6 +820,9 @@
   const modalClose = document.getElementById('modal-close');
   const modalDone = document.getElementById('modal-done');
   const modalToast = document.getElementById('modal-toast');
+  const actorModal = document.getElementById('actor-modal');
+  const actorModalFrame = document.getElementById('actor-modal-frame');
+  const actorModalClose = document.getElementById('actor-modal-close');
 
   function buildEmbyPlayURL(itemId) {
     const main = document.querySelector('.page-main');
@@ -4187,6 +4190,29 @@
     });
   }
 
+  if (actorModal) {
+    modalCast.addEventListener('click', (e) => {
+      const link = e.target.closest('.dialog-cast-link');
+      if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey ||
+        !window.matchMedia('(min-width: 900px) and (hover: hover)').matches) return;
+      e.preventDefault();
+      actorModalFrame.src = link.href;
+      actorModal.showModal();
+    });
+    actorModalClose.addEventListener('click', () => actorModal.close());
+    actorModal.addEventListener('click', (e) => {
+      if (e.target === actorModal) actorModal.close();
+    });
+    actorModal.addEventListener('close', () => actorModalFrame.removeAttribute('src'));
+    actorModalFrame.addEventListener('load', () => {
+      actorModalFrame.contentDocument?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !actorModal.open) return;
+        e.preventDefault();
+        actorModal.close();
+      });
+    });
+  }
+
   if (dialog) {
 
     modalCast.addEventListener('scroll', syncModalCastFade, {passive: true});
@@ -5255,6 +5281,7 @@
 
   // Keyboard shortcuts: Cmd/Ctrl+K opens global search, "/" focuses local filter, Left/Right steps days, "T" jumps to today
   document.addEventListener('keydown', (e) => {
+    if (actorModal?.open) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       if (cmdDialog?.open) cmdDialog.close();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <title>追光 · {{if .Name}}{{.Name}}{{else}}演员详情{{end}}</title>
-  <script>(function(){try{var s=localStorage.getItem('juhou_theme');if(s==='dark'||(s!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.dataset.theme='dark';}}catch(e){}})();</script>
+  <script>(function(){if(self!==top){document.documentElement.dataset.actorEmbedded='';}try{var s=localStorage.getItem('juhou_theme');if(s==='dark'||(s!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.dataset.theme='dark';}}catch(e){}})();</script>
   <link rel="icon" href="{{asset "/drama-mark.svg"}}">
   <link rel="stylesheet" href="{{asset "/style.css"}}">
   <link rel="stylesheet" href="{{asset "/showtime.css"}}">
@@ -67,7 +67,7 @@
         <li>
           {{if .Date}}<time class="actor-date" datetime="{{.Date}}"><strong>{{.Year}}</strong><span>{{.Month}}</span></time>
           {{else}}<div class="actor-date"><strong>{{.Year}}</strong></div>{{end}}
-          <a class="actor-work" href="{{.URL}}">
+          <a class="actor-work" href="{{.URL}}" target="_top">
             {{if .Poster}}<img class="actor-work-poster" src="{{.Poster}}" alt="" width="58" height="87" loading="lazy" decoding="async">{{end}}
             <div class="actor-work-info">
               <h3>{{.Title}}</h3>
