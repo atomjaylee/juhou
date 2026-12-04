@@ -8,34 +8,30 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atomjaylee/juhou/internal/fanart"
 	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
 type settingsService struct {
 	config *configStore
 	tmdb   *tmdb.Client
-	fanart *fanart.Client
 	tasks  refreshTasks
 	mp     *mpManager
 	em     *embyManager
 }
 
 type settingsViewState struct {
-	ConfigPath       string
-	TMDBConfigured   bool
-	TMDBSource       string
-	TMDBTokenMask    string
-	FanartConfigured bool
-	FanartSaved      bool
-	MPSource         string
-	MPUsername       string
-	MPHasAPIKey      bool
-	MPHasPassword    bool
-	EmbySource       string
-	EmbyHasAPIKey    bool
-	AuthEnabled      bool
-	AuthSource       string
+	ConfigPath     string
+	TMDBConfigured bool
+	TMDBSource     string
+	TMDBTokenMask  string
+	MPSource       string
+	MPUsername     string
+	MPHasAPIKey    bool
+	MPHasPassword  bool
+	EmbySource     string
+	EmbyHasAPIKey  bool
+	AuthEnabled    bool
+	AuthSource     string
 }
 
 func maskSecret(s string) string {
@@ -68,9 +64,7 @@ func (s *settingsService) viewState(ctx context.Context) settingsViewState {
 	}
 	if s.config != nil {
 		st.ConfigPath = s.config.Path()
-		st.FanartSaved = s.config.Snapshot().Fanart.ClientKey != ""
 	}
-	st.FanartConfigured = s.config.EffectiveFanartKeys().Configured()
 	if tok, src := s.currentTMDB(); tok != "" {
 		st.TMDBConfigured = true
 		st.TMDBSource = src
@@ -132,11 +126,10 @@ func registerSettingsRoutes(mux *http.ServeMux, svc *settingsService) {
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		st := svc.viewState(r.Context())
 		writeJSON(w, http.StatusOK, map[string]any{
-			"config_path":       st.ConfigPath,
-			"tmdb_configured":   st.TMDBConfigured,
-			"tmdb_source":       st.TMDBSource,
-			"tmdb_token_mask":   st.TMDBTokenMask,
-			"fanart_configured": st.FanartConfigured,
+			"config_path":     st.ConfigPath,
+			"tmdb_configured": st.TMDBConfigured,
+			"tmdb_source":     st.TMDBSource,
+			"tmdb_token_mask": st.TMDBTokenMask,
 		})
 	})
 
@@ -230,47 +223,6 @@ func registerSettingsRoutes(mux *http.ServeMux, svc *settingsService) {
 		})
 	})))
 
-	mux.Handle("POST /api/settings/fanart", csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Juhou-Action") != "1" {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "请求缺少操作标记"})
-			return
-		}
-		var body struct {
-			ClientKey string `json:"client_key"`
-			Clear     bool   `json:"clear"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式无效"})
-			return
-		}
-		if svc.config == nil || svc.fanart == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "Fanart.tv 配置未就绪"})
-			return
-		}
-		key := strings.TrimSpace(body.ClientKey)
-		if body.Clear {
-			key = ""
-		} else {
-			if key == "" {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请填写 Fanart.tv 个人 API Key"})
-				return
-			}
-			keys := svc.config.EffectiveFanartKeys()
-			keys.Personal = key
-			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-			defer cancel()
-			if err := svc.fanart.Validate(ctx, keys); err != nil {
-				writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-				return
-			}
-		}
-		if err := svc.config.Update(func(c *appConfig) { c.Fanart.ClientKey = key }); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "写入 Fanart.tv 配置失败"})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": svc.config.EffectiveFanartKeys().Configured()})
-	})))
-
 	mux.Handle("POST /api/settings/auth", csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Password string `json:"password"`
@@ -332,8 +284,6 @@ func buildSettingsView(ctx context.Context, svc *settingsService, mpState mpView
 		view.TMDBConfigured = st.TMDBConfigured
 		view.TMDBSource = st.TMDBSource
 		view.TMDBTokenMask = st.TMDBTokenMask
-		view.FanartConfigured = st.FanartConfigured
-		view.FanartSaved = st.FanartSaved
 		view.MPSource = st.MPSource
 		view.MPUsername = st.MPUsername
 		view.EmbySource = st.EmbySource

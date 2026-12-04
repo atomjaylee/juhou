@@ -4823,31 +4823,6 @@
       return;
     }
 
-    const fanartForm = e.target.closest('#fanart-setup-form');
-    if (fanartForm) {
-      e.preventDefault();
-      const clear = e.submitter?.value === 'clear';
-      const feedback = fanartForm.querySelector('#fanart-setup-feedback');
-      const buttons = fanartForm.querySelectorAll('button');
-      buttons.forEach(button => { button.disabled = true; });
-      feedback.hidden = false;
-      feedback.className = 'mp-setup-feedback';
-      feedback.textContent = clear ? '正在清除密钥…' : '正在验证 Fanart.tv 密钥…';
-      try {
-        const clientKey = fanartForm.querySelector('#fanart-key-input').value.trim();
-        const {ok, data} = await postMPJSON('/api/settings/fanart', {client_key: clientKey, clear});
-        if (!ok) throw new Error(data.error || '保存失败');
-        showToast(clear ? '已清除 Fanart.tv 个人密钥' : 'Fanart.tv 海报已启用');
-        await navigateTo(location.href, false);
-      } catch (err) {
-        feedback.className = 'mp-setup-feedback is-error';
-        feedback.textContent = err.message || 'Fanart.tv 保存失败';
-      } finally {
-        buttons.forEach(button => { button.disabled = false; });
-      }
-      return;
-    }
-
     const embyForm = e.target.closest('#emby-setup-form');
     if (embyForm) {
       e.preventDefault();

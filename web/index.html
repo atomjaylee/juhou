@@ -317,27 +317,6 @@
           </form>
         </section>
 
-        <section class="mp-setup-card" id="fanart-setup-panel" aria-label="Fanart.tv 电影海报设置">
-          <div class="mp-setup-head">
-            <div>
-              <h2>Fanart.tv 电影海报</h2>
-              <p>优先使用 Fanart.tv 海报，其次使用 TMDB。<a href="https://fanart.tv/get-an-api-key/" target="_blank" rel="noopener">获取个人 API Key ↗</a></p>
-            </div>
-            <span class="settings-source-tag">{{if .FanartConfigured}}已配置{{else}}未配置{{end}}</span>
-          </div>
-          <form class="mp-setup-form" id="fanart-setup-form">
-            <label class="mp-field">
-              <span>个人 API Key</span>
-              <input type="password" id="fanart-key-input" autocomplete="off" placeholder="{{if .FanartSaved}}输入新密钥将覆盖已保存的密钥{{else}}粘贴 Fanart.tv 个人 API Key{{end}}">
-            </label>
-            <div class="mp-form-actions">
-              <button class="btn btn--primary btn--sm" type="submit" value="save">验证并保存</button>
-              {{if .FanartSaved}}<button class="mp-disconnect-btn" type="submit" value="clear">清除密钥</button>{{end}}
-            </div>
-            <p class="mp-setup-feedback" id="fanart-setup-feedback" role="status" hidden></p>
-          </form>
-        </section>
-
         <section class="mp-setup-card" id="mp-setup-panel" aria-label="MoviePilot v3 连接设置">
           <div class="mp-setup-head">
             <div>
@@ -953,8 +932,6 @@
 {{define "premiere-times"}}{{if .PremiereTimes}}<ul class="premiere-times" aria-label="平台公布的首播时间（北京时间）">{{range .PremiereTimes}}<li><a href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{.Name}}公布：北京时间 {{.Date}} 首播"><img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="14" height="14"><span>{{.Date}} 首播</span></a></li>{{end}}</ul>{{end}}{{end}}
 {{define "film-market-line"}}{{with .MoviePlatformLogos}}<span class="logos">{{range .}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}" title="{{.Name}}" width="17" height="17">{{end}}</span>{{end}}<span>{{.FilmAccessLabel}}</span>{{end}}
 {{define "film-card"}}
-{{$poster := moviePoster .Poster .TMDBID false}}
-{{$thumb := moviePoster .Poster .TMDBID true}}
 <li class="card film-card"{{if .Followed}} data-followed="1"{{end}}{{if .MPSubscribed}} data-mp-subscribed="1"{{end}}{{if .MPBestVersion}} data-mp-best="1"{{end}}{{if .EmbyInLibrary}} data-emby-in-library="1"{{end}}
   data-kind="movie"
   data-key="{{.WorkKey}}"
@@ -965,7 +942,7 @@
   data-release-day="{{.ReleaseDay}}"
   data-page="{{if .VerifiedPage}}{{.VerifiedPage}}{{else}}{{.Page}}{{end}}"
   data-tmdb="{{.TMDBURL}}"
-  data-poster="{{$poster}}"
+  data-poster="{{img .Poster}}"
   data-backdrop="{{img .Backdrop}}"
   data-rating="{{.RatingText}}"
   data-year="{{if .Year}}{{.Year}}{{end}}"
@@ -991,8 +968,8 @@
   data-date="{{.Date}}"
   data-platforms="{{range $i, $p := .Platforms}}{{if $i}} / {{end}}{{$p.Name}}{{end}}">
   <div class="card-picture-wrap">
-    {{if .Page}}<a class="card-link card-picture{{if $thumb}} is-loading{{end}}" href="{{if .VerifiedPage}}{{.VerifiedPage}}{{else}}{{.Page}}{{end}}" target="_blank" rel="noopener" aria-label="{{if .ShowInfo}}查看《{{.Title}}》场次{{else if .VerifiedPage}}打开《{{.Title}}》爱奇艺正片{{else if .Digital}}查看《{{.Title}}》数字发行记录{{else}}查看《{{.Title}}》平台档期{{end}}">{{else}}<div class="card-link card-picture{{if $thumb}} is-loading{{end}}">{{end}}
-      <span class="placeholder" aria-hidden="true">{{.Title}}</span>{{if $thumb}}<img src="{{$thumb}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{img .Fallback}}"{{end}} alt="" loading="lazy" decoding="async" width="420" height="630">{{end}}
+    {{if .Page}}<a class="card-link card-picture{{if .Poster}} is-loading{{end}}" href="{{if .VerifiedPage}}{{.VerifiedPage}}{{else}}{{.Page}}{{end}}" target="_blank" rel="noopener" aria-label="{{if .ShowInfo}}查看《{{.Title}}》场次{{else if .VerifiedPage}}打开《{{.Title}}》爱奇艺正片{{else if .Digital}}查看《{{.Title}}》数字发行记录{{else}}查看《{{.Title}}》平台档期{{end}}">{{else}}<div class="card-link card-picture{{if .Poster}} is-loading{{end}}">{{end}}
+      <span class="placeholder" aria-hidden="true">{{.Title}}</span>{{if .Poster}}<img src="{{thumb .Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{img .Fallback}}"{{end}} alt="" loading="lazy" decoding="async" width="420" height="630">{{end}}
       <span class="card-badges">
         {{if .EmbyInLibrary}}<span class="film-pill is-library"><i></i>已入库</span>
         {{else if and .MPSubscribed .MPBestVersion}}<span class="film-pill is-wash"><i></i>洗版中</span>

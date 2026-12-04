@@ -49,7 +49,7 @@ func actorReturnURL(raw string) string {
 	return path.RequestURI()
 }
 
-func actorPageHandler(client *tmdb.Client, webDir string, em *embyManager, config *configStore) http.HandlerFunc {
+func actorPageHandler(client *tmdb.Client, webDir string, em *embyManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
 		if err != nil || id < 1 {
@@ -63,11 +63,11 @@ func actorPageHandler(client *tmdb.Client, webDir string, em *embyManager, confi
 		} else if profile, err := client.Person(r.Context(), id); err != nil {
 			status, view.Error = http.StatusBadGateway, "暂时无法读取演员资料，请稍后再试。"
 		} else {
-			view = buildActorView(profile, view.BackURL, em.State(r.Context()).Index, config.EffectiveFanartKeys().Configured())
+			view = buildActorView(profile, view.BackURL, em.State(r.Context()).Index)
 		}
 		tpl := actorTemplate
 		if webDir != "" {
-			tpl, err = template.New("actor.html").Funcs(makeHomeFuncs(webDir, config)).ParseFiles(filepath.Join(webDir, "actor.html"))
+			tpl, err = template.New("actor.html").Funcs(makeHomeFuncs(webDir)).ParseFiles(filepath.Join(webDir, "actor.html"))
 			if err != nil {
 				http.Error(w, "actor page unavailable", http.StatusInternalServerError)
 				return
@@ -80,7 +80,7 @@ func actorPageHandler(client *tmdb.Client, webDir string, em *embyManager, confi
 	}
 }
 
-func buildActorView(profile tmdb.PersonProfile, backURL string, library *embyIndex, fanartEnabled bool) actorView {
+func buildActorView(profile tmdb.PersonProfile, backURL string, library *embyIndex) actorView {
 	view := actorView{
 		Name:      profile.Name,
 		Portrait:  posterProxyURL(profile.PortraitURL(), false),
@@ -146,13 +146,6 @@ func buildActorView(profile tmdb.PersonProfile, backURL string, library *embyInd
 				Fallback: posterProxyURL(poster, false),
 			},
 			popularity: credit.Popularity,
-		}
-		if isMovie && fanartEnabled {
-			work.Poster = fanartMovieURL(credit.ID, work.Poster)
-			if poster != "" {
-				work.wallPoster.Original = fanartMovieURL(credit.ID, work.wallPoster.Original)
-				work.wallPoster.Fallback = fanartMovieURL(credit.ID, work.wallPoster.Fallback)
-			}
 		}
 		if library != nil {
 			_, work.InLibrary = library.byTMDB[embyItemKey{tmdbID: credit.ID, isMovie: isMovie}]

@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
-	"github.com/atomjaylee/juhou/internal/fanart"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
 	"github.com/atomjaylee/juhou/internal/mango"
 	"github.com/atomjaylee/juhou/internal/maoyan"
@@ -80,18 +79,11 @@ func versionedAssetURL(webDir, assetPath string) string {
 	return assetPath
 }
 
-func makeHomeFuncs(webDir string, config *configStore) template.FuncMap {
+func makeHomeFuncs(webDir string) template.FuncMap {
 	return template.FuncMap{
 		"thumb": func(raw string) string { return posterProxyURL(raw, true) },
 		"img":   func(raw string) string { return posterProxyURL(raw, false) },
 		"asset": func(p string) string { return versionedAssetURL(webDir, p) },
-		"moviePoster": func(raw string, id int64, thumb bool) string {
-			poster := posterProxyURL(raw, thumb)
-			if config.EffectiveFanartKeys().Configured() {
-				return fanartMovieURL(id, poster)
-			}
-			return poster
-		},
 		"castJSON": func(c card) (string, error) {
 			data, err := json.Marshal(c.detailCast())
 			return string(data), err
@@ -99,7 +91,7 @@ func makeHomeFuncs(webDir string, config *configStore) template.FuncMap {
 	}
 }
 
-var homeFuncs = makeHomeFuncs("", nil)
+var homeFuncs = makeHomeFuncs("")
 var home = template.Must(template.New("index.html").Funcs(homeFuncs).ParseFS(assets, "web/index.html"))
 
 const (
@@ -538,11 +530,6 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	if settings == nil {
 		settings = &settingsService{tasks: tasks, mp: mp, em: em}
 	}
-	if settings.fanart == nil {
-		settings.fanart = fanart.NewClient(nil)
-	}
-	tmplFuncs := makeHomeFuncs(webDir, settings.config)
-	homeTemplate := template.Must(home.Clone()).Funcs(tmplFuncs)
 	var static fs.FS
 	if webDir != "" {
 		static = os.DirFS(webDir)
@@ -574,9 +561,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 		}
 	}
 	if posters != nil {
-		mux.HandleFunc("GET /img", func(w http.ResponseWriter, r *http.Request) {
-			posters.serve(w, r, settings)
-		})
+		mux.Handle("GET /img", posters)
 	}
 	mux.Handle("GET /prefs", prefsHandler(db, now))
 	mux.Handle("POST /prefs", prefsHandler(db, now))
@@ -587,10 +572,10 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?view=settings", http.StatusFound)
 	})
-	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em, settings.tmdb, settings.config))
+	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em, settings.tmdb))
 	mux.HandleFunc("GET /api/movie/{id}/cast", movieCastHandler(settings.tmdb))
 	mux.HandleFunc("GET /api/tv/{id}/season/{season}/details", tvSeasonDetailsHandler(settings.tmdb, now))
-	mux.HandleFunc("GET /actors/{id}", actorPageHandler(settings.tmdb, webDir, em, settings.config))
+	mux.HandleFunc("GET /actors/{id}", actorPageHandler(settings.tmdb, webDir, em))
 	mux.HandleFunc("GET /api/tv/{id}/missing-episodes", actorEpisodeCheckHandler(settings.tmdb, em, now))
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))
 	mux.Handle("POST /refresh", refreshHandler(tasks, now))
@@ -780,9 +765,9 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			applyUserPrefs(&view, prefs)
 		}
 		applyPanSearchURL(&view, "")
-		tmpl := homeTemplate
+		tmpl := home
 		if webDir != "" {
-			parsed, err := template.New("index.html").Funcs(tmplFuncs).ParseFiles(filepath.Join(webDir, "index.html"))
+			parsed, err := template.New("index.html").Funcs(makeHomeFuncs(webDir)).ParseFiles(filepath.Join(webDir, "index.html"))
 			if err != nil {
 				log.Printf("parse dev template: %v", err)
 				http.Error(w, "template error", http.StatusInternalServerError)
