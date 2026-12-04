@@ -553,7 +553,10 @@
             </div>
           </div>
           <button class="dialog-close" type="button" id="modal-close" aria-label="关闭详情">✕</button>
-          <ul class="dialog-cast" id="modal-cast" aria-label="主演名单" tabindex="0" hidden></ul>
+          <div class="dialog-cast-strip" id="modal-cast-strip" hidden>
+            <ul class="dialog-cast" id="modal-cast" aria-label="主演名单" tabindex="0"></ul>
+            <button class="dialog-cast-next" id="modal-cast-next" type="button" aria-controls="modal-cast" aria-label="向右查看更多演员" hidden><span aria-hidden="true">›</span></button>
+          </div>
         </header>
         <div class="dialog-content" id="modal-content">
           <p class="dialog-overview" id="modal-overview" hidden></p>

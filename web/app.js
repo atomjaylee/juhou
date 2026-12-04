@@ -805,7 +805,9 @@
   const modalOverview = document.getElementById('modal-overview');
   const modalSchedule = document.getElementById('modal-schedule');
   const modalExtra = document.getElementById('modal-extra');
+  const modalCastStrip = document.getElementById('modal-cast-strip');
   const modalCast = document.getElementById('modal-cast');
+  const modalCastNext = document.getElementById('modal-cast-next');
   const modalActions = document.getElementById('modal-actions');
   const modalFooterActions = document.getElementById('modal-footer-actions');
   const modalCopyFull = document.getElementById('modal-copy-full');
@@ -3799,6 +3801,15 @@
     }
   }
 
+  function syncModalCastNext() {
+    modalCastStrip.classList.toggle('has-overflow', modalCast.scrollWidth > modalCastStrip.clientWidth + 1);
+    const hasMore = modalCast.clientWidth > 0 && modalCast.scrollWidth - modalCast.clientWidth - modalCast.scrollLeft > 1;
+    if (!hasMore && document.activeElement === modalCastNext) {
+      modalCast.focus({preventScroll: true});
+    }
+    modalCastNext.hidden = !hasMore;
+  }
+
   function renderModalCast(actors) {
     const cards = actors.map((actor) => {
       const item = document.createElement('li');
@@ -3822,7 +3833,9 @@
       return item;
     });
     modalCast.replaceChildren(...cards);
-    modalCast.hidden = cards.length === 0;
+    modalCastStrip.hidden = cards.length === 0;
+    modalCast.scrollLeft = 0;
+    syncModalCastNext();
   }
 
   async function loadModalMovieCast(work) {
@@ -3834,7 +3847,6 @@
       const cast = await response.json();
       if (dialog.open && activeWork === work && Array.isArray(cast) && cast.length) {
         renderModalCast(cast);
-        modalCast.scrollLeft = 0;
       }
     } catch {
       // Keep the locally available cast if TMDB is unavailable.
@@ -3974,6 +3986,7 @@
     dialog.showModal();
     modalScroll.scrollTop = 0;
     modalCast.scrollLeft = 0;
+    syncModalCastNext();
     modalTitle.focus({preventScroll: true});
     if (!isDrama) void loadModalMovieCast(work);
 
@@ -4166,6 +4179,12 @@
   }
 
   if (dialog) {
+
+    modalCast.addEventListener('scroll', syncModalCastNext, {passive: true});
+    window.addEventListener('resize', syncModalCastNext);
+    modalCastNext.addEventListener('click', () => {
+      modalCast.scrollBy({left: modalCast.clientWidth * .85, behavior: 'smooth'});
+    });
 
     modalClose?.addEventListener('click', () => dialog.close());
     modalDone?.addEventListener('click', () => dialog.close());
