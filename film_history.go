@@ -11,6 +11,58 @@ import (
 
 const movieLookback = 14
 
+var overseasMoviePlatformLogos = map[string]string{
+	"Netflix":     "/logos/netflix.png",
+	"Apple TV+":   "/logos/apple-tv-plus.png",
+	"Disney+":     "/logos/disney-plus.png",
+	"Prime Video": "/logos/prime-video.png",
+	"Max":         "/logos/max.png",
+	"Hulu":        "/logos/hulu.png",
+	"Paramount+":  "/logos/paramount-plus.png",
+	"Peacock":     "/logos/peacock.png",
+}
+
+type moviePlatformLogo struct {
+	Name string `json:"name"`
+	Logo string `json:"logo"`
+}
+
+func (c card) MoviePlatformLogos() []moviePlatformLogo {
+	if !c.Movie || (c.Region != "OVERSEAS" && c.Region != "US") {
+		return nil
+	}
+	var logos []moviePlatformLogo
+	for _, p := range c.Platforms {
+		if p.Logo != "" {
+			logos = append(logos, moviePlatformLogo{Name: p.Name, Logo: p.Logo})
+		}
+	}
+	return logos
+}
+
+func (c card) FilmAccessLabel() string {
+	if c.Region == "US" {
+		if c.FilmAccess != "" {
+			return "美区 · " + c.FilmAccess
+		}
+		return "美区 · 官方排期"
+	}
+	const streaming = "海外流媒体"
+	if !strings.HasPrefix(c.FilmAccess, streaming+" · ") || len(c.Platforms) == 0 {
+		return c.FilmAccess
+	}
+	var unmarked []string
+	for _, p := range c.Platforms {
+		if p.Logo == "" {
+			unmarked = append(unmarked, p.Name)
+		}
+	}
+	if len(unmarked) == 0 {
+		return streaming
+	}
+	return streaming + " · " + strings.Join(unmarked, " / ")
+}
+
 // Carry forward the most recent known schedule for films that dropped out of
 // the upcoming feed. A vanished future listing is not evidence of a release.
 func rememberMovieSchedules(current []catalog.Item, previous snapshot, now time.Time) []catalog.Item {
@@ -129,20 +181,22 @@ func buildStreamingWithOverseas(snapshots []snapshot, digital, overseasDigital s
 		if day.IsZero() || day.Format(time.DateOnly) < oldest {
 			continue
 		}
+		platforms := item.Platforms
+		if len(platforms) == 0 {
+			if names, ok := strings.CutPrefix(item.FilmAccess, "海外流媒体 · "); ok {
+				platforms = strings.Split(names, " / ")
+			}
+		}
 		c := card{
 			Item:         item,
 			TMDBURL:      item.Page,
 			Digital:      true,
 			Overseas:     true,
 			RegionLabel:  "海外数字发行",
-			NetworkLabel: strings.Join(item.Platforms, " / "),
+			NetworkLabel: strings.Join(platforms, " / "),
 		}
-		for _, p := range item.Platforms {
-			logo := ""
-			if p == "Netflix" {
-				logo = "/logos/netflix.png"
-			}
-			c.Platforms = append(c.Platforms, platformEntry{ID: strings.ToLower(p), Name: p, Logo: logo, Date: item.Date})
+		for _, p := range platforms {
+			c.Platforms = append(c.Platforms, platformEntry{ID: strings.ToLower(p), Name: p, Logo: overseasMoviePlatformLogos[p], Date: item.Date})
 		}
 		enrichCardMeta(&c)
 		idx := slices.IndexFunc(dates, func(g dateGroup) bool { return g.Day.Equal(day) })

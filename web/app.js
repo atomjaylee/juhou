@@ -1536,9 +1536,13 @@
     return true;
   }
 
+  function collectCardLogos(card) {
+    const images = card?.querySelectorAll('.card-meta .logos img, .market-label .mini-logo, .film-platform-line .logos img');
+    return Array.from(images || [], image => image.cloneNode());
+  }
+
   function workFromCard(card) {
     const gridImgSrc = card.querySelector('.card-picture > img')?.currentSrc || card.querySelector('.card-picture > img')?.getAttribute('src') || '';
-    const logos = Array.from(card.querySelectorAll('.card-meta .logos img, .market-label .mini-logo')).map((el) => el.cloneNode());
     return {
       key: card.dataset.key || '',
       tmdbId: Number(card.dataset.tmdbId || 0),
@@ -1585,7 +1589,7 @@
       embyRemaining: Number(card.dataset.embyRemaining || 0),
       embyResolution: card.dataset.embyRes || '',
       embyHasZhSub: card.dataset.embyZh === '1',
-      logos,
+      logos: collectCardLogos(card),
     };
   }
 
@@ -4045,6 +4049,7 @@
     modalBadges.replaceChildren();
 
     renderDetailPlatform(work, modalPlatform);
+    modalPlatform.classList.toggle('movie-platform-logos', !isDrama && work.logos?.length > 1);
 
     modalTitle.textContent = work.title;
     if (modalCopyFull) modalCopyFull.hidden = !work.title;
@@ -4985,6 +4990,15 @@
 
   function buildCmdWork(sr) {
     const matchedCard = sr.key ? document.querySelector(`.card[data-key="${CSS.escape(sr.key)}"]`) : null;
+    const logos = collectCardLogos(matchedCard);
+    if (!logos.length) {
+      for (const mark of sr.platform_logos || []) {
+        const image = document.createElement('img');
+        image.src = mark.logo;
+        image.alt = image.title = mark.name;
+        logos.push(image);
+      }
+    }
     const work = {
       key: sr.key || '',
       tmdbId: Number(sr.tmdb_id || 0),
@@ -5032,9 +5046,7 @@
       embyRemaining: Number(sr.emby_remaining || 0),
       embyResolution: sr.emby_resolution || '',
       embyHasZhSub: Boolean(sr.emby_has_zh_sub),
-      logos: matchedCard
-        ? Array.from(matchedCard.querySelectorAll('.card-meta .logos img, .market-label .mini-logo')).map((el) => el.cloneNode())
-        : [],
+      logos,
     };
     return {work, matchedCard};
   }

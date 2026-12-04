@@ -3125,6 +3125,26 @@ html:has(.mp-dialog[open]) {
   font-weight: 540;
 }
 
+.film-platform-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 5px;
+  white-space: normal;
+}
+
+.film-platform-line .logos {
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 100%;
+}
+
+.film-platform-line .logo {
+  width: 17px;
+  height: 17px;
+  margin-left: 0;
+}
+
 .film-platforms {
   list-style: none;
   margin: 5px 0 0;
@@ -3960,6 +3980,10 @@ html:has(.detail-dialog--drama[open]) {
   height: 17px;
   border-radius: 5px;
   object-fit: contain;
+}
+
+.dialog-platform.movie-platform-logos {
+  flex-shrink: 0;
 }
 
 .detail-dialog--drama :is(.dialog-meta, .dialog-sub, .dialog-head-overview, .dialog-extra) {

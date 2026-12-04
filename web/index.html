@@ -930,6 +930,7 @@
 </li>
 {{end}}
 {{define "premiere-times"}}{{if .PremiereTimes}}<ul class="premiere-times" aria-label="平台公布的首播时间（北京时间）">{{range .PremiereTimes}}<li><a href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{.Name}}公布：北京时间 {{.Date}} 首播"><img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="14" height="14"><span>{{.Date}} 首播</span></a></li>{{end}}</ul>{{end}}{{end}}
+{{define "film-market-line"}}{{with .MoviePlatformLogos}}<span class="logos">{{range .}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}" title="{{.Name}}" width="17" height="17">{{end}}</span>{{end}}<span>{{.FilmAccessLabel}}</span>{{end}}
 {{define "film-card"}}
 <li class="card film-card"{{if .Followed}} data-followed="1"{{end}}{{if .MPSubscribed}} data-mp-subscribed="1"{{end}}{{if .MPBestVersion}} data-mp-best="1"{{end}}{{if .EmbyInLibrary}} data-emby-in-library="1"{{end}}
   data-kind="movie"
@@ -963,7 +964,7 @@
   data-emby-remaining="{{.EmbyRemaining}}"
   data-emby-res="{{.EmbyResolution}}"
   data-emby-zh="{{if .EmbyHasZhSub}}1{{end}}"
-  data-info="{{if .ShowInfo}}{{.ShowInfo}}{{else if .VerifiedPage}}{{if .VerificationFailed}}上次核实：{{end}}爱奇艺正片 · {{.FilmAccess}}{{else if eq .Region "OVERSEAS"}}{{.FilmAccess}}{{else if .Digital}}数字发行记录 · {{if .VerificationFailed}}暂无法核验正片{{else}}正片未核实{{end}}{{else if eq .Region "US"}}Netflix 美区 · {{if .FilmAccess}}{{.FilmAccess}}{{else}}官方排期{{end}}{{end}}"
+  data-info="{{if .ShowInfo}}{{.ShowInfo}}{{else if .VerifiedPage}}{{if .VerificationFailed}}上次核实：{{end}}爱奇艺正片 · {{.FilmAccess}}{{else if or (eq .Region "OVERSEAS") (eq .Region "US")}}{{.FilmAccessLabel}}{{else if .Digital}}数字发行记录 · {{if .VerificationFailed}}暂无法核验正片{{else}}正片未核实{{end}}{{end}}"
   data-date="{{.Date}}"
   data-platforms="{{range $i, $p := .Platforms}}{{if $i}} / {{end}}{{$p.Name}}{{end}}">
   <div class="card-picture-wrap">
@@ -981,11 +982,11 @@
     {{if .Page}}</a>{{else}}</div>{{end}}
     {{if .PanSearchHref}}<a class="film-reference" href="{{.PanSearchHref}}" target="_blank" rel="noopener" data-pan-title="{{.Title}}" aria-label="搜网盘《{{.Title}}》">搜盘</a>{{end}}
   </div>
-  <div class="card-meta"><h3 title="{{.Title}}">{{.Title}}</h3>{{if and .Platforms (ne .Region "US") (ne .ReleaseStage "theater")}}{{template "drama-logos" .}}{{end}}</div>
-  {{if eq .Region "US"}}<p class="card-sub market-label">Netflix 美区 · {{if .FilmAccess}}{{.FilmAccess}}{{else}}官方排期{{end}}</p>{{end}}
+  <div class="card-meta"><h3 title="{{.Title}}">{{.Title}}</h3>{{if and .Platforms (ne .Region "US") (ne .Region "OVERSEAS") (ne .ReleaseStage "theater")}}{{template "drama-logos" .}}{{end}}</div>
+  {{if eq .Region "US"}}<p class="card-sub film-platform-line">{{template "film-market-line" .}}</p>{{end}}
   {{if .ShowInfo}}<p class="film-screenings">{{.ShowInfo}}</p>{{with .Date}}<p class="film-release">公映 · {{.}}</p>{{end}}
   {{else if eq .Region "OVERSEAS"}}
-    <p class="film-screenings">{{.FilmAccess}}</p>
+    <p class="film-screenings film-platform-line">{{template "film-market-line" .}}</p>
     <p class="film-release">{{if .Date}}{{.Date}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}{{else if .RatingText}}★ {{.RatingText}}{{if .GenresText}} · {{.GenresText}}{{end}}{{else if .GenresText}}{{.GenresText}}{{else}}海外数字发行{{end}}</p>
   {{else}}
     {{if .VerifiedPage}}<p class="film-screenings"><a href="{{.VerifiedPage}}" target="_blank" rel="noopener">{{if .VerificationFailed}}上次核实：{{end}}爱奇艺正片 · {{.FilmAccess}} ↗</a></p>{{else if .Digital}}<p class="film-release">{{if .Date}}{{.Date}} · {{end}}数字发行{{if .RatingText}} · ★ {{.RatingText}}{{end}}</p>{{else if .Date}}<p class="film-release">{{.Date}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}</p>{{end}}

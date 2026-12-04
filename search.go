@@ -69,8 +69,9 @@ type searchResult struct {
 	EmbyResolution string `json:"emby_resolution,omitempty"`
 	EmbyHasZhSub   bool   `json:"emby_has_zh_sub,omitempty"`
 
-	Cast        []string             `json:"cast,omitempty"`
-	CastDetails []catalog.CastMember `json:"cast_details,omitempty"`
+	Cast          []string             `json:"cast,omitempty"`
+	CastDetails   []catalog.CastMember `json:"cast_details,omitempty"`
+	PlatformLogos []moviePlatformLogo  `json:"platform_logos,omitempty"`
 }
 
 func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
@@ -109,8 +110,8 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 	if c.Movie && info == "" {
 		if c.VerifiedPage != "" {
 			info = "爱奇艺正片 · " + c.FilmAccess
-		} else if c.Region == "OVERSEAS" {
-			info = c.FilmAccess
+		} else if c.Region == "OVERSEAS" || c.Region == "US" {
+			info = c.FilmAccessLabel()
 		} else if c.Digital {
 			info = "数字发行记录"
 		}
@@ -127,6 +128,7 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 		Poster:         posterProxyURL(c.Poster, false),
 		Region:         region,
 		Platforms:      platforms,
+		PlatformLogos:  c.MoviePlatformLogos(),
 		Season:         c.Season,
 		Episodes:       c.EpisodeRange,
 		TotalEp:        c.TotalEpisodes,
