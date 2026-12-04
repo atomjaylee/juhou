@@ -3,6 +3,7 @@ html:has(.actor-page) {
 }
 
 .actor-page {
+  --actor-gutter: 18px;
   --actor-hero-height: clamp(225px, 32svh, 305px);
   --actor-toolbar-top: calc(env(safe-area-inset-top, 0px) + 54px);
   overflow-x: clip;
@@ -11,7 +12,7 @@ html:has(.actor-page) {
 .actor-shell {
   position: relative;
   z-index: 1;
-  width: min(calc(100% - 36px), 880px);
+  width: min(calc(100% - 2 * var(--actor-gutter)), 880px);
   margin-inline: auto;
 }
 
@@ -267,6 +268,7 @@ html[data-actor-embedded] .actor-work-content {
 .actor-works {
   margin-top: 12px;
   scroll-margin-top: var(--actor-toolbar-top);
+  background: var(--bg);
 }
 
 .actor-work-toolbar {
@@ -276,7 +278,27 @@ html[data-actor-embedded] .actor-work-content {
   padding: 6px 0;
   margin-bottom: 10px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  background: inherit;
+}
+
+html:not([data-actor-embedded]) .actor-works {
+  --works-gutter: max(var(--actor-gutter), calc((100vw - 880px) / 2));
+  margin-inline: calc(-1 * var(--works-gutter));
+  padding-inline: var(--works-gutter);
+  overflow: clip;
+}
+
+html:not([data-actor-embedded]) .actor-work-toolbar {
+  margin-inline: calc(-1 * var(--works-gutter));
+  padding-inline: var(--works-gutter);
+}
+
+html:not([data-actor-embedded]) .actor-work-toolbar::before {
+  /* Once the toolbar sticks, cover the scrolling cards behind the navigation. */
+  position: absolute;
+  inset: calc(-1 * var(--actor-toolbar-top)) 0 100%;
+  background: inherit;
+  content: "";
 }
 
 .actor-work-grid {
@@ -477,11 +499,8 @@ html[data-actor-embedded] .actor-work-content {
 
 @media (width < 560px) {
   .actor-page {
+    --actor-gutter: 14px;
     --actor-hero-height: clamp(212px, 32svh, 270px);
-  }
-
-  .actor-shell {
-    width: calc(100% - 28px);
   }
 
   .actor-wall {
