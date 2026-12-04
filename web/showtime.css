@@ -4004,7 +4004,7 @@ html:has(.detail-dialog--drama[open]) {
   grid-column: 1 / -1;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: 52px;
+  grid-auto-columns: 48px;
   gap: 8px;
   min-width: 0;
   margin: 0;
@@ -4028,11 +4028,10 @@ html:has(.detail-dialog--drama[open]) {
   position: relative;
   display: grid;
   place-items: center;
-  width: 46px;
+  width: 42px;
   aspect-ratio: 1;
   margin-inline: auto;
   overflow: hidden;
-  border: 1px solid var(--sheet-rule);
   border-radius: 50%;
   background: var(--sheet-control);
   color: var(--sheet-muted);
