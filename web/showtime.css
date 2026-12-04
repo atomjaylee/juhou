@@ -4062,6 +4062,15 @@ html:has(.detail-dialog--drama[open]) {
   font-weight: 600;
 }
 
+.dialog-cast-link {
+  display: block;
+  color: inherit;
+}
+
+.dialog-cast-link:hover {
+  color: var(--accent-hover);
+}
+
 .detail-dialog--drama .dialog-footer-actions {
   display: flex;
   align-items: center;

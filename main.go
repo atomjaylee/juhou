@@ -509,7 +509,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	}
 	fileServer := http.FileServer(http.FS(static))
 	for _, path := range []string{
-		"/style.css", "/showtime.css", "/drama-mark.svg", "/manifest.webmanifest",
+		"/style.css", "/showtime.css", "/actor.css", "/drama-mark.svg", "/manifest.webmanifest",
 		"/posters.js", "/refresh.js", "/app.js",
 		"/fonts/source-serif-4-latin.woff2", "/fonts/plus-jakarta-sans-latin.woff2",
 		"/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png", "/logos/netflix.png",
@@ -543,6 +543,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	})
 	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em, settings.tmdb))
 	mux.HandleFunc("GET /api/movie/{id}/cast", movieCastHandler(settings.tmdb))
+	mux.HandleFunc("GET /actors/{id}", actorPageHandler(settings.tmdb, webDir))
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))
 	mux.Handle("POST /refresh", refreshHandler(tasks, now))
 	mux.HandleFunc("GET /readyz", readiness(db, tasks, now))

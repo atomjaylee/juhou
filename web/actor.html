@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>追光 · {{if .Name}}{{.Name}}{{else}}演员详情{{end}}</title>
+  <script>(function(){try{var s=localStorage.getItem('juhou_theme');if(s==='dark'||(s!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.dataset.theme='dark';}}catch(e){}})();</script>
+  <link rel="icon" href="{{asset "/drama-mark.svg"}}">
+  <link rel="stylesheet" href="{{asset "/style.css"}}">
+  <link rel="stylesheet" href="{{asset "/showtime.css"}}">
+  <link rel="stylesheet" href="{{asset "/actor.css"}}">
+</head>
+<body class="showtime">
+  <main class="actor-shell">
+    <header class="actor-hero">
+      {{if .Posters}}
+      <div class="actor-mosaic" aria-hidden="true">
+        {{range .Posters}}<img src="{{.}}" alt="" width="168" height="252" decoding="async">{{end}}
+      </div>
+      {{end}}
+      <nav class="actor-nav" aria-label="演员页面导航">
+        <a class="actor-back" href="{{.BackURL}}">返回</a>
+        <a class="actor-brand" href="/"><img src="{{asset "/drama-mark.svg"}}" alt="" width="19" height="19">追光</a>
+      </nav>
+      {{if .Error}}
+      <div class="actor-profile">
+        <div><h1>演员详情</h1><p>{{.Error}}</p></div>
+      </div>
+      {{else}}
+      <div class="actor-profile">
+        {{if .Portrait}}<img class="actor-portrait" src="{{.Portrait}}" alt="" width="112" height="140" decoding="async">{{end}}
+        <div class="actor-identity">
+          <h1>{{.Name}}</h1>
+          <p class="actor-count">{{len .Works}} 部参演作品</p>
+          {{if .Instagram}}<a class="actor-social" href="https://www.instagram.com/{{.Instagram}}/" target="_blank" rel="noopener">Instagram · @{{.Instagram}}</a>{{end}}
+        </div>
+      </div>
+      {{end}}
+    </header>
+
+    {{if not .Error}}
+    {{if .BioPreview}}
+    <section class="actor-about" aria-label="演员简介">
+      <p>{{.BioPreview}}{{if .BioMore}}<span class="actor-bio-ellipsis">…</span>{{end}}</p>
+      {{if .BioMore}}
+      <details>
+        <summary><span class="actor-bio-open">展开简介</span><span class="actor-bio-close">收起简介</span></summary>
+        <p>{{.BioMore}}</p>
+      </details>
+      {{end}}
+    </section>
+    {{end}}
+
+    <section class="actor-works" aria-labelledby="actor-works-title">
+      <h2 id="actor-works-title">参演作品</h2>
+      {{if .Works}}
+      <ol class="actor-timeline">
+        {{range .Works}}
+        <li>
+          {{if .Date}}<time class="actor-date" datetime="{{.Date}}"><strong>{{.Year}}</strong><span>{{.Month}}</span></time>
+          {{else}}<div class="actor-date"><strong>{{.Year}}</strong></div>{{end}}
+          <a class="actor-work" href="{{.URL}}">
+            {{if .Poster}}<img class="actor-work-poster" src="{{.Poster}}" alt="" width="58" height="87" loading="lazy" decoding="async">{{end}}
+            <div class="actor-work-info">
+              <h3>{{.Title}}</h3>
+              <div class="actor-work-meta">
+                <span>{{.Kind}}</span>
+                {{if .Rating}}<span class="actor-rating"><img src="{{asset "/logos/tmdb.png"}}" alt="TMDB" width="14" height="14">{{.Rating}}</span>{{end}}
+              </div>
+              {{if .Role}}<p class="actor-role">饰演 {{.Role}}</p>{{end}}
+            </div>
+          </a>
+        </li>
+        {{end}}
+      </ol>
+      {{else}}
+      <p class="actor-empty">暂无参演作品记录。</p>
+      {{end}}
+    </section>
+    {{end}}
+    <footer class="actor-source">资料与海报来自 <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>。</footer>
+  </main>
+</body>
+</html>

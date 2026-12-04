@@ -131,6 +131,7 @@ func (c *Client) discoverCalendar(ctx context.Context, start, end string) ([]int
 
 type castCredits struct {
 	Cast []struct {
+		ID           int64
 		Name         string
 		OriginalName string `json:"original_name"`
 		Character    string
@@ -156,7 +157,7 @@ func (credits castCredits) castDetails() []catalog.CastMember {
 		if name == "" {
 			continue
 		}
-		member := catalog.CastMember{Name: name, Role: strings.TrimSpace(actor.Character)}
+		member := catalog.CastMember{PersonID: actor.ID, Name: name, Role: strings.TrimSpace(actor.Character)}
 		if posterPath.MatchString(actor.ProfilePath) {
 			member.Avatar = "https://image.tmdb.org/t/p/w185" + actor.ProfilePath
 		}

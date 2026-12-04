@@ -52,9 +52,10 @@ type Item struct {
 }
 
 type CastMember struct {
-	Name   string `json:"name"`
-	Role   string `json:"role,omitempty"`
-	Avatar string `json:"avatar,omitempty"`
+	PersonID int64  `json:"person_id,omitempty"`
+	Name     string `json:"name"`
+	Role     string `json:"role,omitempty"`
+	Avatar   string `json:"avatar,omitempty"`
 }
 
 type Episode struct {

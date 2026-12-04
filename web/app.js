@@ -3804,7 +3804,13 @@
     modalCast.classList.toggle('has-more', hasMore);
   }
 
-  function renderModalCast(actors) {
+  function renderModalCast(actors, work) {
+    const back = new URL(location.href);
+    back.searchParams.delete('work');
+    if (work.tmdbId > 0) {
+      back.searchParams.set('work', `${work.kind === 'movie' ? 'movie' : 'tv'}:${work.tmdbId}`);
+    }
+    const from = encodeURIComponent(back.pathname + back.search);
     const cards = actors.map((actor) => {
       const item = document.createElement('li');
       const portrait = document.createElement('span');
@@ -3823,7 +3829,16 @@
       const name = document.createElement('strong');
       name.className = 'dialog-cast-name';
       name.textContent = name.title = actor.name;
-      item.append(portrait, name);
+      if (Number.isSafeInteger(actor.person_id) && actor.person_id > 0) {
+        const link = document.createElement('a');
+        link.className = 'dialog-cast-link';
+        link.href = `/actors/${actor.person_id}?from=${from}`;
+        link.setAttribute('aria-label', `查看演员：${actor.name}`);
+        link.append(portrait, name);
+        item.append(link);
+      } else {
+        item.append(portrait, name);
+      }
       return item;
     });
     modalCast.replaceChildren(...cards);
@@ -3840,7 +3855,7 @@
       if (!response.ok) return;
       const cast = await response.json();
       if (dialog.open && activeWork === work && Array.isArray(cast) && cast.length) {
-        renderModalCast(cast);
+        renderModalCast(cast, work);
       }
     } catch {
       // Keep the locally available cast if TMDB is unavailable.
@@ -3904,7 +3919,7 @@
     modalOverview.textContent = '';
     modalOverview.hidden = true;
 
-    renderModalCast(work.cast || []);
+    renderModalCast(work.cast || [], work);
 
     const hasSchedule = isDrama ? renderModalSchedule(work) : false;
     if (!isDrama && modalSchedule) {
@@ -5084,11 +5099,38 @@
       }
     }
     cmdDialog?.close();
+    openSearchWork(sr);
+  }
+
+  function openSearchWork(sr) {
     const {work, matchedCard} = buildCmdWork(sr);
     if (work.mpSubscribed) {
       void openMPModalWithWork(work, matchedCard);
     } else {
       openModalWithWork(work, matchedCard);
+    }
+  }
+
+  async function openLinkedWork() {
+    const current = location.href;
+    const work = new URLSearchParams(location.search).get('work') || '';
+    const match = /^(movie|tv):([1-9]\d{0,9})$/.exec(work);
+    if (!match) return;
+    const [, medium, id] = match;
+    try {
+      const response = await fetch(`/search?tmdb=1&q=${encodeURIComponent('tmdb:' + work)}`);
+      if (!response.ok) throw new Error('search unavailable');
+      const data = await response.json();
+      if (location.href !== current || dialog.open || mpDialog.open || cmdDialog.open) return;
+      const result = data.results?.find((item) => item.tmdb_id === Number(id) &&
+        item.kind === (medium === 'movie' ? 'movie' : 'drama'));
+      if (result) {
+        openSearchWork(result);
+      } else {
+        showToast('暂时找不到这部作品');
+      }
+    } catch {
+      if (location.href === current) showToast('暂时无法打开作品详情');
     }
   }
 
@@ -5318,4 +5360,5 @@
   }, {passive: true});
 
   initPage();
+  void openLinkedWork();
 })();

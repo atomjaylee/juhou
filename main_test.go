@@ -30,7 +30,7 @@ func TestMovieCastRouteProvidesCachedPortraitURLs(t *testing.T) {
 		if r.URL.Path != "/3/movie/123/credits" || r.URL.Query().Get("language") != "zh-CN" {
 			t.Fatalf("unexpected credits request: %s", r.URL)
 		}
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"cast":[{"name":"演员甲","profile_path":"/actor.jpg"},{"name":"演员乙"}]}`))}, nil
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"cast":[{"id":42,"name":"演员甲","profile_path":"/actor.jpg"},{"name":"演员乙"}]}`))}, nil
 	})}}
 	h := handlerWithSettings(db, time.Now, nil, nil, "", nil, nil, &settingsService{tmdb: client})
 	w := httptest.NewRecorder()
@@ -42,7 +42,7 @@ func TestMovieCastRouteProvidesCachedPortraitURLs(t *testing.T) {
 	if err := json.NewDecoder(w.Body).Decode(&cast); err != nil {
 		t.Fatal(err)
 	}
-	if len(cast) != 2 || cast[0].Name != "演员甲" || cast[0].Avatar != posterProxyURL("https://image.tmdb.org/t/p/w185/actor.jpg", false) || cast[1].Name != "演员乙" || cast[1].Avatar != "" {
+	if len(cast) != 2 || cast[0].PersonID != 42 || cast[0].Name != "演员甲" || cast[0].Avatar != posterProxyURL("https://image.tmdb.org/t/p/w185/actor.jpg", false) || cast[1].Name != "演员乙" || cast[1].Avatar != "" {
 		t.Fatalf("unexpected movie cast: %+v", cast)
 	}
 	w = httptest.NewRecorder()

@@ -1,0 +1,65 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atomjaylee/juhou/internal/tmdb"
+)
+
+func TestActorPageRendersTimelineAndReturnsToWork(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	client := &tmdb.Client{Token: "test", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/3/person/42" || r.URL.Query().Get("append_to_response") != "combined_credits,external_ids,translations" {
+			t.Fatalf("unexpected actor request: %s", r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{
+			"id": 42, "name": "演员甲", "profile_path": "/face.jpg",
+			"external_ids": {"instagram_id": "actor.42"},
+			"translations": {"translations": [{"iso_639_1":"en","data":{"biography":"English fallback."}},{"iso_639_1":"zh","data":{"biography":"中文简介。"}}]},
+			"combined_credits":{"cast":[
+				{"id":10,"media_type":"movie","title":"早期电影","release_date":"2022-02-03","vote_average":8.1,"vote_count":9,"poster_path":"/earlier.jpg"},
+				{"id":12,"media_type":"tv","name":"待定剧集"},
+				{"id":10,"media_type":"tv","name":"近期剧集","first_air_date":"2026-12-01","character":"角色甲","poster_path":"/current.jpg"},
+				{"id":10,"media_type":"tv","name":"近期剧集","first_air_date":"2026-12-01","character":"角色乙"},
+				{"id":13,"media_type":"movie","title":"已排除片目","adult":true}
+			]}
+		}`))}, nil
+	})}}
+	h := handlerWithSettings(db, time.Now, nil, nil, "", nil, nil, &settingsService{tmdb: client})
+	path := "/actors/42?from=" + url.QueryEscape("/?work=tv%3A10&scope=domestic")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	body := w.Body.String()
+	if w.Code != http.StatusOK {
+		t.Fatalf("actor page returned %d: %s", w.Code, body)
+	}
+	for _, want := range []string{
+		"<h1>演员甲</h1>", "中文简介。", "3 部参演作品",
+		`href="/?work=tv%3A10&amp;scope=domestic"`, `href="/?work=movie%3A10&amp;tab=movies"`,
+		"https://www.instagram.com/actor.42/", "角色甲 / 角色乙", "8.1", "待定",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("actor page missing %q", want)
+		}
+	}
+	if strings.Contains(body, "已排除片目") || strings.Count(body, "<h3>近期剧集</h3>") != 1 {
+		t.Fatal("actor page contains an excluded or duplicate work")
+	}
+	first, second, third := strings.Index(body, "<h3>近期剧集</h3>"), strings.Index(body, "<h3>早期电影</h3>"), strings.Index(body, "<h3>待定剧集</h3>")
+	if first < 0 || second <= first || third <= second {
+		t.Fatal("actor page did not sort dated and undated works")
+	}
+	if got := actorReturnURL("//example.org/"); got != "/" {
+		t.Errorf("external return URL accepted: %q", got)
+	}
+}
