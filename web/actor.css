@@ -23,6 +23,19 @@ html:has(.actor-page) {
   height: var(--actor-hero-height);
   overflow: hidden;
   pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 70%, var(--fg));
+}
+
+.actor-backdrop-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 36%;
+  transform: scale(1.14);
+  filter: blur(16px);
+  opacity: .82;
 }
 
 .actor-backdrop::after {
@@ -30,15 +43,18 @@ html:has(.actor-page) {
   inset: 0;
   content: "";
   background: linear-gradient(to bottom,
-    color-mix(in srgb, var(--bg) 8%, transparent) 0%,
+    transparent 0%,
     color-mix(in srgb, var(--bg) 27%, transparent) 32%,
     color-mix(in srgb, var(--bg) 82%, transparent) 72%,
     var(--bg) 100%);
 }
 
 .actor-wall {
+  --wall-top-overhang: max(14vh, calc(8vw + 12px));
+  --wall-start-overhang: max(9vw, calc((var(--actor-hero-height) + var(--wall-top-overhang)) * .13 + 8px));
   position: absolute;
-  inset: -14vh -9vw auto;
+  inset-block-start: calc(-1 * var(--wall-top-overhang));
+  inset-inline: calc(-1 * var(--wall-start-overhang)) -9vw;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: clamp(5px, .8vw, 9px);
@@ -656,8 +672,9 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
     --actor-hero-height: clamp(212px, 32svh, 270px);
   }
 
-  .actor-wall {
-    inset-inline: -9vw -6vw;
+  .actor-wall,
+  html[data-actor-embedded] .actor-wall {
+    inset-inline-end: -6vw;
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 

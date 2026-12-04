@@ -19,6 +19,7 @@
 <body class="showtime actor-page">
   {{if .PosterColumns}}
   <aside class="actor-backdrop" aria-hidden="true">
+    {{with index (index .PosterColumns 0) 0}}<img class="actor-backdrop-fill" src="{{.Fallback}}" alt="" width="96" height="144" loading="lazy" decoding="async">{{end}}
     <section class="actor-wall">
       {{range .PosterColumns}}
       <ul class="actor-wall-track">
