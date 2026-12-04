@@ -3365,11 +3365,17 @@
     if (!mpPreSubDialog || !mpPreSubDialog.showModal) return;
     mpPreSubSearchController?.abort();
     const isMovie = work.kind === 'movie';
-    mpPreSubState = {
+    const sitesCached = Array.isArray(mpSitesCache);
+    const defaultSites = () => {
+      const audience = mpSitesCache?.find((site) => site.name === '观众');
+      return audience ? [audience.id] : [];
+    };
+    const state = {
       work,
       card,
-      selectedSites: [],
+      selectedSites: defaultSites(),
     };
+    mpPreSubState = state;
     if (mpPreSubPoster) {
       mpPreSubPoster.replaceChildren();
       if (work.poster) {
@@ -3413,7 +3419,13 @@
     }
     mpPreSubDialog.showModal();
     mpPreSubTitle?.focus({preventScroll: true});
-    void loadMPSites().then(() => renderMPPreSubSitesBar());
+    if (!sitesCached) {
+      void loadMPSites().then(() => {
+        if (mpPreSubState !== state || !mpPreSubDialog.open) return;
+        state.selectedSites = defaultSites();
+        renderMPPreSubSitesBar();
+      });
+    }
   }
 
   async function submitMPPreSub() {
