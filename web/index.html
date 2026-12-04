@@ -593,7 +593,7 @@
             <div class="dialog-quick-actions" id="modal-actions">
               <button class="btn btn--primary btn--sm" type="button" id="modal-copy-full">复制片名</button>
               <button class="btn btn--sm" type="button" id="modal-follow">★ 追更</button>
-              <button class="btn btn--sm" type="button" id="modal-mp-action" data-action-logo="moviepilot" hidden>+ MP 订阅</button>
+              <button class="btn btn--sm" type="button" id="modal-mp-action" data-action-logo="moviepilot" aria-label="添加 MoviePilot 订阅" hidden>订阅</button>
             </div>
           </div>
           <button class="dialog-close" type="button" id="modal-close" aria-label="关闭详情">✕</button>
@@ -606,11 +606,11 @@
       </div>
       <footer class="dialog-footer">
         <div class="dialog-links">
-          <a class="dialog-text-link" id="modal-open" href="#" target="_blank" rel="noopener">查看分集排期 ↗</a>
-          <a class="dialog-text-link" id="modal-emby-open" data-action-logo="emby" href="#" target="_blank" rel="noopener" hidden>Emby 播放 ↗</a>
-          <a class="dialog-text-link" id="modal-tv-pan" href="#" target="_blank" rel="noopener" hidden>搜网盘 ↗</a>
-          <a class="dialog-text-link" id="modal-tmdb" href="#" target="_blank" rel="noopener" hidden>TMDB ↗</a>
-          <a class="dialog-text-link" id="modal-douban" data-action-logo="douban" href="#" target="_blank" rel="noopener" hidden>豆瓣 ↗</a>
+          <a class="dialog-text-link" id="modal-open" href="#" target="_blank" rel="noopener">分集排期</a>
+          <a class="dialog-text-link" id="modal-emby-open" data-action-logo="emby" href="#" target="_blank" rel="noopener" aria-label="去 Emby 播放" hidden>播放</a>
+          <a class="dialog-text-link" id="modal-tv-pan" href="#" target="_blank" rel="noopener" aria-label="搜网盘" hidden>搜盘</a>
+          <a class="dialog-text-link" id="modal-tmdb" href="#" target="_blank" rel="noopener" hidden>TMDB</a>
+          <a class="dialog-text-link" id="modal-douban" data-action-logo="douban" href="#" target="_blank" rel="noopener" hidden>豆瓣</a>
         </div>
         <div class="dialog-footer-actions" id="modal-footer-actions">
           <button class="dialog-hide-link" type="button" id="modal-hide">隐藏此剧</button>
@@ -643,8 +643,8 @@
           <button class="btn btn--primary btn--sm" type="button" id="mp-modal-search">立即补搜</button>
           <button class="btn btn--sm" type="button" id="mp-modal-toggle-state">暂停订阅</button>
           <button class="btn btn--sm" type="button" id="mp-modal-copy">复制片名</button>
-          <a class="btn btn--sm" id="mp-modal-emby-open" data-action-logo="emby" href="#" target="_blank" rel="noopener" hidden>Emby 播放 ↗</a>
-          <a class="btn btn--sm" id="mp-modal-pan" href="#" target="_blank" rel="noopener" hidden>搜网盘 ↗</a>
+          <a class="btn btn--sm" id="mp-modal-emby-open" data-action-logo="emby" href="#" target="_blank" rel="noopener" aria-label="去 Emby 播放" hidden>播放</a>
+          <a class="btn btn--sm" id="mp-modal-pan" href="#" target="_blank" rel="noopener" aria-label="搜网盘" hidden>搜盘</a>
         </div>
         <button class="mp-modal-delete" type="button" id="mp-modal-delete">取消订阅</button>
       </footer>
@@ -949,7 +949,7 @@
         {{else if .NextAirLabel}}<span class="film-pill is-upcoming"><i></i>{{.NextAirLabel}}</span>{{end}}
       </span>
     {{if .Page}}</a>{{else}}</div>{{end}}
-    {{if .PanSearchHref}}<a class="film-reference" href="{{.PanSearchHref}}" target="_blank" rel="noopener" data-pan-title="{{.Title}}" aria-label="搜网盘《{{.Title}}》">搜网盘 ↗</a>{{end}}
+    {{if .PanSearchHref}}<a class="film-reference" href="{{.PanSearchHref}}" target="_blank" rel="noopener" data-pan-title="{{.Title}}" aria-label="搜网盘《{{.Title}}》">搜盘</a>{{end}}
   </div>
   <div class="card-meta"><h3 title="{{.Title}}">{{.Title}}</h3>{{if and .Platforms (ne .Region "US") (ne .ReleaseStage "theater")}}{{template "drama-logos" .}}{{end}}</div>
   {{if eq .Region "US"}}<p class="card-sub market-label">Netflix 美区 · {{if .FilmAccess}}{{.FilmAccess}}{{else}}官方排期{{end}}</p>{{end}}

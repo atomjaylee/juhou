@@ -1561,7 +1561,6 @@
       if (modalMpAction) {
         modalMpAction.hidden = subbed;
         modalMpAction.disabled = false;
-        modalMpAction.textContent = '+ MP 订阅';
       }
     } else {
       if (modalMpAction) modalMpAction.hidden = true;
@@ -3842,12 +3841,12 @@
       const episodeNote = [work.episodes ? `第 ${work.episodes} 集` : '', work.releaseNote].filter(Boolean).join(' · ');
       modalSub.textContent = [work.rating ? `TMDB ${work.rating}` : '', episodeNote || work.state, work.genres].filter(Boolean).join(' · ');
       extraText = work.source ? `排期补充来源：${work.source}` : '';
-      modalOpen.textContent = '查看分集排期 ↗';
+      modalOpen.textContent = '分集排期';
       modalHide.textContent = '隐藏此剧';
     } else {
       modalMeta.textContent = work.info || (work.date ? `档期 · ${work.date}` : '电影排期');
       modalSub.textContent = [work.rating ? `TMDB ${work.rating}` : '', work.date ? `日期 ${work.date}` : '', work.year, work.genres].filter(Boolean).join(' · ');
-      modalOpen.textContent = '打开详情页 ↗';
+      modalOpen.textContent = '详情';
       modalHide.textContent = '隐藏此片';
     }
 
@@ -4926,7 +4925,8 @@
           embyLink.href = embyPlayURL;
           embyLink.target = '_blank';
           embyLink.rel = 'noopener';
-          embyLink.textContent = 'Emby ↗';
+          embyLink.textContent = '播放';
+          embyLink.setAttribute('aria-label', '去 Emby 播放');
           embyLink.addEventListener('click', (e) => {
             e.stopPropagation();
             saveCmdHistoryQuery(q || item.title);
@@ -4941,7 +4941,8 @@
           panLink.href = panHref;
           panLink.target = '_blank';
           panLink.rel = 'noopener';
-          panLink.textContent = '搜网盘 ↗';
+          panLink.textContent = '搜盘';
+          panLink.setAttribute('aria-label', '搜网盘');
           panLink.addEventListener('click', (e) => {
             e.stopPropagation();
             saveCmdHistoryQuery(q || item.title);
@@ -4954,7 +4955,8 @@
           subBtn.type = 'button';
           subBtn.className = 'cmd-act-btn is-sub';
           subBtn.dataset.actionLogo = 'moviepilot';
-          subBtn.textContent = '+ 订阅';
+          subBtn.textContent = '订阅';
+          subBtn.setAttribute('aria-label', '添加 MoviePilot 订阅');
           subBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             saveCmdHistoryQuery(q || item.title);
