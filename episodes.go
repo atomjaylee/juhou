@@ -244,16 +244,11 @@ func regionLabel(code string) string {
 }
 
 func dramaScopeURL(scope, date string) string {
-	if scope == "domestic" || scope == "overseas" {
-		if date != "" {
-			return "/?scope=" + scope + "&date=" + date
-		}
-		return "/?scope=" + scope
-	}
+	path := "/?scope=" + scope
 	if date != "" {
-		return "/?date=" + date
+		return path + "&date=" + date
 	}
-	return "/"
+	return path
 }
 
 type seasonEpisodeBrief struct {
@@ -409,10 +404,7 @@ func buildPremiereDateGroup(day, today time.Time, cards []card) dateGroup {
 }
 
 func premieresScopeURL(scope string) string {
-	if scope == "domestic" || scope == "overseas" {
-		return "/?view=premieres&scope=" + scope
-	}
-	return "/?view=premieres"
+	return "/?view=premieres&scope=" + scope
 }
 
 func buildPremieresView(snapshots []snapshot, schedule, overseas snapshot, official map[string]snapshot, now time.Time, scope string) pageView {
@@ -580,7 +572,6 @@ func buildPremieresView(snapshots []snapshot, schedule, overseas snapshot, offic
 		ScheduleStatus:        schedule.Status,
 		OverseasStatus:        overseas.Status,
 		DramaScope:            scope,
-		DramaScopeAllURL:      premieresScopeURL("all"),
 		DramaScopeDomesticURL: premieresScopeURL("domestic"),
 		DramaScopeOverseasURL: premieresScopeURL("overseas"),
 		Excluded:              exclusions,
@@ -740,7 +731,6 @@ func buildDramaUpdates(snapshots []snapshot, schedule, overseas snapshot, offici
 		ScheduleStatus:        schedule.Status,
 		OverseasStatus:        overseas.Status,
 		DramaScope:            scope,
-		DramaScopeAllURL:      dramaScopeURL("all", selectedDate),
 		DramaScopeDomesticURL: dramaScopeURL("domestic", selectedDate),
 		DramaScopeOverseasURL: dramaScopeURL("overseas", selectedDate),
 		Excluded:              exclusions,

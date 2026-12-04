@@ -634,10 +634,14 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			if tasks != nil && (tasks[overseasCalendarSource.id] == nil || tasks[overseasCalendarSource.id].isDisabled()) {
 				overseas.Status = "disabled"
 			}
+			scope := normalizeDramaScope(r.URL.Query().Get("scope"))
+			if scope == "all" {
+				scope = "domestic"
+			}
 			if viewParam == "premieres" {
-				view = buildPremieresView(snapshots, calendar, overseas, live, instant, r.URL.Query().Get("scope"))
+				view = buildPremieresView(snapshots, calendar, overseas, live, instant, scope)
 			} else {
-				view = buildDramaUpdates(snapshots, calendar, overseas, live, instant, r.URL.Query().Get("date"), r.URL.Query().Get("scope"))
+				view = buildDramaUpdates(snapshots, calendar, overseas, live, instant, r.URL.Query().Get("date"), scope)
 			}
 		} else if r.URL.Query().Get("section") == "theater" {
 			s, ok := load(w, r, theaterSource, instant)

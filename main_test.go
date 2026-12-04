@@ -185,8 +185,12 @@ func TestDramaPageScopeSwitcherRendersOverseasAndDomestic(t *testing.T) {
 	h := handler(db, clock, refreshTasks{calendarSource.id: newRefreshTask(clock()), overseasCalendarSource.id: newRefreshTask(clock())})
 	for path, check := range map[string]struct{ want, forbid []string }{
 		"/": {
-			want:   []string{"国产剧样本", "镀金时代", "美剧 · HBO", `/?scope=domestic`, `/?scope=overseas`},
-			forbid: []string{"Netflix 美区"},
+			want:   []string{"国产剧样本", `href="/?scope=domestic" aria-current="page"`, `href="/?scope=overseas"`},
+			forbid: []string{"镀金时代"},
+		},
+		"/?date=2026-12-01&scope=all": {
+			want:   []string{"国产剧样本", `href="/?scope=domestic&amp;date=2026-12-01" aria-current="page"`, `href="/?scope=overseas&amp;date=2026-12-01"`},
+			forbid: []string{"镀金时代"},
 		},
 		"/?scope=domestic": {
 			want:   []string{"国产剧样本", `href="/?scope=domestic" aria-current="page"`},
@@ -202,6 +206,11 @@ func TestDramaPageScopeSwitcherRendersOverseasAndDomestic(t *testing.T) {
 		body := w.Body.String()
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s returned %d", path, w.Code)
+		}
+		_, afterScope, hasScope := strings.Cut(body, `<nav class="seg-tabs" aria-label="剧集范围">`)
+		scopeLinks, _, _ := strings.Cut(afterScope, "</nav>")
+		if !hasScope || strings.Count(scopeLinks, "<a ") != 2 || strings.Contains(scopeLinks, ">全部</a>") {
+			t.Errorf("%s did not render exactly two drama scope choices: %s", path, scopeLinks)
 		}
 		for _, want := range check.want {
 			if !strings.Contains(body, want) {
@@ -235,25 +244,31 @@ func TestPremieresPageRouteRendersUpcomingAndReturning(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := handler(db, clock, refreshTasks{calendarSource.id: newRefreshTask(clock()), overseasCalendarSource.id: newRefreshTask(clock())})
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?view=premieres", nil))
-	body := w.Body.String()
-	if w.Code != http.StatusOK {
-		t.Fatalf("/?view=premieres returned %d", w.Code)
-	}
-	for _, want := range []string{
-		"近期新剧与回归",
-		"今日与即将开播",
-		"近两周已开播",
-		"全新国产剧",
-		"重磅回归美剧",
-		`class="return-band"`,
-		`timeline-rail`,
-		`data-schedule="2026-11-29|第1集|1;2026-12-06|第2集|"`,
-		`href="/?view=premieres" aria-current="page"`,
+	for path, check := range map[string]struct{ want, forbid []string }{
+		"/?view=premieres": {
+			want:   []string{"近期新剧与回归", "今日与即将开播", "全新国产剧", "timeline-rail", `href="/?view=premieres&amp;scope=domestic" aria-current="page"`},
+			forbid: []string{"重磅回归美剧"},
+		},
+		"/?view=premieres&scope=overseas": {
+			want:   []string{"近期新剧与回归", "近两周已开播", "重磅回归美剧", `class="return-band"`, `data-schedule="2026-11-29|第1集|1;2026-12-06|第2集|"`, `href="/?view=premieres&amp;scope=overseas" aria-current="page"`},
+			forbid: []string{"全新国产剧"},
+		},
 	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("/?view=premieres missing %q", want)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		body := w.Body.String()
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s returned %d", path, w.Code)
+		}
+		for _, want := range check.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s missing %q", path, want)
+			}
+		}
+		for _, forbid := range check.forbid {
+			if strings.Contains(body, forbid) {
+				t.Errorf("%s unexpectedly contained %q", path, forbid)
+			}
 		}
 	}
 }

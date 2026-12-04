@@ -107,8 +107,7 @@
       return 'juhou.filter.movies.' + sec;
     }
     if (p.get('view') === 'following') return 'juhou.filter.following';
-    const rawScope = (p.get('scope') || '').toLowerCase();
-    const scope = rawScope === 'domestic' || rawScope === 'overseas' ? rawScope : 'all';
+    const scope = p.get('scope')?.trim() === 'overseas' ? 'overseas' : 'domestic';
     if (p.get('view') === 'premieres') return 'juhou.filter.premieres.' + scope;
     return 'juhou.filter.calendar.' + scope;
   }

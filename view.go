@@ -158,7 +158,6 @@ type pageView struct {
 	DigitalStatus         string
 	OverseasDigitalStatus string
 	DramaScope            string
-	DramaScopeAllURL      string
 	DramaScopeDomesticURL string
 	DramaScopeOverseasURL string
 	Excluded              []rules.Exclusion
