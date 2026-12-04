@@ -46,6 +46,7 @@ func TestActorPageRendersTimelineAndReturnsToWork(t *testing.T) {
 	for _, want := range []string{
 		"<h1>演员甲</h1>", "中文简介。", "3 部参演作品",
 		`<aside class="actor-backdrop" aria-hidden="true">`, `class="actor-wall-track"`,
+		posterProxyURL("https://image.tmdb.org/t/p/original/current.jpg", false),
 		posterProxyURL("https://image.tmdb.org/t/p/w780/current.jpg", false),
 		posterProxyURL("https://image.tmdb.org/t/p/w780/current.jpg", true),
 		`class="actor-work-preview" aria-labelledby="actor-preview-title" hidden`,

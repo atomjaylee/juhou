@@ -21,15 +21,19 @@ type actorView struct {
 	Name, Portrait, BackURL, Error string
 	BioPreview, BioMore            string
 	Instagram                      string
-	PosterColumns                  [][]string
+	PosterColumns                  [][]actorWallPoster
 	Works                          []actorWork
 }
 
 type actorWork struct {
 	Title, Kind, Role, Poster, URL string
 	Date, Year, Month, Rating      string
-	wallPoster                     string
+	wallPoster                     actorWallPoster
 	popularity                     float64
+}
+
+type actorWallPoster struct {
+	Original, Fallback string
 }
 
 func actorReturnURL(raw string) string {
@@ -123,13 +127,16 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 		}
 		poster := (tmdb.Artwork{ID: credit.ID, Path: credit.PosterPath}).URL()
 		work := actorWork{
-			Title:      title,
-			Kind:       kind,
-			Role:       role,
-			Poster:     posterProxyURL(poster, true),
-			URL:        path,
-			Year:       "待定",
-			wallPoster: posterProxyURL(poster, false),
+			Title:  title,
+			Kind:   kind,
+			Role:   role,
+			Poster: posterProxyURL(poster, true),
+			URL:    path,
+			Year:   "待定",
+			wallPoster: actorWallPoster{
+				Original: posterProxyURL(strings.Replace(poster, "/t/p/w780/", "/t/p/original/", 1), false),
+				Fallback: posterProxyURL(poster, false),
+			},
 			popularity: credit.Popularity,
 		}
 		if day, err := time.Parse(time.DateOnly, date); err == nil {
@@ -165,20 +172,20 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 		}
 		return 0
 	})
-	const columns, postersPerColumn = 4, 5
-	var posters []string
+	const columns, postersPerColumn, maxPosters = 14, 6, 20
+	var posters []actorWallPoster
 	for _, work := range featured {
-		if work.wallPoster == "" || slices.Contains(posters, work.wallPoster) {
+		if work.wallPoster.Original == "" || slices.Contains(posters, work.wallPoster) {
 			continue
 		}
 		posters = append(posters, work.wallPoster)
-		if len(posters) == columns*postersPerColumn {
+		if len(posters) == maxPosters {
 			break
 		}
 	}
 	if len(posters) > 0 {
 		for column := range columns {
-			var lane []string
+			var lane []actorWallPoster
 			for row := range postersPerColumn {
 				lane = append(lane, posters[(row*columns+column)%len(posters)])
 			}

@@ -1,4 +1,28 @@
 (() => {
+  if ('IntersectionObserver' in window) {
+    const originals = new Map();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const image = entry.target;
+        observer.unobserve(image);
+        image.loading = 'eager';
+        const original = image.dataset.original;
+        let ready = originals.get(original);
+        if (!ready) {
+          const hd = new Image();
+          hd.src = original;
+          ready = hd.decode().then(() => true, () => false);
+          originals.set(original, ready);
+        }
+        void ready.then((loaded) => {
+          if (loaded) image.src = original;
+        });
+      }
+    }, {rootMargin: '120px'});
+    document.querySelectorAll('.actor-wall img[data-original]').forEach((image) => observer.observe(image));
+  }
+
   const works = document.querySelector('.actor-works');
   const toolbar = works?.querySelector('.actor-work-toolbar');
   if (!toolbar) return;
@@ -26,7 +50,7 @@
   let listScrollY = 0;
 
   function render() {
-    const size = wide.matches ? 8 : 6;
+    const size = wide.matches ? 12 : 8;
     const matching = kind ? cards.filter((card) => card.dataset.workKind === kind) : cards;
     const pageCount = Math.max(1, Math.ceil(matching.length / size));
     page = Math.min(Math.max(page, 0), pageCount - 1);
@@ -64,9 +88,8 @@
     listScrollY = window.scrollY;
 
     title.textContent = link.querySelector('h3').textContent;
-    const info = link.querySelector('.actor-work-meta');
     const rating = link.querySelector('.actor-rating');
-    const fields = Array.from(info.children, (item) => item.textContent.trim());
+    const fields = [link.closest('[data-work-kind]').dataset.workKind, link.dataset.release];
     if (rating) fields.push(rating.textContent.trim());
     meta.textContent = fields.join(' · ');
     role.textContent = link.dataset.role ? '饰演 ' + link.dataset.role : '';
