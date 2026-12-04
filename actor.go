@@ -21,7 +21,7 @@ type actorView struct {
 	Name, Portrait, BackURL, Error string
 	BioPreview, BioMore            string
 	Instagram                      string
-	Posters                        []string
+	PosterColumns                  [][]string
 	Works                          []actorWork
 }
 
@@ -162,13 +162,23 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 		}
 		return 0
 	})
+	var posters []string
 	for _, work := range featured {
-		if work.Poster == "" || slices.Contains(view.Posters, work.Poster) {
+		if work.Poster == "" || slices.Contains(posters, work.Poster) {
 			continue
 		}
-		view.Posters = append(view.Posters, work.Poster)
-		if len(view.Posters) == 6 {
+		posters = append(posters, work.Poster)
+		if len(posters) == 15 {
 			break
+		}
+	}
+	if len(posters) > 0 {
+		for column := range 3 {
+			var lane []string
+			for row := range 5 {
+				lane = append(lane, posters[(row*3+column)%len(posters)])
+			}
+			view.PosterColumns = append(view.PosterColumns, lane)
 		}
 	}
 	return view

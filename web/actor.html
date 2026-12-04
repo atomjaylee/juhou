@@ -11,14 +11,21 @@
   <link rel="stylesheet" href="{{asset "/showtime.css"}}">
   <link rel="stylesheet" href="{{asset "/actor.css"}}">
 </head>
-<body class="showtime">
+<body class="showtime actor-page">
+  {{if .PosterColumns}}
+  <aside class="actor-backdrop" aria-hidden="true">
+    <section class="actor-wall">
+      {{range .PosterColumns}}
+      <ul class="actor-wall-track">
+        {{range .}}<li><img src="{{.}}" alt="" width="168" height="252" decoding="async"></li>{{end}}
+        {{range .}}<li><img src="{{.}}" alt="" width="168" height="252" decoding="async"></li>{{end}}
+      </ul>
+      {{end}}
+    </section>
+  </aside>
+  {{end}}
   <main class="actor-shell">
     <header class="actor-hero">
-      {{if .Posters}}
-      <div class="actor-mosaic" aria-hidden="true">
-        {{range .Posters}}<img src="{{.}}" alt="" width="168" height="252" decoding="async">{{end}}
-      </div>
-      {{end}}
       <nav class="actor-nav" aria-label="演员页面导航">
         <a class="actor-back" href="{{.BackURL}}">返回</a>
         <a class="actor-brand" href="/"><img src="{{asset "/drama-mark.svg"}}" alt="" width="19" height="19">追光</a>
@@ -33,12 +40,12 @@
         <div class="actor-identity">
           <h1>{{.Name}}</h1>
           <p class="actor-count">{{len .Works}} 部参演作品</p>
-          {{if .Instagram}}<a class="actor-social" href="https://www.instagram.com/{{.Instagram}}/" target="_blank" rel="noopener">Instagram · @{{.Instagram}}</a>{{end}}
         </div>
       </div>
       {{end}}
     </header>
 
+    <div class="actor-details">
     {{if not .Error}}
     {{if .BioPreview}}
     <section class="actor-about" aria-label="演员简介">
@@ -51,9 +58,9 @@
       {{end}}
     </section>
     {{end}}
+    {{if .Instagram}}<a class="actor-social" href="https://www.instagram.com/{{.Instagram}}/" target="_blank" rel="noopener">Instagram · @{{.Instagram}}</a>{{end}}
 
-    <section class="actor-works" aria-labelledby="actor-works-title">
-      <h2 id="actor-works-title">参演作品</h2>
+    <section class="actor-works" aria-label="参演作品">
       {{if .Works}}
       <ol class="actor-timeline">
         {{range .Works}}
@@ -80,6 +87,7 @@
     </section>
     {{end}}
     <footer class="actor-source">资料与海报来自 <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>。</footer>
+    </div>
   </main>
 </body>
 </html>
