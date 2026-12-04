@@ -308,6 +308,7 @@ html[data-actor-embedded] .actor-work-content {
   border-radius: 999px;
   background: var(--border-strong);
   cursor: inherit;
+  transition: background-color 180ms ease-out;
 }
 
 .actor-library-switch input:checked {
@@ -322,6 +323,7 @@ html[data-actor-embedded] .actor-work-content {
   height: 12px;
   border-radius: 50%;
   background: #fff;
+  transition: transform 180ms cubic-bezier(.2, .7, .3, 1);
   content: "";
 }
 
@@ -489,6 +491,61 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
 .actor-work-grid > li:not(:has(.actor-work-poster)) .actor-work-pan {
   position: static;
   margin: 4px auto 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .actor-work-grid > li:has(.actor-work-poster) .actor-work {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .actor-work-grid > li:has(.actor-work-poster) :is(.actor-work-info, .actor-work-pan) {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease-out, transform 160ms ease-out;
+  }
+
+  .actor-work:has(.actor-work-poster) .actor-work-info {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    width: min(100%, var(--work-poster-width));
+    margin-inline: auto;
+    padding: 22px 5px 7px;
+    border-radius: 0 0 6px 6px;
+    background: linear-gradient(transparent, #171311db 48%, #171311);
+    color: #fff;
+    transform: translateY(3px);
+  }
+
+  .actor-work:has(.actor-work-poster):has(.actor-rating) .actor-work-info {
+    padding-bottom: 23px;
+  }
+
+  .actor-work:has(.actor-work-poster) .actor-rating {
+    z-index: 1;
+  }
+
+  .actor-work-grid > li:has(.actor-work-poster) .actor-work-pan {
+    transform: translateY(-3px);
+  }
+
+  .actor-work-grid > li:has(.actor-work-poster):is(:hover, :has(:focus-visible)) :is(.actor-work-info, .actor-work-pan) {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .actor-work-grid > li:has(.actor-work-poster):is(:hover, :has(:focus-visible)) .actor-work-pan {
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actor-library-switch input,
+  .actor-library-switch input::before,
+  .actor-work-grid > li:has(.actor-work-poster) :is(.actor-work-info, .actor-work-pan) {
+    transition: none;
+  }
 }
 
 .actor-preview-body {

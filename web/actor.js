@@ -50,6 +50,7 @@
   const missingEpisodes = episodeCheck.querySelector('.actor-episode-missing');
   const embedded = document.documentElement.hasAttribute('data-actor-embedded');
   const scrollPort = embedded ? content : document.scrollingElement;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   if (embedded) content.tabIndex = 0;
   let kind = '';
   let seriesId = 0;
@@ -57,6 +58,7 @@
   let previewRequest = null;
   let selectedLink = null;
   let listScrollY = 0;
+  let filterAnimation;
 
   function render() {
     let hasMatches = false;
@@ -72,7 +74,15 @@
   }
 
   function applyFilter() {
+    filterAnimation?.cancel();
     render();
+    if (!reduceMotion.matches) {
+      const results = empty.hidden ? grid : empty;
+      filterAnimation = results.animate?.([
+        {opacity: 0.3, transform: 'translateY(4px)'},
+        {opacity: 1, transform: 'translateY(0)'},
+      ], {duration: 180, easing: 'ease-out'});
+    }
     if (embedded) {
       scrollPort.scrollTop = 0;
       return;
