@@ -51,6 +51,8 @@ func TestActorPageRendersTimelineAndReturnsToWork(t *testing.T) {
 		posterProxyURL("https://image.tmdb.org/t/p/w780/current.jpg", true),
 		`class="actor-work-preview" aria-labelledby="actor-preview-title" hidden`,
 		`href="/?work=tv%3A10&amp;scope=domestic"`, `href="/?work=movie%3A10&amp;tab=movies"`,
+		`href="https://re0.me/tmdb/tv/10"`, `href="https://re0.me/tmdb/movie/10"`,
+		`aria-label="搜网盘《近期剧集》"`,
 		"https://www.instagram.com/actor.42/", "角色甲 / 角色乙", "8.1", "待定",
 	} {
 		if !strings.Contains(body, want) {

@@ -28,6 +28,7 @@ type actorView struct {
 type actorWork struct {
 	Title, Kind, Role, Poster, URL string
 	Date, Year, Month, Rating      string
+	PanURL                         string
 	wallPoster                     actorWallPoster
 	popularity                     float64
 }
@@ -132,6 +133,7 @@ func buildActorView(profile tmdb.PersonProfile, backURL string) actorView {
 			Role:   role,
 			Poster: posterProxyURL(poster, true),
 			URL:    path,
+			PanURL: buildSearchPanHref(credit.MediaType == "movie", credit.ID, title),
 			Year:   "待定",
 			wallPoster: actorWallPoster{
 				Original: posterProxyURL(strings.Replace(poster, "/t/p/w780/", "/t/p/original/", 1), false),

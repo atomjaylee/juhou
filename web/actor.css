@@ -280,12 +280,17 @@ html[data-actor-embedded] .actor-work-content {
 }
 
 .actor-work-grid {
+  --work-poster-width: 88px;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px 8px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.actor-work-grid > li {
+  position: relative;
 }
 
 .actor-work {
@@ -308,7 +313,7 @@ html[data-actor-embedded] .actor-work-content {
 
 .actor-work-art {
   position: relative;
-  width: min(100%, 88px);
+  width: min(100%, var(--work-poster-width));
   aspect-ratio: 2 / 3;
   border-radius: 6px;
   overflow: hidden;
@@ -355,6 +360,35 @@ html[data-actor-embedded] .actor-work-content {
   color: #fff9f0;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+}
+
+.actor-work-pan {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: max(4px, calc((100% - var(--work-poster-width)) / 2 + 4px));
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: fit-content;
+  min-height: 22px;
+  padding-inline: 4px;
+  border-radius: 4px;
+  background: #241812e8;
+  color: #fff9f0;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.actor-work-pan:hover {
+  background: #241812;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.actor-work-grid > li:not(:has(.actor-work-poster)) .actor-work-pan {
+  position: static;
+  margin: 4px auto 0;
 }
 
 .actor-preview-body {
