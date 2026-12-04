@@ -4084,9 +4084,42 @@ html:has(.detail-dialog--drama[open]) {
   box-shadow: 0 18px 66px #17100eba;
 }
 
+.actor-modal[open] {
+  animation: actor-modal-enter 260ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.actor-modal[open].is-closing {
+  animation: actor-modal-exit 180ms ease-in both;
+}
+
 .actor-modal::backdrop {
   background: #17100d80;
   backdrop-filter: blur(3px);
+}
+
+.actor-modal[open]::backdrop {
+  animation: actor-modal-backdrop-enter 260ms ease-out both;
+}
+
+.actor-modal[open].is-closing::backdrop {
+  animation: actor-modal-backdrop-exit 180ms ease-in both;
+}
+
+@keyframes actor-modal-enter {
+  from { opacity: 0; transform: translateY(12px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes actor-modal-exit {
+  to { opacity: 0; transform: translateY(8px) scale(.985); }
+}
+
+@keyframes actor-modal-backdrop-enter {
+  from { opacity: 0; }
+}
+
+@keyframes actor-modal-backdrop-exit {
+  to { opacity: 0; }
 }
 
 .actor-modal-frame {
@@ -4094,6 +4127,36 @@ html:has(.detail-dialog--drama[open]) {
   width: 100%;
   height: 100%;
   border: 0;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.actor-modal-frame.is-ready {
+  opacity: 1;
+}
+
+.actor-modal-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #f8e5d1;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actor-modal[open],
+  .actor-modal[open].is-closing,
+  .actor-modal[open]::backdrop,
+  .actor-modal[open].is-closing::backdrop {
+    animation: none;
+  }
+
+  .actor-modal-frame {
+    transition: none;
+  }
 }
 
 .actor-modal-close {

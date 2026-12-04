@@ -822,6 +822,7 @@
   const modalToast = document.getElementById('modal-toast');
   const actorModal = document.getElementById('actor-modal');
   const actorModalFrame = document.getElementById('actor-modal-frame');
+  const actorModalLoading = document.getElementById('actor-modal-loading');
   const actorModalClose = document.getElementById('actor-modal-close');
 
   function buildEmbyPlayURL(itemId) {
@@ -4191,24 +4192,46 @@
   }
 
   if (actorModal) {
+    function closeActorModal() {
+      if (!actorModal.open || actorModal.classList.contains('is-closing')) return;
+      actorModal.classList.add('is-closing');
+      const animation = actorModal.getAnimations?.().find((item) => item.animationName === 'actor-modal-exit');
+      const finish = () => actorModal.close();
+      if (animation) animation.finished.then(finish, finish);
+      else finish();
+    }
+
     modalCast.addEventListener('click', (e) => {
       const link = e.target.closest('.dialog-cast-link');
       if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey ||
         !window.matchMedia('(min-width: 900px) and (hover: hover)').matches) return;
       e.preventDefault();
+      actorModalLoading.hidden = false;
       actorModalFrame.src = link.href;
       actorModal.showModal();
     });
-    actorModalClose.addEventListener('click', () => actorModal.close());
+    actorModalClose.addEventListener('click', closeActorModal);
     actorModal.addEventListener('click', (e) => {
-      if (e.target === actorModal) actorModal.close();
+      if (e.target === actorModal) closeActorModal();
     });
-    actorModal.addEventListener('close', () => actorModalFrame.removeAttribute('src'));
+    actorModal.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeActorModal();
+    });
+    actorModal.addEventListener('close', () => {
+      actorModal.classList.remove('is-closing');
+      actorModalFrame.classList.remove('is-ready');
+      actorModalFrame.removeAttribute('src');
+    });
     actorModalFrame.addEventListener('load', () => {
-      actorModalFrame.contentDocument?.addEventListener('keydown', (e) => {
+      const content = actorModalFrame.contentDocument;
+      if (!actorModal.open || !content || content.URL === 'about:blank') return;
+      actorModalFrame.classList.add('is-ready');
+      actorModalLoading.hidden = true;
+      content.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || !actorModal.open) return;
         e.preventDefault();
-        actorModal.close();
+        closeActorModal();
       });
     });
   }
