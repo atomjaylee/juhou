@@ -39,9 +39,11 @@ html[data-theme="dark"] .actor-page {
   position: absolute;
   inset: 0;
   content: "";
-  background: linear-gradient(180deg, #20140d24 0%, #20140d12 29%,
-    color-mix(in srgb, var(--actor-canvas) 76%, transparent) 55%,
-    var(--actor-canvas) 80%);
+  background: linear-gradient(180deg, #20140d24 0%, #20140d12 25%,
+    color-mix(in srgb, var(--actor-canvas) 24%, transparent) 40%,
+    color-mix(in srgb, var(--actor-canvas) 58%, transparent) 55%,
+    color-mix(in srgb, var(--actor-canvas) 86%, transparent) 72%,
+    var(--actor-canvas) 94%);
 }
 
 .actor-wall {
@@ -60,19 +62,19 @@ html[data-theme="dark"] .actor-page {
   margin: 0;
   padding: 0;
   list-style: none;
-  animation: actor-wall-scroll 60s linear infinite;
+  animation: actor-wall-scroll 100s linear infinite;
 }
 
 .actor-wall-track:nth-child(2) {
   margin-top: -9vh;
-  animation-duration: 72s;
-  animation-delay: -12s;
+  animation-duration: 120s;
+  animation-delay: -20s;
   animation-direction: reverse;
 }
 
 .actor-wall-track:nth-child(3) {
-  animation-duration: 66s;
-  animation-delay: -9s;
+  animation-duration: 110s;
+  animation-delay: -15s;
 }
 
 .actor-wall-track li {
@@ -189,11 +191,14 @@ html[data-theme="dark"] .actor-page {
 .actor-details::before {
   position: absolute;
   z-index: -1;
-  top: -28px;
+  top: -48px;
   bottom: 0;
   left: 50%;
   width: 100vw;
-  background: linear-gradient(transparent, color-mix(in srgb, var(--actor-canvas) 94%, transparent) 132px);
+  background: linear-gradient(transparent,
+    color-mix(in srgb, var(--actor-canvas) 24%, transparent) 84px,
+    color-mix(in srgb, var(--actor-canvas) 72%, transparent) 192px,
+    color-mix(in srgb, var(--actor-canvas) 94%, transparent) 310px);
   transform: translateX(-50%);
   content: "";
 }
