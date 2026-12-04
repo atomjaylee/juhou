@@ -74,11 +74,10 @@
           <button class="facet-pill" type="button" data-actor-kind="剧集" aria-pressed="false">剧集</button>
         </div>
         {{if .EmbyReady}}
-        <div class="facet-pills" role="group" aria-label="入库状态">
-          <button class="facet-pill" type="button" data-actor-library="" aria-pressed="true">全部状态</button>
-          <button class="facet-pill" type="button" data-actor-library="in" aria-pressed="false">在库</button>
-          <button class="facet-pill" type="button" data-actor-library="out" aria-pressed="false">不在库</button>
-        </div>
+        <label class="actor-library-switch">
+          <input type="checkbox" role="switch" data-actor-library>
+          只看不在库
+        </label>
         {{end}}
       </div>
       {{end}}
