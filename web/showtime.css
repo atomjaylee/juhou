@@ -4048,6 +4048,18 @@ html:has(.detail-dialog--drama[open]) {
     padding-bottom: 8px;
   }
 
+  .detail-dialog--drama .mp-modal-overview-column .dialog-schedule {
+    width: 100%;
+  }
+
+  .mp-modal-overview-column .sched-cal-grid {
+    --week-height: clamp(36px, 6dvh, 43px);
+  }
+
+  .mp-modal-overview-column .sched-cal-day {
+    font-size: 15px;
+  }
+
   .detail-dialog--drama .mp-modal-management {
     align-content: start;
     padding: var(--sheet-gutter);

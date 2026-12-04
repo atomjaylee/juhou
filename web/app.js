@@ -1280,7 +1280,7 @@
     return {dayMap, months, currMonthKey, maxScheduledEp, tbaList, fullSeason};
   }
 
-  function renderModalSchedule(work, target = modalSchedule, {minDays = 2, trackProgress = true} = {}) {
+  function renderModalSchedule(work, target = modalSchedule, {minDays = 2, trackProgress = true, showPending = true} = {}) {
     if (!target) return false;
     target.replaceChildren();
     const {dayMap, months, currMonthKey, maxScheduledEp, tbaList, fullSeason} = parseScheduleData(work.schedule, work.seasonDetail);
@@ -1294,7 +1294,7 @@
     if (defaultIdx < 0) defaultIdx = months.length - 1;
 
     const beijingToday = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Shanghai'});
-    const pendingText = formatPendingList(tbaList, work.totalEp, maxScheduledEp, fullSeason);
+    const pendingText = showPending ? formatPendingList(tbaList, work.totalEp, maxScheduledEp, fullSeason) : '';
     let activeMonth = defaultIdx;
     let selectedDay = '';
 
@@ -3800,12 +3800,20 @@
     }
   }
 
+  function renderMPUpdateCalendar(work) {
+    mpModalCalendarNote.hidden = renderModalSchedule(work, mpModalSchedule, {
+      minDays: 1,
+      trackProgress: false,
+      showPending: false,
+    });
+  }
+
   function renderMPDramaExtras(work) {
     const isDrama = work.kind === 'drama';
     renderModalCast(isDrama ? work.cast || [] : [], work, mpModalCast);
     mpModalCalendarCard.hidden = !isDrama;
     if (!isDrama) return;
-    mpModalCalendarNote.hidden = renderModalSchedule(work, mpModalSchedule, {minDays: 1, trackProgress: false});
+    renderMPUpdateCalendar(work);
     mpModalCalendarNote.textContent = '暂无可用的分集排期。';
   }
 
@@ -3823,7 +3831,7 @@
       if (needsCast && data.cast?.length) renderModalCast(data.cast, {...work, tmdbId: id}, mpModalCast);
       if (needsSchedule) {
         const seasonWork = {...work, schedule: data.schedule, seasonDetail: data.season_detail, totalEp: data.total_ep};
-        mpModalCalendarNote.hidden = renderModalSchedule(seasonWork, mpModalSchedule, {minDays: 1, trackProgress: false});
+        renderMPUpdateCalendar(seasonWork);
       }
     } catch {
       // Keep local cast and dates when the season lookup fails.
