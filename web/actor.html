@@ -78,7 +78,7 @@
       <ol class="actor-work-grid">
         {{range .Works}}
         <li data-work-kind="{{.Kind}}">
-          <a class="actor-work" href="{{.URL}}" target="_top">
+          <a class="actor-work" href="{{.URL}}" target="_top"{{if .Role}} data-role="{{.Role}}"{{end}}>
             <div class="actor-work-art">
               {{if .Poster}}<img class="actor-work-poster" src="{{.Poster}}" alt="" width="112" height="168" loading="lazy" decoding="async">{{end}}
               {{if .Rating}}<span class="actor-rating"><img src="{{asset "/logos/tmdb.png"}}" alt="TMDB" width="12" height="12">{{.Rating}}</span>{{end}}
@@ -94,6 +94,19 @@
         </li>
         {{end}}
       </ol>
+      <section class="actor-work-preview" aria-labelledby="actor-preview-title" hidden>
+        <button class="actor-preview-back" type="button" data-preview-back>‹ 返回作品</button>
+        <div class="actor-preview-body">
+          <img class="actor-preview-poster" alt="" width="88" height="132" hidden>
+          <div class="actor-preview-info">
+            <h2 id="actor-preview-title" tabindex="-1"></h2>
+            <p class="actor-preview-meta"></p>
+            <p class="actor-preview-role" hidden></p>
+            <p class="actor-preview-summary" aria-live="polite"></p>
+            <a class="actor-preview-open" href="/" target="_top">打开完整详情</a>
+          </div>
+        </div>
+      </section>
       {{else}}
       <p class="actor-empty">暂无参演作品记录。</p>
       {{end}}

@@ -48,6 +48,7 @@ func TestActorPageRendersTimelineAndReturnsToWork(t *testing.T) {
 		`<aside class="actor-backdrop" aria-hidden="true">`, `class="actor-wall-track"`,
 		posterProxyURL("https://image.tmdb.org/t/p/w780/current.jpg", false),
 		posterProxyURL("https://image.tmdb.org/t/p/w780/current.jpg", true),
+		`class="actor-work-preview" aria-labelledby="actor-preview-title" hidden`,
 		`href="/?work=tv%3A10&amp;scope=domestic"`, `href="/?work=movie%3A10&amp;tab=movies"`,
 		"https://www.instagram.com/actor.42/", "角色甲 / 角色乙", "8.1", "待定",
 	} {

@@ -407,6 +407,76 @@ html[data-actor-embedded] .actor-hero {
   font-variant-numeric: tabular-nums;
 }
 
+.actor-preview-body {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.actor-preview-body:has(> img[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.actor-preview-poster {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  border-radius: 7px;
+  object-fit: cover;
+}
+
+.actor-preview-info h2 {
+  margin: 0;
+  color: var(--actor-ink);
+  font-size: 19px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.actor-preview-meta,
+.actor-preview-role,
+.actor-preview-summary {
+  margin: 6px 0 0;
+  color: var(--actor-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.actor-preview-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.actor-preview-back,
+.actor-preview-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--actor-line);
+  border-radius: 6px;
+  background: var(--actor-panel);
+  color: var(--actor-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.actor-preview-open {
+  margin-top: 10px;
+}
+
+.actor-preview-back:hover,
+.actor-preview-open:hover {
+  background: var(--actor-panel-hover);
+  color: var(--actor-ink);
+}
+
 .actor-empty,
 .actor-source {
   color: var(--actor-secondary);
