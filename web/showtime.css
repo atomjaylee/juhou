@@ -3973,7 +3973,7 @@ html:has(.detail-dialog--drama[open]) {
 
 .detail-dialog--drama .dialog-content {
   gap: 8px;
-  padding: 0 var(--sheet-gutter) 6px;
+  padding: 0 var(--sheet-gutter) 12px;
   background: transparent;
   overflow: visible;
 }
