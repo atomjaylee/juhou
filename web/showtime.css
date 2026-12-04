@@ -3417,14 +3417,6 @@ html:has(.mp-dialog[open]) {
   font-weight: 720;
 }
 
-.sched-cal-pending {
-  margin: 8px 0 0;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--sheet-muted);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Single-Day Episode Drawer Inside Modal */
 .sched-ep-drawer {
   margin-top: 10px;
@@ -4029,8 +4021,16 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 @media (width >= 800px) {
+  .detail-dialog--drama {
+    --sheet-column-width: min(449px, calc((100% - 50px) / 2));
+  }
+
+  #detail-modal.detail-dialog--drama:has(#modal-schedule:not([hidden])) {
+    width: calc(var(--sheet-column-width) + 2px);
+  }
+
   #mp-detail-modal.detail-dialog--drama {
-    width: min(900px, calc(100% - 48px));
+    width: calc(2 * var(--sheet-column-width) + 2px);
     max-height: min(780px, calc(100dvh - 36px));
   }
 
@@ -4048,15 +4048,15 @@ html:has(.detail-dialog--drama[open]) {
     padding-bottom: 8px;
   }
 
-  .detail-dialog--drama .mp-modal-overview-column .dialog-schedule {
+  .detail-dialog--drama .dialog-schedule {
     width: 100%;
   }
 
-  .mp-modal-overview-column .sched-cal-grid {
+  .detail-dialog--drama .sched-cal-grid {
     --week-height: clamp(36px, 6dvh, 43px);
   }
 
-  .mp-modal-overview-column .sched-cal-day {
+  .detail-dialog--drama .sched-cal-day {
     font-size: 15px;
   }
 

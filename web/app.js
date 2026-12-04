@@ -1195,23 +1195,6 @@
     return run;
   }
 
-  function formatPendingList(tbaList, totalEp, maxScheduledEp, fullSeason) {
-    if (fullSeason) {
-      if (!tbaList || tbaList.length === 0) return '';
-      if (tbaList.length <= 8) {
-        return `待定：${tbaList.map((n) => `E${n}`).join('、')}`;
-      }
-      return `待定：E${tbaList[0]}、E${tbaList[1]}、E${tbaList[2]} … E${tbaList[tbaList.length - 1]}（共 ${tbaList.length} 集）`;
-    }
-    if (!totalEp || !maxScheduledEp || totalEp <= maxScheduledEp) return '';
-    const rem = totalEp - maxScheduledEp;
-    if (rem <= 8) {
-      const list = Array.from({length: rem}, (_, i) => `E${maxScheduledEp + 1 + i}`);
-      return `待定：${list.join('、')}`;
-    }
-    return `待定：E${maxScheduledEp + 1}、E${maxScheduledEp + 2}、E${maxScheduledEp + 3} … E${totalEp}（共 ${rem} 集）`;
-  }
-
   function formatEpisodeRangeNums(nums) {
     if (!nums || nums.length === 0) return '';
     const minEp = nums[0];
@@ -1224,8 +1207,6 @@
     const monthKeys = new Set();
     const months = [];
     let currMonthKey = '';
-    let maxScheduledEp = 0;
-    let tbaList = [];
     let fullSeason = false;
 
     if (rawDetail) {
@@ -1233,7 +1214,6 @@
         const parsed = JSON.parse(rawDetail);
         if (parsed && parsed.d && typeof parsed.d === 'object') {
           fullSeason = Boolean(parsed.full);
-          if (Array.isArray(parsed.tba)) tbaList = parsed.tba;
           const currDay = parsed.curr || '';
           for (const [isoDay, eps] of Object.entries(parsed.d)) {
             const dt = parseISODateUTC(isoDay);
@@ -1248,7 +1228,6 @@
               months.push({year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1, key: ym});
             }
             if (isCurr) currMonthKey = ym;
-            if (nums.length) maxScheduledEp = Math.max(maxScheduledEp, nums[nums.length - 1]);
           }
         }
       } catch {
@@ -1272,18 +1251,17 @@
           months.push({year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1, key: ym});
         }
         if (isCurr === '1') currMonthKey = ym;
-        if (maxEp > maxScheduledEp) maxScheduledEp = maxEp;
       }
     }
 
     months.sort((a, b) => a.key.localeCompare(b.key));
-    return {dayMap, months, currMonthKey, maxScheduledEp, tbaList, fullSeason};
+    return {dayMap, months, currMonthKey, fullSeason};
   }
 
-  function renderModalSchedule(work, target = modalSchedule, {minDays = 2, trackProgress = true, showPending = true} = {}) {
+  function renderModalSchedule(work, target = modalSchedule, {minDays = 2, trackProgress = true} = {}) {
     if (!target) return false;
     target.replaceChildren();
-    const {dayMap, months, currMonthKey, maxScheduledEp, tbaList, fullSeason} = parseScheduleData(work.schedule, work.seasonDetail);
+    const {dayMap, months, currMonthKey, fullSeason} = parseScheduleData(work.schedule, work.seasonDetail);
     const minRequired = fullSeason ? 1 : minDays;
     if (dayMap.size < minRequired || months.length === 0) {
       target.hidden = true;
@@ -1294,7 +1272,6 @@
     if (defaultIdx < 0) defaultIdx = months.length - 1;
 
     const beijingToday = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Shanghai'});
-    const pendingText = showPending ? formatPendingList(tbaList, work.totalEp, maxScheduledEp, fullSeason) : '';
     let activeMonth = defaultIdx;
     let selectedDay = '';
 
@@ -1348,12 +1325,6 @@
     drawer.hidden = true;
 
     target.append(bar, grid, drawer);
-    if (pendingText) {
-      const pending = document.createElement('p');
-      pending.className = 'sched-cal-pending';
-      pending.textContent = pendingText;
-      target.append(pending);
-    }
 
     function renderDrawer() {
       drawer.replaceChildren();
@@ -3804,7 +3775,6 @@
     mpModalCalendarNote.hidden = renderModalSchedule(work, mpModalSchedule, {
       minDays: 1,
       trackProgress: false,
-      showPending: false,
     });
   }
 
@@ -3830,7 +3800,7 @@
       if (signal.aborted || !mpDialog.open || activeWork !== work) return;
       if (needsCast && data.cast?.length) renderModalCast(data.cast, {...work, tmdbId: id}, mpModalCast);
       if (needsSchedule) {
-        const seasonWork = {...work, schedule: data.schedule, seasonDetail: data.season_detail, totalEp: data.total_ep};
+        const seasonWork = {...work, schedule: data.schedule, seasonDetail: data.season_detail};
         renderMPUpdateCalendar(seasonWork);
       }
     } catch {
