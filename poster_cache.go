@@ -12,9 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atomjaylee/juhou/internal/fanart"
+	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
 const (
@@ -42,6 +46,10 @@ func allowedPosterURL(raw string) (string, bool) {
 		return "", false
 	}
 	host := strings.ToLower(u.Hostname())
+	if host == "assets.fanart.tv" {
+		clean := fanart.PosterURL(raw)
+		return clean, clean != ""
+	}
 	for _, domain := range allowedPosterDomains {
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return u.String(), true
@@ -70,6 +78,17 @@ func posterProxyURL(raw string, thumb bool) string {
 		}
 	}
 	return "/img?u=" + url.QueryEscape(clean)
+}
+
+func fanartMovieURL(id int64, fallback string) string {
+	if id < 1 || (fallback != "" && !strings.HasPrefix(fallback, "/img?u=")) {
+		return fallback
+	}
+	query := "movie=" + strconv.FormatInt(id, 10)
+	if fallback == "" {
+		return "/img?" + query
+	}
+	return fallback + "&" + query
 }
 
 type posterFlight struct {
@@ -178,35 +197,81 @@ func (p *posterCache) Prune(now time.Time, maxBytes int64) (removed int) {
 }
 
 func (p *posterCache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p.serve(w, r, nil)
+}
+
+func (p *posterCache) serve(w http.ResponseWriter, r *http.Request, settings *settingsService) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	target, ok := allowedPosterURL(r.URL.Query().Get("u"))
-	if !ok {
+	query := r.URL.Query()
+	target, allowed := allowedPosterURL(query.Get("u"))
+	id, _ := strconv.ParseInt(query.Get("movie"), 10, 64)
+	if !allowed && (id < 1 || query.Get("u") != "") {
 		http.Error(w, "invalid poster url", http.StatusBadRequest)
 		return
+	}
+	if id > 0 && settings != nil {
+		keys := settings.config.EffectiveFanartKeys()
+		if keys.Configured() {
+			ctx, cancel := context.WithTimeout(r.Context(), 2500*time.Millisecond)
+			poster := settings.fanart.MoviePoster(ctx, id, keys)
+			found := p.tryPoster(w, r.WithContext(ctx), poster)
+			cancel()
+			if found {
+				return
+			}
+			// Some listings carry a platform poster rather than a TMDB image.
+			if !strings.HasPrefix(target, "https://image.tmdb.org/") && settings.tmdb != nil && settings.tmdb.HasToken() {
+				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+				defer cancel()
+				if film, err := settings.tmdb.GetByID(ctx, "movie", id); err == nil && film != nil {
+					poster := (tmdb.Artwork{ID: id, Path: film.PosterPath}).URL()
+					if p.tryPoster(w, r.WithContext(ctx), poster) {
+						return
+					}
+				}
+			}
+		}
+	}
+	if !allowed {
+		http.NotFound(w, r)
+		return
+	}
+	if !p.tryPoster(w, r, target) {
+		http.Error(w, "poster unavailable", http.StatusBadGateway)
+	}
+}
+
+func (p *posterCache) tryPoster(w http.ResponseWriter, r *http.Request, target string) bool {
+	if target == "" {
+		return false
 	}
 	sum := sha256.Sum256([]byte(target))
 	key := hex.EncodeToString(sum[:])
 
 	if data, ct, hit := p.readDisk(key); hit {
 		p.writeImage(w, r, key, ct, data)
-		return
+		return true
 	}
 
 	data, ct, err := p.fetchSingleflight(r, key, target)
 	if err != nil {
-		http.Error(w, "poster unavailable", http.StatusBadGateway)
-		return
+		return false
 	}
 	p.writeImage(w, r, key, ct, data)
+	return true
 }
 
 func (p *posterCache) writeImage(w http.ResponseWriter, r *http.Request, etag, ct string, data []byte) {
 	quoted := `"` + etag[:16] + `"`
 	w.Header().Set("Content-Type", ct)
-	w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+	if r.URL.Query().Has("movie") {
+		w.Header().Set("Cache-Control", "private, no-cache")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+	}
 	w.Header().Set("ETag", quoted)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.Header.Get("If-None-Match") == quoted {

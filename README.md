@@ -20,7 +20,7 @@ docker compose up --build -d
 
 各来源启动时独立抓取，成功后每 10 分钟更新。抓取失败只影响该来源，保留上一次成功结果和时间；只有确有成功条目时才标为部分更新。平台只给月日时仍显示月日；优酷只在页面带有同日可信生成时间时才换算「明天」等相对日期。腾讯待播节目没有明确日期时只放在待定档。
 
-电影优先使用已核实的 TMDB 780 像素宽海报，无法匹配或图加载失败时使用原平台图。已核实的片单不需要令牌；想自动匹配新片，可从 [TMDB API 设置](https://www.themoviedb.org/settings/api) 取得 **API Read Access Token**，在本地 `.env` 配置 `TMDB_READ_TOKEN` 后执行 `docker compose up -d`。令牌不应提交到仓库。自动匹配要求同名且至少两位演员核对一致，档期仍取原平台。
+电影可在设置中填写 [Fanart.tv 个人 API Key](https://fanart.tv/get-an-api-key/)，有 TMDB 编号的电影优先显示 Fanart.tv 海报，其次用 TMDB 海报，再用原平台图。想自动匹配新片，可从 [TMDB API 设置](https://www.themoviedb.org/settings/api) 取得 **API Read Access Token**，在本地 `.env` 配置 `TMDB_READ_TOKEN` 后执行 `docker compose up -d`。密钥不应提交到仓库。自动匹配要求同名且至少两位演员核对一致，档期仍取原平台。
 
 - `/upcoming`：默认读爱奇艺；可用 `source=youku`、`source=tencent`、`source=mango` 切换来源；用 `kind=movie` 读取该来源的电影数据（腾讯暂不支持电影）。每份返回都有来源状态（`pending` 等待首次抓取、`ok` 正常、`stale` 暂未核对到新结果）。
 - `/healthz`：服务和数据库可用性，不代表数据源已更新。

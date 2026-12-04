@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/atomjaylee/juhou/internal/fanart"
 )
 
 const (
@@ -16,6 +18,7 @@ const (
 
 type appConfig struct {
 	TMDB       tmdbFileConfig       `json:"tmdb"`
+	Fanart     fanartFileConfig     `json:"fanart,omitempty"`
 	MoviePilot moviepilotFileConfig `json:"moviepilot"`
 	Emby       embyFileConfig       `json:"emby"`
 	Auth       authFileConfig       `json:"auth,omitempty"`
@@ -27,6 +30,10 @@ type authFileConfig struct {
 
 type tmdbFileConfig struct {
 	ReadToken string `json:"read_token,omitempty"`
+}
+
+type fanartFileConfig struct {
+	ClientKey string `json:"client_key,omitempty"`
 }
 
 type moviepilotFileConfig struct {
@@ -150,6 +157,14 @@ func (s *configStore) EffectiveTMDBToken() (token, source string) {
 		return v, "env"
 	}
 	return "", ""
+}
+
+func (s *configStore) EffectiveFanartKeys() fanart.Keys {
+	personal := strings.TrimSpace(s.Snapshot().Fanart.ClientKey)
+	if personal == "" {
+		personal = strings.TrimSpace(os.Getenv("FANART_CLIENT_KEY"))
+	}
+	return fanart.Keys{Project: strings.TrimSpace(os.Getenv("FANART_API_KEY")), Personal: personal}
 }
 
 func (s *configStore) EffectiveAuthPassword() (password, source string) {

@@ -135,6 +135,8 @@ type pageView struct {
 	TMDBConfigured        bool
 	TMDBSource            string
 	TMDBTokenMask         string
+	FanartConfigured      bool
+	FanartSaved           bool
 	MPSource              string
 	MPUsername            string
 	EmbySource            string

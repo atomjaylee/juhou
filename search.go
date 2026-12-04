@@ -257,7 +257,7 @@ func parseSearchQuery(raw string) parsedSearchQuery {
 	return pq
 }
 
-func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyManager, tmdbClient *tmdb.Client) http.HandlerFunc {
+func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyManager, tmdbClient *tmdb.Client, config *configStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		instant := now()
@@ -648,8 +648,14 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 			matches = matches[:limit]
 		}
 		results := make([]searchResult, 0, len(matches))
+		fanartEnabled := config.EffectiveFanartKeys().Configured()
 		for _, m := range matches {
-			results = append(results, m.res)
+			result := m.res
+			if fanartEnabled && result.Kind == "movie" {
+				result.Thumb = fanartMovieURL(result.TMDBID, result.Thumb)
+				result.Poster = fanartMovieURL(result.TMDBID, result.Poster)
+			}
+			results = append(results, result)
 		}
 
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
