@@ -805,9 +805,7 @@
   const modalOverview = document.getElementById('modal-overview');
   const modalSchedule = document.getElementById('modal-schedule');
   const modalExtra = document.getElementById('modal-extra');
-  const modalCastStrip = document.getElementById('modal-cast-strip');
   const modalCast = document.getElementById('modal-cast');
-  const modalCastNext = document.getElementById('modal-cast-next');
   const modalActions = document.getElementById('modal-actions');
   const modalFooterActions = document.getElementById('modal-footer-actions');
   const modalCopyFull = document.getElementById('modal-copy-full');
@@ -3801,13 +3799,9 @@
     }
   }
 
-  function syncModalCastNext() {
-    modalCastStrip.classList.toggle('has-overflow', modalCast.scrollWidth > modalCastStrip.clientWidth + 1);
+  function syncModalCastFade() {
     const hasMore = modalCast.clientWidth > 0 && modalCast.scrollWidth - modalCast.clientWidth - modalCast.scrollLeft > 1;
-    if (!hasMore && document.activeElement === modalCastNext) {
-      modalCast.focus({preventScroll: true});
-    }
-    modalCastNext.hidden = !hasMore;
+    modalCast.classList.toggle('has-more', hasMore);
   }
 
   function renderModalCast(actors) {
@@ -3833,9 +3827,9 @@
       return item;
     });
     modalCast.replaceChildren(...cards);
-    modalCastStrip.hidden = cards.length === 0;
+    modalCast.hidden = cards.length === 0;
     modalCast.scrollLeft = 0;
-    syncModalCastNext();
+    syncModalCastFade();
   }
 
   async function loadModalMovieCast(work) {
@@ -3986,7 +3980,7 @@
     dialog.showModal();
     modalScroll.scrollTop = 0;
     modalCast.scrollLeft = 0;
-    syncModalCastNext();
+    syncModalCastFade();
     modalTitle.focus({preventScroll: true});
     if (!isDrama) void loadModalMovieCast(work);
 
@@ -4180,11 +4174,8 @@
 
   if (dialog) {
 
-    modalCast.addEventListener('scroll', syncModalCastNext, {passive: true});
-    window.addEventListener('resize', syncModalCastNext);
-    modalCastNext.addEventListener('click', () => {
-      modalCast.scrollBy({left: modalCast.clientWidth * .85, behavior: 'smooth'});
-    });
+    modalCast.addEventListener('scroll', syncModalCastFade, {passive: true});
+    window.addEventListener('resize', syncModalCastFade);
 
     modalClose?.addEventListener('click', () => dialog.close());
     modalDone?.addEventListener('click', () => dialog.close());

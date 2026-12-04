@@ -4000,17 +4000,8 @@ html:has(.detail-dialog--drama[open]) {
   color: var(--sheet-muted);
 }
 
-.dialog-cast-strip {
-  position: relative;
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-
-.dialog-cast-strip.has-overflow {
-  padding-inline-end: 28px;
-}
-
 .dialog-cast {
+  grid-column: 1 / -1;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 48px;
@@ -4032,28 +4023,8 @@ html:has(.detail-dialog--drama[open]) {
   outline: none;
 }
 
-.dialog-cast-next {
-  position: absolute;
-  top: 9px;
-  inset-inline-end: 0;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--sheet-rule);
-  border-radius: 50%;
-  background: var(--sheet-control);
-  color: var(--fg);
-  box-shadow: 0 1px 6px rgba(20, 20, 19, .2);
-  font: inherit;
-  font-size: 19px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.dialog-cast-next:hover {
-  background: var(--sheet-control-hover);
+.dialog-cast.has-more {
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
 }
 
 .dialog-cast-avatar {
