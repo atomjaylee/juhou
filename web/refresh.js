@@ -101,7 +101,7 @@ if (refreshBar) {
     const remaining = Math.max(0, Math.ceil((nextAt - performance.now()) / 1000));
     const busy = submitting || status.running;
     button.disabled = busy || performance.now() < canRequestAt;
-    button.textContent = busy ? '刷新中…' : '刷新排期';
+    button.textContent = busy ? '刷新中…' : '刷新';
     refreshBar.dataset.refreshState = busy ? 'busy' : status.failed ? 'stale' : 'ready';
     const shortLabel = busy ? '排期更新中' : status.failed ? '排期部分待更' : '排期正常';
     if (message.textContent !== shortLabel) message.textContent = shortLabel;

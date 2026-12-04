@@ -79,7 +79,8 @@
       btn.type = 'button';
       btn.className = 'restore-btn';
       btn.dataset.unhideKey = item.key;
-      btn.textContent = '恢复显示';
+      btn.textContent = '恢复';
+      btn.setAttribute('aria-label', '恢复显示');
       li.append(span, btn);
       hiddenListEl.append(li);
     }
@@ -386,7 +387,7 @@
     if (premiereToggle) {
       const premiereCount = cards.filter((c) => c.dataset.premiere === '1').length;
       if ((premiereCount > 0 && premiereCount < cards.length) || onlyPremiere) {
-        premiereToggle.textContent = `仅看新剧 (${premiereCount})`;
+        premiereToggle.textContent = `新剧 (${premiereCount})`;
         premiereToggle.setAttribute('aria-pressed', String(onlyPremiere));
         premiereToggle.hidden = false;
         premiereToggle.addEventListener('click', () => {
@@ -405,7 +406,7 @@
     if (returningToggle) {
       const returningCount = cards.filter((c) => c.dataset.returning === '1').length;
       if ((returningCount > 0 && returningCount < cards.length) || onlyReturning) {
-        returningToggle.textContent = `仅看回归 (${returningCount})`;
+        returningToggle.textContent = `回归 (${returningCount})`;
         returningToggle.setAttribute('aria-pressed', String(onlyReturning));
         returningToggle.hidden = false;
         returningToggle.addEventListener('click', () => {
@@ -424,7 +425,7 @@
     if (highRatedToggle) {
       const highCount = cards.filter((c) => Number(c.dataset.rating || 0) >= highRatedMin).length;
       if (highCount > 0 || onlyHighRated) {
-        highRatedToggle.textContent = isMoviePage ? `★ 6.5+ 精选 (${highCount})` : `★ 7.5+ (${highCount})`;
+        highRatedToggle.textContent = `★ ${highRatedMin}+ (${highCount})`;
         highRatedToggle.setAttribute('aria-pressed', String(onlyHighRated));
         highRatedToggle.hidden = false;
         highRatedToggle.addEventListener('click', () => {
@@ -439,7 +440,7 @@
     if (hideEmbyToggle) {
       const inLibCount = cards.filter((c) => c.dataset.embyInLibrary === '1').length;
       if (inLibCount > 0 || hideEmby) {
-        hideEmbyToggle.textContent = `隐藏已入库 (${inLibCount})`;
+        hideEmbyToggle.textContent = `隐藏入库 (${inLibCount})`;
         hideEmbyToggle.setAttribute('aria-pressed', String(hideEmby));
         hideEmbyToggle.hidden = false;
         hideEmbyToggle.addEventListener('click', () => {
@@ -1363,7 +1364,7 @@
         const currWatched = work.watchedEp || 0;
         const alreadyDone = currWatched >= info.maxEp;
         progBtn.className = 'sched-ep-progress-btn' + (alreadyDone ? ' is-done' : '');
-        progBtn.textContent = alreadyDone ? `已看至第 ${currWatched} 集 ✓` : `标记看到第 ${info.maxEp} 集`;
+        progBtn.textContent = alreadyDone ? `已看至 ${currWatched} 集 ✓` : `标记至 ${info.maxEp} 集`;
         progBtn.addEventListener('click', async () => {
           const nextWatched = currWatched >= info.maxEp ? Math.max(0, info.maxEp - (info.eps?.length || 1)) : info.maxEp;
           try {
@@ -1823,7 +1824,8 @@
 
     if (mpModalToggleStateBtn) {
       const paused = rawState === 'S';
-      mpModalToggleStateBtn.textContent = paused ? '恢复订阅' : '暂停订阅';
+      mpModalToggleStateBtn.textContent = paused ? '恢复' : '暂停';
+      mpModalToggleStateBtn.setAttribute('aria-label', paused ? '恢复订阅' : '暂停订阅');
       mpModalToggleStateBtn.dataset.targetState = paused ? 'R' : 'S';
       mpModalToggleStateBtn.disabled = !(subId > 0);
     }
@@ -2110,7 +2112,7 @@
             missToggle.type = 'button';
             missToggle.className = 'mp-ep-pager-chip';
             missToggle.setAttribute('aria-pressed', String(mpProgressViewState.missingOnly));
-            missToggle.textContent = `仅缺集 ${missingEps.length}`;
+            missToggle.textContent = `缺集 ${missingEps.length}`;
             missToggle.addEventListener('click', () => {
               mpProgressViewState.missingOnly = !mpProgressViewState.missingOnly;
               mpProgressViewState.pageIdx = 0;
@@ -2866,7 +2868,7 @@
     } finally {
       if (!controller.signal.aborted && mpEpSearchGo) {
         mpEpSearchGo.disabled = false;
-        mpEpSearchGo.textContent = mpEpSearchState.searched ? '重新检索' : '开始检索';
+        mpEpSearchGo.textContent = mpEpSearchState.searched ? '重搜' : '检索';
       }
     }
   }
@@ -2915,9 +2917,9 @@
     if (mpEpFreeToggle) mpEpFreeToggle.setAttribute('aria-pressed', 'false');
     if (mpEpSearchGo) {
       mpEpSearchGo.disabled = false;
-      mpEpSearchGo.textContent = '开始检索';
+      mpEpSearchGo.textContent = '检索';
     }
-    renderMPEpSearchMessage('is-empty', '选择站点后点击「开始检索」');
+    renderMPEpSearchMessage('is-empty', '选择站点后点击「检索」');
 
     mpEpSearchDialog.showModal();
     mpEpSearchTitle?.focus({preventScroll: true});
@@ -3205,7 +3207,7 @@
         const moreBtn = document.createElement('button');
         moreBtn.type = 'button';
         moreBtn.className = 'mp-presub-more-btn';
-        moreBtn.textContent = `展开剩余 ${remaining} 条种子`;
+        moreBtn.textContent = `展开 ${remaining} 条`;
         moreBtn.addEventListener('click', () => {
           mpPreSubState.limit += 25;
           renderList();
@@ -3297,7 +3299,7 @@
     } finally {
       if (!controller.signal.aborted && mpPreSubSearchGo) {
         mpPreSubSearchGo.disabled = false;
-        mpPreSubSearchGo.textContent = '检索参考';
+        mpPreSubSearchGo.textContent = '检索';
       }
     }
   }
@@ -3358,7 +3360,8 @@
     const advToggle = document.createElement('button');
     advToggle.type = 'button';
     advToggle.className = 'mp-presub-adv-toggle';
-    advToggle.textContent = '高级规则（路径 / 包含 / 排除）▾';
+    advToggle.textContent = '高级规则 ▾';
+    advToggle.setAttribute('aria-expanded', 'false');
 
     const advGrid = document.createElement('div');
     advGrid.className = 'mp-presub-adv-grid';
@@ -3371,9 +3374,8 @@
 
     advToggle.addEventListener('click', () => {
       advGrid.hidden = !advGrid.hidden;
-      advToggle.textContent = advGrid.hidden
-        ? '高级规则（路径 / 包含 / 排除）▾'
-        : '收起高级规则 ▴';
+      advToggle.textContent = advGrid.hidden ? '高级规则 ▾' : '高级规则 ▴';
+      advToggle.setAttribute('aria-expanded', String(!advGrid.hidden));
     });
 
     ruleBar.append(bestLabel, advToggle);
@@ -3422,10 +3424,10 @@
     if (mpPreSubEpisodeInput) mpPreSubEpisodeInput.value = '1';
     renderMPPreSubSitesBar();
     renderMPPreSubForm();
-    renderMPPreSubSearchMessage('is-empty', '勾选 1～5 个站点后点击「检索参考」，可预览种子并一键套用画质规格。');
+    renderMPPreSubSearchMessage('is-empty', '勾选 1～5 个站点后点击「检索」，可预览种子并一键套用画质规格。');
     if (mpPreSubSubmit) {
       mpPreSubSubmit.disabled = false;
-      mpPreSubSubmit.textContent = '确认订阅';
+      mpPreSubSubmit.textContent = '订阅';
     }
     mpPreSubDialog.showModal();
     mpPreSubTitle?.focus({preventScroll: true});
@@ -3489,7 +3491,7 @@
     } finally {
       if (mpPreSubSubmit) {
         mpPreSubSubmit.disabled = false;
-        mpPreSubSubmit.textContent = '确认订阅';
+        mpPreSubSubmit.textContent = '订阅';
       }
     }
   }
@@ -3659,7 +3661,7 @@
     const saveBtn = document.createElement('button');
     saveBtn.type = 'submit';
     saveBtn.className = 'btn btn--primary btn--sm';
-    saveBtn.textContent = '保存规则';
+    saveBtn.textContent = '保存';
     actions.append(cancelBtn, saveBtn);
 
     form.append(g1, bestLabel, actions);
@@ -3706,7 +3708,7 @@
       } catch (err) {
         showToast(err.message || '保存规则失败');
         saveBtn.disabled = false;
-        saveBtn.textContent = '保存规则';
+        saveBtn.textContent = '保存';
       }
     });
     mpModalRulesCard.append(form);
@@ -3831,10 +3833,7 @@
     }
 
     modalTitle.textContent = work.title;
-    if (modalCopyFull) {
-      modalCopyFull.textContent = '复制片名';
-      modalCopyFull.hidden = !work.title;
-    }
+    if (modalCopyFull) modalCopyFull.hidden = !work.title;
     let extraText = '';
     if (isDrama) {
       modalMeta.textContent = [work.season ? `第 ${work.season} 季` : '', work.totalEp > 0 ? `共 ${work.totalEp} 集` : ''].filter(Boolean).join(' · ') || '剧集排期';
@@ -3842,12 +3841,10 @@
       modalSub.textContent = [work.rating ? `TMDB ${work.rating}` : '', episodeNote || work.state, work.genres].filter(Boolean).join(' · ');
       extraText = work.source ? `排期补充来源：${work.source}` : '';
       modalOpen.textContent = '分集排期';
-      modalHide.textContent = '隐藏此剧';
     } else {
       modalMeta.textContent = work.info || (work.date ? `档期 · ${work.date}` : '电影排期');
       modalSub.textContent = [work.rating ? `TMDB ${work.rating}` : '', work.date ? `日期 ${work.date}` : '', work.year, work.genres].filter(Boolean).join(' · ');
       modalOpen.textContent = '详情';
-      modalHide.textContent = '隐藏此片';
     }
 
     modalSub.hidden = !modalSub.textContent;
@@ -4497,6 +4494,7 @@
     if (authForm) {
       e.preventDefault();
       const saveBtn = document.getElementById('auth-save-btn');
+      const idleLabel = saveBtn?.textContent;
       const feedback = document.getElementById('auth-setup-feedback');
       const pwdVal = document.getElementById('auth-password-input')?.value.trim() || '';
       if (saveBtn) {
@@ -4517,7 +4515,7 @@
       } finally {
         if (saveBtn) {
           saveBtn.disabled = false;
-          saveBtn.textContent = '保存密码';
+          saveBtn.textContent = idleLabel;
         }
       }
       return;
@@ -4547,7 +4545,7 @@
       } finally {
         if (saveBtn) {
           saveBtn.disabled = false;
-          saveBtn.textContent = '保存并立即生效';
+          saveBtn.textContent = '保存';
         }
       }
       return;
@@ -4562,7 +4560,7 @@
       const keyVal = document.getElementById('emby-apikey-input')?.value.trim() || '';
       if (saveBtn) {
         saveBtn.disabled = true;
-        saveBtn.textContent = '保存同步中…';
+        saveBtn.textContent = '保存中…';
       }
       try {
         const {ok, data} = await postMPJSON('/api/emby/config', {
@@ -4590,7 +4588,7 @@
       } finally {
         if (saveBtn) {
           saveBtn.disabled = false;
-          saveBtn.textContent = '保存并同步';
+          saveBtn.textContent = '保存';
         }
       }
       return;
@@ -4607,7 +4605,7 @@
     const passVal = document.getElementById('mp-pass-input')?.value || '';
     if (saveBtn) {
       saveBtn.disabled = true;
-      saveBtn.textContent = '保存同步中…';
+      saveBtn.textContent = '保存中…';
     }
     try {
       const {ok, data} = await postMPJSON('/api/mp/config', {
@@ -4637,7 +4635,7 @@
     } finally {
       if (saveBtn) {
         saveBtn.disabled = false;
-        saveBtn.textContent = '保存并同步';
+        saveBtn.textContent = '保存';
       }
     }
   });
