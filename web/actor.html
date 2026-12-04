@@ -124,11 +124,12 @@
         </div>
         <div class="actor-episode-check" hidden>
           <div class="actor-episode-actions">
-            <button class="btn btn--sm" type="button" data-actor-check>缺集检测</button>
+            <h3>缺集检测</h3>
             <select class="mp-ep-range-select" aria-label="检测季数" hidden></select>
+            <button class="btn btn--sm" type="button" data-actor-check hidden>重试</button>
           </div>
           <p class="actor-episode-result" role="status" hidden></p>
-          <p class="actor-episode-missing" hidden></p>
+          <div class="actor-episode-missing" role="group" aria-label="缺集补搜" hidden></div>
         </div>
       </section>
       {{else}}

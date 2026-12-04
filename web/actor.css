@@ -553,16 +553,28 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
   gap: 8px;
 }
 
-.actor-episode-result,
-.actor-episode-missing {
+.actor-episode-actions h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.actor-episode-result {
   margin: 8px 0 0;
   color: var(--muted);
   font-size: 12px;
 }
 
 .actor-episode-missing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.actor-episode-missing .btn {
   color: var(--accent-hover);
-  font-weight: 650;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .actor-empty,

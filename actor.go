@@ -207,10 +207,12 @@ func buildActorView(profile tmdb.PersonProfile, backURL string, library *embyInd
 }
 
 type actorEpisodeCheck struct {
-	Season  int    `json:"season,omitempty"`
-	Seasons []int  `json:"seasons,omitempty"`
-	Summary string `json:"summary"`
-	Missing string `json:"missing,omitempty"`
+	Season         int    `json:"season,omitempty"`
+	Seasons        []int  `json:"seasons,omitempty"`
+	Summary        string `json:"summary"`
+	Missing        string `json:"missing,omitempty"`
+	MissingNumbers []int  `json:"missing_numbers,omitempty"`
+	EmbyItemID     string `json:"emby_item_id,omitempty"`
 }
 
 func actorEpisodeCheckHandler(client *tmdb.Client, em *embyManager, now func() time.Time) http.HandlerFunc {
@@ -305,6 +307,9 @@ func actorEpisodeCheckHandler(client *tmdb.Client, em *embyManager, now func() t
 		if len(upcoming) > 0 {
 			summary += fmt.Sprintf(" · 待播 %d 集", len(upcoming))
 		}
-		writeJSONResponse(w, http.StatusOK, actorEpisodeCheck{Season: season, Seasons: seasons, Summary: summary, Missing: episodeRange(missing)})
+		writeJSONResponse(w, http.StatusOK, actorEpisodeCheck{
+			Season: season, Seasons: seasons, Summary: summary,
+			Missing: episodeRange(missing), MissingNumbers: missing, EmbyItemID: item.ID,
+		})
 	}
 }

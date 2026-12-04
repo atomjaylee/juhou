@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,10 +162,12 @@ func TestActorMissingEpisodesUsesSeasonAndAiredDates(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
 		var result struct {
-			Summary string `json:"summary"`
-			Missing string `json:"missing"`
-			Season  int    `json:"season"`
-			Seasons []int  `json:"seasons"`
+			Summary        string `json:"summary"`
+			Missing        string `json:"missing"`
+			MissingNumbers []int  `json:"missing_numbers"`
+			EmbyItemID     string `json:"emby_item_id"`
+			Season         int    `json:"season"`
+			Seasons        []int  `json:"seasons"`
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != tc.code ||
 			result.Season != tc.season || result.Missing != tc.missing || !strings.Contains(result.Summary, tc.summary) {
@@ -172,6 +175,9 @@ func TestActorMissingEpisodesUsesSeasonAndAiredDates(t *testing.T) {
 		}
 		if tc.season == 2 && len(result.Seasons) != 3 {
 			t.Errorf("regular season options: %v", result.Seasons)
+		}
+		if tc.season == 2 && (!slices.Equal(result.MissingNumbers, []int{2, 3}) || result.EmbyItemID != "series-10") {
+			t.Errorf("episode search targets: %v, item %q", result.MissingNumbers, result.EmbyItemID)
 		}
 	}
 	if embyRequests != 2 {

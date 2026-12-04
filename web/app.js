@@ -2323,7 +2323,7 @@
     const subParts = [];
     if (ep.air_date) subParts.push(ep.air_date);
     if (isEmbyConfigured()) subParts.push(ep.emby ? 'Emby 已入库' : 'Emby 未入库');
-    subParts.push(ep.downloaded ? 'MP 已下' : 'MP 未下');
+    if (typeof ep.downloaded === 'boolean') subParts.push(ep.downloaded ? 'MP 已下' : 'MP 未下');
     mpEpSearchSub.textContent = subParts.join(' · ');
   }
 
@@ -2927,6 +2927,14 @@
     mpEpSearchTitle?.focus({preventScroll: true});
     void loadMPSites();
     void loadMPEpisodeHistory();
+  }
+
+  function openWorkEpisodeSearch(work, season, episode) {
+    if (!mpEpSearchDialog?.showModal || !work || !Number.isSafeInteger(work.tmdbId) || work.tmdbId < 1 ||
+      !Number.isSafeInteger(season) || season < 1 || !Number.isSafeInteger(episode) || episode < 1) return false;
+    const mpSubId = Number(work.season) === season ? work.mpSubId : 0;
+    openMPEpisodeSearchModal({...work, season, mpSubId}, {emby_item_id: work.embyItemId}, {number: episode, emby: false});
+    return true;
   }
 
   function renderMPPreSubSitesBar() {
@@ -4238,6 +4246,11 @@
 
     actorModalFrame.addEventListener('actor-ready', revealActorContent);
     actorModalFrame.addEventListener('load', revealActorContent);
+    actorModalFrame.addEventListener('actor-episode-search', (event) => {
+      if (!actorModal.open) return;
+      const {work, season, episode} = event.detail || {};
+      if (openWorkEpisodeSearch(work, season, episode)) event.preventDefault();
+    });
   }
 
   if (dialog) {
@@ -5166,18 +5179,25 @@
 
   async function openLinkedWork() {
     const current = location.href;
-    const work = new URLSearchParams(location.search).get('work') || '';
+    const params = new URLSearchParams(location.search);
+    const work = params.get('work') || '';
     const match = /^(movie|tv):([1-9]\d{0,9})$/.exec(work);
     if (!match) return;
     const [, medium, id] = match;
+    const season = Number(params.get('season'));
+    const episode = Number(params.get('episode'));
+    const linkedEpisode = medium === 'tv' && Number.isSafeInteger(season) && season > 0 &&
+      Number.isSafeInteger(episode) && episode > 0;
     try {
       const response = await fetch(`/search?tmdb=1&q=${encodeURIComponent('tmdb:' + work)}`);
       if (!response.ok) throw new Error('search unavailable');
       const data = await response.json();
       if (location.href !== current || dialog.open || mpDialog.open || cmdDialog.open) return;
-      const result = data.results?.find((item) => item.tmdb_id === Number(id) &&
-        item.kind === (medium === 'movie' ? 'movie' : 'drama'));
+      const matches = data.results?.filter((item) => item.tmdb_id === Number(id) &&
+        item.kind === (medium === 'movie' ? 'movie' : 'drama')) || [];
+      const result = (linkedEpisode && matches.find((item) => item.season === season)) || matches[0];
       if (result) {
+        if (linkedEpisode && openWorkEpisodeSearch(buildCmdWork(result).work, season, episode)) return;
         openSearchWork(result);
       } else {
         showToast('暂时找不到这部作品');

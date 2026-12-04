@@ -53,6 +53,7 @@
   if (embedded) content.tabIndex = 0;
   let kind = '';
   let seriesId = 0;
+  let previewWork = null;
   let previewRequest = null;
   let selectedLink = null;
   let listScrollY = 0;
@@ -111,9 +112,10 @@
     open.href = link.href;
     open.textContent = '打开完整详情';
     seriesId = media === 'drama' ? id : 0;
+    previewWork = null;
     episodeCheck.hidden = !seriesId;
     checkButton.disabled = false;
-    checkButton.textContent = '缺集检测';
+    checkButton.hidden = true;
     seasonSelect.replaceChildren();
     seasonSelect.hidden = true;
     seasonSelect.disabled = false;
@@ -126,6 +128,7 @@
     if (embedded) scrollPort.scrollTop = 0;
     else works.scrollIntoView({block: 'start'});
     title.focus({preventScroll: true});
+    if (seriesId) void detectMissingEpisodes();
 
     try {
       const query = new URLSearchParams({q: 'tmdb:' + key, tmdb: '1'});
@@ -134,6 +137,7 @@
       const data = await response.json();
       if (controller.signal.aborted) return;
       const work = data.results?.find((item) => item.tmdb_id === id && item.kind === media);
+      previewWork = work;
       summary.textContent = work?.overview || '';
       summary.hidden = !work?.overview;
       if (work?.poster) {
@@ -146,12 +150,41 @@
     }
   }
 
+  function missingEpisodeLink(episode, season, embyItemId) {
+    const link = document.createElement('a');
+    const query = new URLSearchParams({work: 'tv:' + seriesId, season, episode});
+    link.href = '/?' + query;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.className = 'btn btn--sm';
+    link.textContent = '第 ' + episode + ' 集';
+    link.setAttribute('aria-label', '补搜第 ' + episode + ' 集');
+    if (embedded) {
+      link.addEventListener('click', event => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        const frame = window.frameElement;
+        if (!frame) return;
+        const work = {
+          tmdbId: seriesId,
+          title: title.textContent,
+          season: previewWork?.season,
+          mpSubId: previewWork?.mp_sub_id,
+          embyItemId,
+        };
+        const request = new CustomEvent('actor-episode-search', {cancelable: true, detail: {work, season, episode}});
+        if (!frame.dispatchEvent(request)) event.preventDefault();
+      });
+    }
+    return link;
+  }
+
   async function detectMissingEpisodes() {
     if (!seriesId || checkButton.disabled) return;
     const {signal} = previewRequest;
     const season = seasonSelect.value;
     const path = '/api/tv/' + seriesId + '/missing-episodes' + (season ? '?season=' + encodeURIComponent(season) : '');
     checkButton.disabled = true;
+    checkButton.hidden = true;
     seasonSelect.disabled = true;
     checkResult.textContent = '正在核对分集排期和 Emby 片库…';
     checkResult.hidden = false;
@@ -161,21 +194,25 @@
       const result = await response.json();
       if (signal.aborted) return;
       checkResult.textContent = result.summary || '暂时无法检测缺集，请重试。';
+      checkButton.hidden = response.ok && Boolean(result.summary);
       if (result.seasons?.length > 1) {
         const options = result.seasons.map(number => new Option('第 ' + number + ' 季', String(number)));
         seasonSelect.replaceChildren(...options);
         seasonSelect.value = String(result.season);
         seasonSelect.hidden = false;
       }
-      if (result.missing) {
-        missingEpisodes.textContent = '缺第 ' + result.missing + ' 集';
+      if (result.missing_numbers?.length) {
+        missingEpisodes.replaceChildren(...result.missing_numbers.map(episode =>
+          missingEpisodeLink(episode, result.season, result.emby_item_id)));
         missingEpisodes.hidden = false;
       }
     } catch {
-      if (!signal.aborted) checkResult.textContent = '暂时无法检测缺集，请重试。';
+      if (!signal.aborted) {
+        checkResult.textContent = '暂时无法检测缺集，请重试。';
+        checkButton.hidden = false;
+      }
     } finally {
       if (!signal.aborted) {
-        checkButton.textContent = '重新检测';
         checkButton.disabled = false;
         seasonSelect.disabled = false;
       }
