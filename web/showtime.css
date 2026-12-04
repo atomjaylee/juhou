@@ -42,6 +42,7 @@ html {
   --subtle: #8F8D86;
   --accent: #D97757;
   --accent-hover: #C25E3D;
+  --on-accent: #FFFFFF;
   --accent-soft: #FCF0EA;
   --accent-border: #F1D3C4;
   --serif: "Source Serif 4", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
@@ -294,13 +295,13 @@ html {
 .btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #FFFFFF;
+  color: var(--on-accent);
 }
 
 .btn--primary:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
-  color: #FFFFFF;
+  color: var(--on-accent);
 }
 
 .status-popover {
@@ -911,7 +912,7 @@ html {
   padding: 0 7px;
   border-radius: 5px;
   background: var(--accent);
-  color: #FFFFFF;
+  color: var(--on-accent);
   font-size: 10.5px;
   font-weight: 650;
   letter-spacing: .03em;
@@ -1232,7 +1233,7 @@ html {
 .mp-field input:focus,
 .mp-field .mp-select:focus {
   border-color: var(--accent);
-  background: #FFFFFF;
+  background: var(--surface);
 }
 
 .mp-auth-extra {
@@ -2405,7 +2406,7 @@ html:has(.mp-dialog[open]) {
 
 .mp-ep-keyword-input:focus {
   border-color: var(--accent);
-  background: #FFFFFF;
+  background: var(--surface);
 }
 
 .mp-ep-sort-select {
@@ -2853,14 +2854,14 @@ html:has(.mp-dialog[open]) {
   font-size: 10.5px;
   font-weight: 600;
   color: var(--fg);
-  background: rgba(250, 249, 245, .93);
+  background: color-mix(in srgb, var(--bg) 93%, transparent);
   border: 1px solid rgba(20, 20, 19, .10);
   box-shadow: 0 2px 6px rgba(20, 20, 19, .14);
   transition: background .15s ease, color .15s ease;
 }
 
 .film-reference:hover {
-  background: #FFFFFF;
+  background: var(--surface);
   color: var(--accent-hover);
 }
 
@@ -3886,6 +3887,10 @@ html:has(.detail-dialog--drama[open]) {
   background: var(--sheet-control);
 }
 
+.detail-dialog--drama .dialog-quick-actions .btn--primary:hover:not(:disabled) {
+  color: var(--fg);
+}
+
 .detail-dialog--drama .dialog-done:hover {
   background: var(--sheet-control-hover);
 }
@@ -4264,15 +4269,24 @@ html[data-theme="dark"] .showtime {
   --border-strong: #46443F;
   --fg: #F2F0EA;
   --muted: #A4A198;
-  --subtle: #7A7770;
+  --subtle: #A19B91;
   --accent: #E28564;
   --accent-hover: #EE9778;
+  --on-accent: var(--bg);
   --accent-soft: #2E1F1A;
   --accent-border: #613628;
 }
 
 html[data-theme="dark"] .mast-bar {
   background: rgba(22, 22, 21, .88);
+}
+
+html[data-theme="dark"] .cmd-trigger kbd {
+  opacity: 1;
+}
+
+html[data-theme="dark"] .showtime input::placeholder {
+  color: var(--subtle);
 }
 
 html[data-theme="dark"] .btn--primary {
@@ -4319,7 +4333,7 @@ html[data-theme="dark"] .cmd-dialog {
   box-shadow: 0 18px 54px rgba(0, 0, 0, .52);
 }
 
-html[data-theme="dark"] .detail-dialog--drama {
+html[data-theme="dark"] :is(.detail-dialog--drama, .cmd-dialog) {
   --sheet-muted: #c5b7ab;
   --sheet-rule: #52433a;
   --sheet-control: #392e27;
@@ -4353,9 +4367,50 @@ html[data-theme="dark"] .sched-ep-progress-btn.is-done {
   color: var(--sheet-watched);
 }
 
+html[data-theme="dark"] :is(.cmd-head, .cmd-head kbd, .cmd-meta, .cmd-empty, .cmd-foot),
+html[data-theme="dark"] .cmd-head input::placeholder {
+  color: var(--sheet-muted);
+}
+
+html[data-theme="dark"] :is(.cmd-head, .cmd-head kbd, .cmd-next, .cmd-foot) {
+  border-color: var(--sheet-rule);
+}
+
+html[data-theme="dark"] :is(.cmd-item:hover, .cmd-item.is-active, .cmd-poster, .cmd-head kbd, .cmd-next) {
+  background: var(--sheet-control);
+}
+
+html[data-theme="dark"] .cmd-next {
+  color: var(--sheet-accent);
+}
+
+html[data-theme="dark"] .cmd-foot {
+  background: var(--sheet-footer);
+}
+
+html[data-theme="dark"] .film-reference {
+  border-color: var(--border-strong);
+}
+
+html[data-theme="dark"] .premiere-times a:hover {
+  background: var(--linen-hover);
+}
+
+html[data-theme="dark"] .premiere-group[data-today="1"] .premiere-date-rail {
+  border-color: var(--accent-border);
+  border-left-color: var(--accent);
+}
+
+html[data-theme="dark"] .premiere-group[data-today="1"] .premiere-rel-pill {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-hover);
+}
+
 html[data-theme="dark"] .mp-status-pill.is-ok,
 html[data-theme="dark"] .mp-ep-cell.is-done,
-html[data-theme="dark"] .mp-stat-pill.is-done {
+html[data-theme="dark"] .mp-stat-pill.is-done,
+html[data-theme="dark"] .mp-stat-pill.is-emby-dot {
   background: #172B20;
   border-color: #2A543D;
   color: #7CE0A6;
@@ -4382,7 +4437,10 @@ html[data-theme="dark"] .mp-modal-state.is-running {
   color: #7CE0A6;
 }
 
-html[data-theme="dark"] .mp-modal-state.is-paused {
+html[data-theme="dark"] .mp-modal-state.is-paused,
+html[data-theme="dark"] .mp-band--wash,
+html[data-theme="dark"] .mp-ep-cell.is-mp-only,
+html[data-theme="dark"] .mp-stat-pill.is-mp-only {
   background: #2C2518;
   border-color: #5C4924;
   color: #FCD34D;
@@ -5129,10 +5187,6 @@ html[data-theme="dark"] .toast {
 }
 
 /* Dark mode polish for PT search & pre-subscription modals */
-:root[data-theme="dark"] .mp-ep-keyword-input:focus {
-  background: var(--surface);
-}
-
 :root[data-theme="dark"] .mp-torrent-tag.is-exact,
 :root[data-theme="dark"] .mp-torrent-tag.is-free {
   background: rgba(54, 158, 102, .16);
@@ -5153,13 +5207,13 @@ html[data-theme="dark"] .toast {
   border-bottom-color: rgba(243, 198, 110, .28);
 }
 
-:root[data-theme="dark"] .mp-modal-delete {
+:root[data-theme="dark"] :is(.mp-modal-delete, .mp-disconnect-btn) {
   background: rgba(200, 69, 40, .18);
   color: #F4A592;
   border-color: rgba(232, 128, 102, .35);
 }
 
-:root[data-theme="dark"] .mp-modal-delete:hover {
+:root[data-theme="dark"] :is(.mp-modal-delete, .mp-disconnect-btn):hover {
   background: rgba(200, 69, 40, .28);
 }
 
@@ -5331,7 +5385,7 @@ html[data-theme="dark"] .toast {
 .cmd-act-btn.is-pan:hover {
   background: var(--accent);
   border-color: var(--accent);
-  color: #FFFFFF;
+  color: var(--on-accent);
 }
 
 .cmd-act-btn.is-emby {
@@ -5355,7 +5409,7 @@ html[data-theme="dark"] .toast {
 :root[data-theme="dark"] .cmd-act-btn.is-pan:hover {
   background: var(--accent);
   border-color: var(--accent);
-  color: #FFFFFF;
+  color: var(--on-accent);
 }
 
 :root[data-theme="dark"] .cmd-act-btn.is-emby {
@@ -5365,8 +5419,8 @@ html[data-theme="dark"] .toast {
 }
 
 :root[data-theme="dark"] .cmd-act-btn.is-emby:hover {
-  background: #2B8A57;
-  border-color: #2B8A57;
+  background: #247A4C;
+  border-color: #247A4C;
   color: #FFFFFF;
 }
 
@@ -5391,6 +5445,7 @@ html[data-theme="dark"] .toast {
 
 :root[data-theme="dark"] .cmd-fallback-icon {
   background: rgba(217, 119, 87, .18);
+  color: var(--accent-hover);
 }
 
 @media (max-width: 640px) {
