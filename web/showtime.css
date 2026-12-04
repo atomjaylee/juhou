@@ -1710,6 +1710,7 @@ html:has(.mp-dialog[open]) {
   min-width: 0;
 }
 
+.mp-modal-overview-column,
 .mp-modal-management {
   display: contents;
 }
@@ -4025,6 +4026,33 @@ html:has(.detail-dialog--drama[open]) {
   gap: 10px;
   min-width: 0;
   padding: 0 var(--sheet-gutter) 14px;
+}
+
+@media (width >= 800px) {
+  #mp-detail-modal.detail-dialog--drama {
+    width: min(900px, calc(100% - 48px));
+    max-height: min(780px, calc(100dvh - 36px));
+  }
+
+  #mp-detail-modal.detail-dialog--drama .mp-dialog-sheet {
+    max-height: min(778px, calc(100dvh - 38px));
+  }
+
+  .detail-dialog--drama .mp-modal-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .detail-dialog--drama .mp-modal-overview-column {
+    display: block;
+    min-width: 0;
+    padding-bottom: 8px;
+  }
+
+  .detail-dialog--drama .mp-modal-management {
+    align-content: start;
+    padding: var(--sheet-gutter);
+    border-inline-start: 1px solid var(--sheet-rule);
+  }
 }
 
 .detail-dialog--drama .mp-modal-footer {

@@ -856,6 +856,7 @@
   const mpModalClose = document.getElementById('mp-modal-close');
   const mpModalDone = document.getElementById('mp-modal-done');
   const mpModalBody = document.getElementById('mp-modal-body');
+  const mpModalOverviewColumn = document.getElementById('mp-modal-overview-column');
   const mpModalManagementMeta = document.getElementById('mp-modal-management-meta');
   const mpModalProgressCard = document.getElementById('mp-modal-progress-card');
   const mpModalCast = document.getElementById('mp-modal-cast');
@@ -3848,7 +3849,7 @@
     if (mpDialog.classList.contains('detail-dialog--drama') !== isDrama) {
       mpDialog.classList.toggle('detail-dialog--drama', isDrama);
       if (isDrama) {
-        mpModalBody.prepend(mpModalHeader);
+        mpModalOverviewColumn.prepend(mpModalHeader);
         mpModalManagementMeta.append(mpModalState, mpModalMeta, mpModalUpdated);
       } else {
         mpModalBody.before(mpModalHeader);
