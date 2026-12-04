@@ -162,14 +162,13 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="calendar-title">{{$calendar.Selected.Label}}排期</h1><span class="day-count" data-total="{{len $calendar.Selected.Cards}}">{{len $calendar.Selected.Cards}} 部</span></div>
-          <nav class="seg-tabs" aria-label="剧集地区"><a href="{{.DramaScopeAllURL}}" {{if eq .DramaScope "all"}}aria-current="page"{{end}}>全部</a><a href="{{.DramaScopeDomesticURL}}" {{if eq .DramaScope "domestic"}}aria-current="page"{{end}}>国产剧</a><a href="{{.DramaScopeOverseasURL}}" {{if eq .DramaScope "overseas"}}aria-current="page"{{end}}>国外剧</a></nav>
         </div>
         <div class="page-head-right">
           {{template "week-picker" $calendar}}
         </div>
       </div>
-      {{if $calendar.Selected.Cards}}
       {{template "drama-filters" .}}
+      {{if $calendar.Selected.Cards}}
       <ul class="grid drama-grid" data-filterable-grid>{{range $calendar.Selected.Cards}}{{template "drama-card" .}}{{end}}</ul>
       <p class="empty filter-empty" hidden>没有匹配筛选条件的剧集。</p>
       {{else}}
@@ -211,7 +210,6 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="premieres-title">近期新剧与回归</h1><span class="day-count" data-total="{{.PremiereTotal}}">{{.PremiereTotal}} 部 · 前后 14 天</span></div>
-          <nav class="seg-tabs" aria-label="剧集地区"><a href="{{.DramaScopeAllURL}}" {{if eq .DramaScope "all"}}aria-current="page"{{end}}>全部</a><a href="{{.DramaScopeDomesticURL}}" {{if eq .DramaScope "domestic"}}aria-current="page"{{end}}>国产剧</a><a href="{{.DramaScopeOverseasURL}}" {{if eq .DramaScope "overseas"}}aria-current="page"{{end}}>国外剧</a></nav>
         </div>
         <div class="page-head-right">
           <div class="premiere-legend" aria-label="徽章图例">
@@ -220,8 +218,8 @@
           </div>
         </div>
       </div>
-      {{if or .UpcomingPremieres .RecentPremieres}}
       {{template "drama-filters" .}}
+      {{if or .UpcomingPremieres .RecentPremieres}}
       <div class="premiere-timeline" data-filterable-container>
         {{if .UpcomingPremieres}}
         <div class="premiere-section" data-premiere-section>
@@ -764,21 +762,41 @@
 </body>
 </html>
 {{define "drama-filters"}}
+{{$hasCards := or .UpcomingPremieres .RecentPremieres (and .Calendar .Calendar.Selected.Cards)}}
 <div class="facet-panel drama-filters" data-facet-panel>
-  <div class="drama-filter-fields">
-    <select class="drama-filter-select" data-facet-region-row data-facet-region aria-label="地区筛选" hidden></select>
-    <select class="drama-filter-select" data-facet-platform-row data-facet-platform aria-label="平台筛选" hidden></select>
-    {{template "search-box" "搜片名…"}}
+  <div class="drama-filter-toolbar">
+    <nav class="seg-tabs" aria-label="剧集范围">
+      <a href="{{.DramaScopeAllURL}}" {{if eq .DramaScope "all"}}aria-current="page"{{end}}>全部</a>
+      <a href="{{.DramaScopeDomesticURL}}" {{if eq .DramaScope "domestic"}}aria-current="page"{{end}}>国产剧</a>
+      <a href="{{.DramaScopeOverseasURL}}" {{if eq .DramaScope "overseas"}}aria-current="page"{{end}}>国外剧</a>
+    </nav>
+    {{if $hasCards}}
+    <div class="drama-filter-search">
+      {{template "search-box" "搜片名…"}}
+      <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
+    </div>
+    <div class="drama-filter-shortcuts" role="group" aria-label="快捷筛选">
+      {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" hidden title="隐藏已入库">隐藏入库</button>{{end}}
+      <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+      <button class="filter-toggle" type="button" data-premiere-toggle aria-pressed="false" hidden>新剧</button>
+      {{if .Premieres}}<button class="filter-toggle" type="button" data-returning-toggle aria-pressed="false" hidden>回归</button>{{end}}
+      <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 7.5+</button>
+      <button class="filter-toggle" type="button" data-full-season-toggle aria-pressed="false" hidden>全季放出</button>
+    </div>
+    {{end}}
   </div>
-  <div class="drama-filter-shortcuts" role="group" aria-label="快捷筛选">
-    {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" hidden title="隐藏已入库">隐藏入库</button>{{end}}
-    <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
-    <button class="filter-toggle" type="button" data-premiere-toggle aria-pressed="false" hidden>新剧</button>
-    {{if .Premieres}}<button class="filter-toggle" type="button" data-returning-toggle aria-pressed="false" hidden>回归</button>{{end}}
-    <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 7.5+</button>
-    <button class="filter-toggle" type="button" data-full-season-toggle aria-pressed="false" hidden>全季放出</button>
-    <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
+  {{if $hasCards}}
+  <div class="drama-filter-facets">
+    <div class="facet-row" data-facet-region-row hidden>
+      <span class="facet-label">地区</span>
+      <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
+    </div>
+    <div class="facet-row" data-facet-platform-row hidden>
+      <span class="facet-label">平台</span>
+      <div class="facet-pills" data-facet-platform role="group" aria-label="按平台筛选"></div>
+    </div>
   </div>
+  {{end}}
 </div>
 {{end}}
 {{define "search-box"}}

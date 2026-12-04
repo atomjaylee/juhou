@@ -155,6 +155,7 @@
     const regionWrap = document.querySelector('[data-facet-region]');
     const platformRow = document.querySelector('[data-facet-platform-row]');
     const platformWrap = document.querySelector('[data-facet-platform]');
+    const dramaFilters = Boolean(document.querySelector('.drama-filters'));
     const mpFilterPills = Array.from(document.querySelectorAll('[data-mp-filter]'));
     const stageFilterPills = Array.from(document.querySelectorAll('[data-stage-filter]'));
     const hideEmbyToggle = document.querySelector('[data-hide-emby-toggle]');
@@ -272,15 +273,7 @@
       persistCurrentFilters();
     }
 
-    const maxInlinePlatforms = 9;
-
-    function renderFacetSelect(select, defaultLabel, selected, options) {
-      select.replaceChildren(new Option(defaultLabel, ''));
-      for (const [label, count] of options) {
-        select.add(new Option(`${label} · ${count}`, label));
-      }
-      select.value = selected;
-    }
+    const clearFacetLabel = dramaFilters ? '不限' : '全部';
 
     function selectRegion(nextRegion) {
       selectedRegion = nextRegion;
@@ -304,16 +297,13 @@
         return;
       }
       regionRow.hidden = false;
-      if (regionWrap instanceof HTMLSelectElement) {
-        renderFacetSelect(regionWrap, '全部地区', selectedRegion, sortedRegions);
-        return;
-      }
       regionWrap.replaceChildren();
-      regionWrap.append(makePill('全部', null, selectedRegion === '', () => {
+      regionWrap.append(makePill(clearFacetLabel, null, selectedRegion === '', () => {
         selectRegion('');
       }));
       for (const [label, count] of sortedRegions) {
-        regionWrap.append(makePill(label, count, selectedRegion === label, () => {
+        const text = dramaFilters && label === '国产剧' ? '国产' : label;
+        regionWrap.append(makePill(text, count, selectedRegion === label, () => {
           selectRegion(selectedRegion === label ? '' : label);
         }));
       }
@@ -335,14 +325,11 @@
         return;
       }
       platformRow.hidden = false;
-      if (platformWrap instanceof HTMLSelectElement) {
-        renderFacetSelect(platformWrap, '全部平台', selectedPlatform, sortedPlatforms);
-        return;
-      }
       platformWrap.replaceChildren();
-      platformWrap.append(makePill('全部', null, selectedPlatform === '', () => {
+      platformWrap.append(makePill(clearFacetLabel, null, selectedPlatform === '', () => {
         selectPlatform('');
       }));
+      const maxInlinePlatforms = dramaFilters ? sortedPlatforms.length : 9;
       const visibleList = platformsExpanded ? sortedPlatforms : sortedPlatforms.slice(0, maxInlinePlatforms);
       if (!platformsExpanded && selectedPlatform && !visibleList.some(([p]) => p === selectedPlatform)) {
         const match = sortedPlatforms.find(([p]) => p === selectedPlatform);
@@ -369,12 +356,6 @@
 
     renderRegions();
     renderPlatforms();
-    if (regionWrap instanceof HTMLSelectElement) {
-      regionWrap.addEventListener('change', () => selectRegion(regionWrap.value));
-    }
-    if (platformWrap instanceof HTMLSelectElement) {
-      platformWrap.addEventListener('change', () => selectPlatform(platformWrap.value));
-    }
 
     syncFollowToggle = () => {
       if (!followToggle) return;
