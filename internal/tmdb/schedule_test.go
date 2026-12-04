@@ -34,7 +34,10 @@ func TestCalendarIncludesShortAndUnknownRuntimeButExcludesAIGenerated(t *testing
 			}
 			body = fmt.Sprintf(`{"id":%s,"name":"样本剧","type":"Scripted","backdrop_path":"/real-background.jpg","networks":[{"id":1631}],"seasons":[{"season_number":1,"air_date":"2026-10-10"},{"season_number":2,"air_date":"2026-12-05"}]}`, strings.TrimPrefix(r.URL.Path, "/3/tv/"))
 		case "/3/tv/2/season/1":
-			body = `{"season_number":1,"episodes":[{"season_number":1,"episode_number":3,"air_date":"2026-11-19","runtime":null},{"season_number":1,"episode_number":4,"air_date":null},{"season_number":2,"episode_number":1,"air_date":"2026-11-19"}]}`
+			if q.Get("append_to_response") != "credits" {
+				t.Error("season credits not requested")
+			}
+			body = `{"season_number":1,"episodes":[{"season_number":1,"episode_number":3,"air_date":"2026-11-19","runtime":null},{"season_number":1,"episode_number":4,"air_date":null},{"season_number":2,"episode_number":1,"air_date":"2026-11-19"}],"credits":{"cast":[{"name":"演员甲","character":"角色甲","profile_path":"/actor.jpg"},{"original_name":"Actor Two","profile_path":"/bad/path.jpg"}]}}`
 		case "/3/tv/3/season/1":
 			body = `{"season_number":1,"episodes":[{"season_number":1,"episode_number":2,"air_date":"2026-11-19","runtime":5}]}`
 		case "/3/tv/4":
@@ -48,5 +51,8 @@ func TestCalendarIncludesShortAndUnknownRuntimeButExcludesAIGenerated(t *testing
 	items, err := c.Calendar(context.Background(), now)
 	if err != nil || len(items) != 2 || items[0].TMDBID != 2 || items[1].TMDBID != 3 || items[0].Season != 1 || len(items[0].Episodes) != 1 || items[0].Episodes[0].Number != 3 || len(items[1].Episodes) != 1 || items[1].Episodes[0].Number != 2 || items[0].Backdrop != "https://image.tmdb.org/t/p/w1280/real-background.jpg" {
 		t.Fatalf("unexpected results: %+v, %v", items, err)
+	}
+	if cast := items[0].CastDetails; len(cast) != 2 || cast[0] != (catalog.CastMember{Name: "演员甲", Role: "角色甲", Avatar: "https://image.tmdb.org/t/p/w185/actor.jpg"}) || cast[1] != (catalog.CastMember{Name: "Actor Two"}) {
+		t.Errorf("unexpected season cast details: %+v", cast)
 	}
 }

@@ -47,6 +47,14 @@ type Item struct {
 	Year               int       `json:"year,omitempty"`
 	Genres             []string  `json:"genres,omitempty"`
 	TotalEpisodes      int       `json:"total_episodes,omitempty"`
+
+	CastDetails []CastMember `json:"cast_details,omitempty"`
+}
+
+type CastMember struct {
+	Name   string `json:"name"`
+	Role   string `json:"role,omitempty"`
+	Avatar string `json:"avatar,omitempty"`
 }
 
 type Episode struct {

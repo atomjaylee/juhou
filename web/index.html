@@ -544,7 +544,10 @@
             </div>
             <p class="dialog-meta" id="modal-meta"></p>
             <p class="dialog-overview dialog-head-overview" id="modal-head-overview" hidden></p>
-            <button class="dialog-overview-toggle" type="button" id="modal-overview-toggle" hidden>展开 ▾</button>
+            <div class="dialog-overview-actions">
+              <button class="dialog-overview-toggle" type="button" id="modal-overview-toggle" hidden>展开 ▾</button>
+              <button class="dialog-overview-toggle dialog-cast-toggle" id="modal-cast-toggle" type="button" aria-controls="modal-cast" aria-expanded="false" hidden>演员表</button>
+            </div>
             <p class="dialog-sub" id="modal-sub"></p>
             <div class="dialog-quick-actions" id="modal-actions">
               <button class="btn btn--sm" type="button" id="modal-copy-full" aria-label="复制片名">复制</button>
@@ -553,13 +556,13 @@
             </div>
           </div>
           <button class="dialog-close" type="button" id="modal-close" aria-label="关闭详情">✕</button>
+          <ul class="dialog-cast" id="modal-cast" aria-label="主演名单" tabindex="0" hidden></ul>
         </header>
         <div class="dialog-content" id="modal-content">
           <p class="dialog-overview" id="modal-overview" hidden></p>
           <div class="dialog-schedule" id="modal-schedule" hidden></div>
           <div class="dialog-extra" id="modal-extra" hidden></div>
         </div>
-        <ul class="dialog-cast" id="modal-cast" aria-label="主演名单" hidden></ul>
       </div>
       <footer class="dialog-footer">
         <div class="dialog-links">
@@ -568,7 +571,6 @@
           <a class="dialog-text-link" id="modal-tv-pan" href="#" target="_blank" rel="noopener" aria-label="搜网盘" hidden>搜盘</a>
           <a class="dialog-text-link" id="modal-tmdb" href="#" target="_blank" rel="noopener" hidden>TMDB</a>
           <a class="dialog-text-link" id="modal-douban" data-action-logo="douban" href="#" target="_blank" rel="noopener" hidden>豆瓣</a>
-          <button class="dialog-text-link dialog-cast-toggle" id="modal-cast-toggle" type="button" aria-controls="modal-cast" aria-expanded="false" hidden>演员表</button>
         </div>
         <div class="dialog-footer-actions" id="modal-footer-actions">
           <button class="dialog-hide-link" type="button" id="modal-hide">隐藏</button>
@@ -850,7 +852,7 @@
   data-year="{{if .Year}}{{.Year}}{{end}}"
   data-genres="{{.GenresText}}"
   data-overview="{{.Overview}}"
-  {{if .Cast}}data-cast="{{castJSON .CastNames}}"{{end}}
+  {{if or .CastDetails .Cast}}data-cast="{{castJSON .}}"{{end}}
   data-schedule="{{.ScheduleData}}"
   data-season-detail="{{.SeasonDetailJSON}}"
   data-watched-ep="{{.WatchedEp}}"

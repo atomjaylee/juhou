@@ -3857,14 +3857,10 @@
     modalOverview.textContent = '';
     modalOverview.hidden = true;
 
-    const cast = isDrama && Array.isArray(work.cast) ? work.cast : [];
-    modalCast.replaceChildren(...cast.map((name) => {
-      const item = document.createElement('li');
-      item.textContent = name;
-      return item;
-    }));
+    modalCast.replaceChildren();
+    modalCast.scrollLeft = 0;
     modalCast.hidden = true;
-    modalCastToggle.hidden = cast.length === 0;
+    modalCastToggle.hidden = !isDrama || !work.cast?.length;
     modalCastToggle.setAttribute('aria-expanded', 'false');
 
     const hasSchedule = isDrama ? renderModalSchedule(work) : false;
@@ -3968,9 +3964,38 @@
 
   modalCastToggle?.addEventListener('click', () => {
     const opening = modalCast.hidden;
+    if (opening && !modalCast.childElementCount) {
+      for (const actor of activeWork.cast) {
+        const item = document.createElement('li');
+        const portrait = document.createElement('span');
+        portrait.className = 'dialog-cast-avatar';
+        portrait.setAttribute('aria-hidden', 'true');
+        portrait.textContent = [...actor.name][0] || '';
+        if (actor.avatar) {
+          const image = document.createElement('img');
+          image.alt = '';
+          image.loading = 'lazy';
+          image.decoding = 'async';
+          image.addEventListener('error', () => image.remove(), {once: true});
+          image.src = actor.avatar;
+          portrait.append(image);
+        }
+        const name = document.createElement('strong');
+        name.className = 'dialog-cast-name';
+        name.textContent = name.title = actor.name;
+        item.append(portrait, name);
+        if (actor.role) {
+          const role = document.createElement('span');
+          role.className = 'dialog-cast-role';
+          role.textContent = role.title = actor.role;
+          item.append(role);
+        }
+        modalCast.append(item);
+      }
+    }
     modalCast.hidden = !opening;
     modalCastToggle.setAttribute('aria-expanded', String(opening));
-    if (opening) modalScroll.scrollTop = modalScroll.scrollHeight;
+    if (opening) modalCast.scrollIntoView({block: 'nearest'});
   });
 
   if (dialog || mpDialog) {
@@ -4747,7 +4772,7 @@
       year: sr.year || '',
       genres: sr.genres || '',
       overview: sr.overview || '',
-      cast: sr.cast || [],
+      cast: sr.cast_details || (sr.cast || []).map((name) => ({name})),
       schedule: sr.schedule || '',
       seasonDetail: sr.season_detail || '',
       watchedEp: Number(sr.watched_ep || 0),

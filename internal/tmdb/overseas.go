@@ -280,6 +280,7 @@ func (c *Client) overseasTitle(ctx context.Context, id int64, start, end string)
 			Year:           parseYearPrefix(show.FirstAir),
 			Genres:         genres,
 			Cast:           season.Credits.castAliases(),
+			CastDetails:    season.Credits.castDetails(),
 			TotalEpisodes:  len(season.Episodes),
 			Episodes:       windowEps,
 			SeasonEpisodes: seasonEps,

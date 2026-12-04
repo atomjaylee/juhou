@@ -3966,6 +3966,17 @@ html:has(.detail-dialog--drama[open]) {
   text-decoration: underline;
 }
 
+.dialog-overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+}
+
+.dialog-overview-actions:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
 .detail-dialog--drama .dialog-sub {
   margin-top: 4px;
   font-size: 11.5px;
@@ -4001,11 +4012,9 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 .dialog-cast-toggle {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .dialog-cast-toggle::after {
@@ -4022,17 +4031,66 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 .dialog-cast {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 0 var(--sheet-gutter) 8px;
-  padding: 8px 10px;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 72px;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 5px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  list-style: none;
+}
+
+.dialog-cast:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dialog-cast-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
   border: 1px solid var(--sheet-rule);
   border-radius: 8px;
   background: var(--sheet-control);
-  list-style: none;
-  font-size: 12px;
+  color: var(--sheet-muted);
+  font-size: 20px;
+  font-weight: 620;
+}
+
+.dialog-cast-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+}
+
+.dialog-cast-name,
+.dialog-cast-role {
+  display: -webkit-box;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.dialog-cast-name {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.dialog-cast-role {
+  color: var(--sheet-muted);
+  font-size: 10.5px;
+  line-height: 1.25;
 }
 
 .detail-dialog--drama .dialog-footer-actions {

@@ -40,7 +40,7 @@ func TestOverseasCalendarFiltersNonScriptedAndSortsByPopularity(t *testing.T) {
 			if q.Get("append_to_response") != "credits" {
 				t.Error("season credits not requested")
 			}
-			body = `{"season_number":2,"episodes":[{"season_number":2,"episode_number":1,"air_date":"2026-10-01","name":"开端","runtime":52},{"season_number":2,"episode_number":4,"air_date":"2026-11-19","name":"转折点","runtime":48,"overview":"关键线索浮出水面。"},{"season_number":2,"episode_number":5,"air_date":"2026-11-26"},{"season_number":2,"episode_number":6,"air_date":""}],"credits":{"cast":[{"name":"演员甲","original_name":"Actor One"}]}}`
+			body = `{"season_number":2,"episodes":[{"season_number":2,"episode_number":1,"air_date":"2026-10-01","name":"开端","runtime":52},{"season_number":2,"episode_number":4,"air_date":"2026-11-19","name":"转折点","runtime":48,"overview":"关键线索浮出水面。"},{"season_number":2,"episode_number":5,"air_date":"2026-11-26"},{"season_number":2,"episode_number":6,"air_date":""}],"credits":{"cast":[{"name":"演员甲","original_name":"Actor One","character":"Character One","profile_path":"/avatar.jpg"}]}}`
 		case "/3/tv/15":
 			// Tagged as Reality on detail response despite genre_ids in discovery.
 			body = `{"id":15,"name":"韩国真人秀","type":"Reality","popularity":99.0,"origin_country":["KR"],"genres":[{"id":18}],"networks":[{"id":866}],"seasons":[{"season_number":1,"air_date":"2026-11-19"}]}`
@@ -72,6 +72,9 @@ func TestOverseasCalendarFiltersNonScriptedAndSortsByPopularity(t *testing.T) {
 	}
 	if names := items[0].CastNames(); len(names) != 1 || names[0] != "演员甲" {
 		t.Errorf("unexpected season cast: %v", names)
+	}
+	if cast := items[0].CastDetails; len(cast) != 1 || cast[0] != (catalog.CastMember{Name: "演员甲", Role: "Character One", Avatar: "https://image.tmdb.org/t/p/w185/avatar.jpg"}) {
+		t.Errorf("unexpected season cast details: %+v", cast)
 	}
 	if items[1].TMDBID != 10 || items[1].Title != "低热度美剧" || items[1].Region != "US" || len(items[1].Platforms) != 1 || items[1].Platforms[0] != "Apple TV+" {
 		t.Fatalf("unexpected second overseas show: %+v", items[1])

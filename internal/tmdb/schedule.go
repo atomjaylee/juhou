@@ -133,6 +133,8 @@ type seriesCredits struct {
 	Cast []struct {
 		Name         string
 		OriginalName string `json:"original_name"`
+		Character    string
+		ProfilePath  string `json:"profile_path"`
 	}
 }
 
@@ -140,6 +142,25 @@ func (credits seriesCredits) castAliases() []string {
 	var cast []string
 	for _, actor := range credits.Cast[:min(12, len(credits.Cast))] {
 		cast = append(cast, actor.Name, actor.OriginalName)
+	}
+	return cast
+}
+
+func (credits seriesCredits) castDetails() []catalog.CastMember {
+	var cast []catalog.CastMember
+	for _, actor := range credits.Cast[:min(12, len(credits.Cast))] {
+		name := strings.TrimSpace(actor.Name)
+		if name == "" {
+			name = strings.TrimSpace(actor.OriginalName)
+		}
+		if name == "" {
+			continue
+		}
+		member := catalog.CastMember{Name: name, Role: strings.TrimSpace(actor.Character)}
+		if posterPath.MatchString(actor.ProfilePath) {
+			member.Avatar = "https://image.tmdb.org/t/p/w185" + actor.ProfilePath
+		}
+		cast = append(cast, member)
 	}
 	return cast
 }
@@ -194,8 +215,9 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		var season struct {
 			Number   int           `json:"season_number"`
 			Episodes []tmdbEpisode `json:"episodes"`
+			Credits  seriesCredits
 		}
-		if !c.get(ctx, root+"/season/"+number+"?language=zh-CN", &season) || season.Number != ref.Number || season.Episodes == nil {
+		if !c.get(ctx, root+"/season/"+number+"?language=zh-CN&append_to_response=credits", &season) || season.Number != ref.Number || season.Episodes == nil {
 			return nil, fmt.Errorf("TMDB series %d season %d unavailable", id, ref.Number)
 		}
 		page := "https://www.themoviedb.org/" + root + "/season/" + number + "?language=zh-CN"
@@ -219,6 +241,7 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 			Year:           parseYearPrefix(show.FirstAir),
 			Genres:         genres,
 			Cast:           show.Credits.castAliases(),
+			CastDetails:    season.Credits.castDetails(),
 			TotalEpisodes:  len(season.Episodes),
 			Episodes:       windowEps,
 			SeasonEpisodes: seasonEps,

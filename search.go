@@ -69,7 +69,8 @@ type searchResult struct {
 	EmbyResolution string `json:"emby_resolution,omitempty"`
 	EmbyHasZhSub   bool   `json:"emby_has_zh_sub,omitempty"`
 
-	Cast []string `json:"cast,omitempty"`
+	Cast        []string             `json:"cast,omitempty"`
+	CastDetails []catalog.CastMember `json:"cast_details,omitempty"`
 }
 
 func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
@@ -139,6 +140,7 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 		Genres:         c.GenresText,
 		Overview:       c.Overview,
 		Cast:           cast,
+		CastDetails:    c.detailCast(),
 		Page:           page,
 		TMDB:           c.TMDBURL,
 		PanSearchHref:  panHref,
