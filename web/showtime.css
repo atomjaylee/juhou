@@ -4209,19 +4209,27 @@ html:has(.detail-dialog--drama[open]) {
 
 .actor-skeleton-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   justify-items: center;
   gap: 26px 8px;
 }
 
 .actor-skeleton-grid span {
-  width: min(100%, 88px);
+  width: min(100%, 104px);
   aspect-ratio: 2 / 3;
 }
 
 @media (width < 608px) {
   .actor-skeleton-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .actor-skeleton-grid span {
+    width: min(100%, 88px);
+  }
+
+  .actor-skeleton-grid span:nth-child(n+9) {
+    display: none;
   }
 }
 

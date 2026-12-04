@@ -302,9 +302,9 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
 }
 
 .actor-work-grid {
-  --work-poster-width: 88px;
+  --work-poster-width: 104px;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px 8px;
   margin: 0;
   padding: 0;
@@ -344,6 +344,10 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
 .actor-work-art:not(:has(.actor-work-poster)) {
   min-height: 22px;
   aspect-ratio: auto;
+}
+
+.actor-work-art:has(.actor-work-poster) {
+  background: var(--linen);
 }
 
 .actor-work-poster {
@@ -520,6 +524,7 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
   }
 
   .actor-work-grid {
+    --work-poster-width: 88px;
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
