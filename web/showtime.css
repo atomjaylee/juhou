@@ -4080,7 +4080,7 @@ html:has(.detail-dialog--drama[open]) {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 16px;
-  background: var(--surface);
+  background: var(--bg);
   box-shadow: 0 18px 66px #14141355;
 }
 
@@ -4123,27 +4123,106 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 .actor-modal-frame {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 180ms ease-out;
 }
 
 .actor-modal-frame.is-ready {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .actor-modal-loading {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: hidden;
+  padding: 32px 20px 0;
   pointer-events: none;
+}
+
+.actor-modal-frame.is-ready + .actor-modal-loading {
+  visibility: hidden;
+  transition: visibility 0s linear 180ms;
+}
+
+.actor-modal-loading span {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(100deg, var(--border) 25%, var(--linen) 50%, var(--border) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+.actor-skeleton-profile {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding-bottom: 32px;
+}
+
+.actor-skeleton-profile span:first-child {
+  width: 88px;
+  height: 110px;
+  border-radius: 9px;
+}
+
+.actor-skeleton-profile span:nth-child(2) {
+  width: 104px;
+  height: 24px;
+}
+
+.actor-skeleton-profile span:nth-child(3) {
+  width: 74px;
+  height: 10px;
+}
+
+.actor-skeleton-bio {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.actor-skeleton-bio span {
+  width: min(92%, 500px);
+  height: 9px;
+}
+
+.actor-skeleton-bio span + span {
+  width: min(55%, 280px);
+}
+
+.actor-skeleton-filters {
+  width: 112px;
+  height: 26px;
+  flex: none;
+}
+
+.actor-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  justify-items: center;
+  gap: 26px 8px;
+}
+
+.actor-skeleton-grid span {
+  width: min(100%, 88px);
+  aspect-ratio: 2 / 3;
+}
+
+@media (width < 608px) {
+  .actor-skeleton-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4154,13 +4233,19 @@ html:has(.detail-dialog--drama[open]) {
     animation: none;
   }
 
-  .actor-modal-frame {
+  .actor-modal-frame,
+  .actor-modal-frame.is-ready + .actor-modal-loading {
     transition: none;
+  }
+
+  .actor-modal-loading span {
+    animation: none;
   }
 }
 
 .actor-modal-close {
   position: absolute;
+  z-index: 2;
   top: 12px;
   right: 12px;
   width: 34px;

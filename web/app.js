@@ -4222,12 +4222,12 @@
       actorModal.classList.remove('is-closing');
       actorModalFrame.classList.remove('is-ready');
       actorModalFrame.removeAttribute('src');
+      actorModalLoading.hidden = true;
     });
     actorModalFrame.addEventListener('load', () => {
       const content = actorModalFrame.contentDocument;
       if (!actorModal.open || !content || content.URL === 'about:blank') return;
       actorModalFrame.classList.add('is-ready');
-      actorModalLoading.hidden = true;
       content.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || !actorModal.open) return;
         e.preventDefault();
