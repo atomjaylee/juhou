@@ -3236,12 +3236,12 @@ html:has(.mp-dialog[open]) {
   position: absolute;
   inset: -2px -5px;
   border-radius: 999px;
-  border: 1.5px solid #3f281f;
+  border: 1.5px solid var(--sheet-selection);
   pointer-events: none;
 }
 
 .sched-cal-cell.is-watched .sched-cal-ep {
-  color: #2f6b48;
+  color: var(--sheet-watched);
   font-weight: 640;
 }
 
@@ -3258,7 +3258,7 @@ html:has(.mp-dialog[open]) {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #287c53;
+  background: var(--sheet-today);
 }
 
 .sched-cal-cell.is-air[aria-current="date"] .sched-cal-day::after {
@@ -3277,7 +3277,7 @@ html:has(.mp-dialog[open]) {
 }
 
 .sched-cal-cell.is-current .sched-cal-ep {
-  color: #823e2a;
+  color: var(--sheet-accent);
   font-weight: 720;
 }
 
@@ -3330,7 +3330,7 @@ html:has(.mp-dialog[open]) {
 }
 
 .sched-ep-progress-btn:hover {
-  background: #ebd9cb;
+  background: var(--sheet-active);
 }
 
 .sched-ep-progress-btn.is-done {
@@ -3673,6 +3673,13 @@ html:has(.detail-dialog--drama[open]) {
   --sheet-muted: #685b52;
   --sheet-rule: #d9c9bd;
   --sheet-control: #fffaf6;
+  --sheet-control-hover: #fff;
+  --sheet-footer: #f2e7df;
+  --sheet-accent: #823e2a;
+  --sheet-active: #ebd9cb;
+  --sheet-selection: #3f281f;
+  --sheet-watched: #2f6b48;
+  --sheet-today: #287c53;
   width: min(420px, calc(100% - 28px));
   max-width: none;
   max-height: min(680px, calc(100% - 32px));
@@ -3789,7 +3796,7 @@ html:has(.detail-dialog--drama[open]) {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #823e2a;
+  color: var(--sheet-accent);
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
@@ -3837,7 +3844,7 @@ html:has(.detail-dialog--drama[open]) {
   gap: clamp(2px, 1vw, 5px);
   padding: 7px var(--sheet-gutter);
   border-top: 1px solid var(--sheet-rule);
-  background: #f2e7df;
+  background: var(--sheet-footer);
 }
 
 .detail-dialog--drama .dialog-quick-actions {
@@ -3864,8 +3871,8 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 .detail-dialog--drama .dialog-quick-actions .btn--followed {
-  background: #ebd9cb;
-  color: #823e2a;
+  background: var(--sheet-active);
+  color: var(--sheet-accent);
 }
 
 .detail-dialog--drama .dialog-done {
@@ -3880,7 +3887,7 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 .detail-dialog--drama .dialog-done:hover {
-  background: #fff;
+  background: var(--sheet-control-hover);
 }
 
 /* Crisp Warm Charcoal Toast */
@@ -4310,6 +4317,40 @@ html[data-theme="dark"] .dialog-sheet,
 html[data-theme="dark"] .mp-dialog,
 html[data-theme="dark"] .cmd-dialog {
   box-shadow: 0 18px 54px rgba(0, 0, 0, .52);
+}
+
+html[data-theme="dark"] .detail-dialog--drama {
+  --sheet-muted: #c5b7ab;
+  --sheet-rule: #52433a;
+  --sheet-control: #392e27;
+  --sheet-control-hover: #46382e;
+  --sheet-footer: #302620;
+  --sheet-accent: var(--accent-hover);
+  --sheet-active: #4a3228;
+  --sheet-selection: #fffaf6;
+  --sheet-watched: #99d8ad;
+  --sheet-today: var(--sheet-watched);
+  border-color: var(--sheet-rule);
+  background: linear-gradient(152deg, #2a221d, #231c18 54%, #2d231d);
+}
+
+html[data-theme="dark"] .detail-dialog--drama .dialog-hide-link {
+  color: #f29b87;
+}
+
+html[data-theme="dark"] .sched-ep-progress-btn {
+  background: var(--sheet-footer);
+  color: var(--sheet-accent);
+}
+
+html[data-theme="dark"] .sched-ep-progress-btn:hover {
+  background: var(--sheet-active);
+}
+
+html[data-theme="dark"] .sched-ep-progress-btn.is-done {
+  background: #26382e;
+  border-color: #44634f;
+  color: var(--sheet-watched);
 }
 
 html[data-theme="dark"] .mp-status-pill.is-ok,
