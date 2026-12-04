@@ -275,10 +275,17 @@ html[data-actor-embedded] .actor-work-content {
   position: sticky;
   z-index: 1;
   top: var(--actor-toolbar-top);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   padding: 6px 0;
   margin-bottom: 10px;
   border-bottom: 1px solid var(--border);
   background: inherit;
+}
+
+.actor-work-toolbar .facet-pills {
+  flex: none;
 }
 
 html:not([data-actor-embedded]) .actor-works {

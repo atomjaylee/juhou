@@ -41,18 +41,30 @@
   const summary = preview.querySelector('.actor-preview-summary');
   const open = preview.querySelector('.actor-preview-open');
   const filters = Array.from(toolbar.querySelectorAll('[data-actor-kind]'));
+  const libraryFilters = Array.from(toolbar.querySelectorAll('[data-actor-library]'));
+  const empty = works.querySelector('[data-actor-filter-empty]');
   const embedded = document.documentElement.hasAttribute('data-actor-embedded');
   const scrollPort = embedded ? content : document.scrollingElement;
   if (embedded) content.tabIndex = 0;
   let kind = '';
+  let library = '';
   let previewRequest = null;
   let selectedLink = null;
   let listScrollY = 0;
 
   function render() {
-    for (const card of cards) card.hidden = Boolean(kind) && card.dataset.workKind !== kind;
+    let hasMatches = false;
+    for (const card of cards) {
+      card.hidden = (Boolean(kind) && card.dataset.workKind !== kind) ||
+        (Boolean(library) && card.dataset.workLibrary !== library);
+      hasMatches ||= !card.hidden;
+    }
+    empty.hidden = hasMatches;
     for (const filter of filters) {
       filter.setAttribute('aria-pressed', String(filter.dataset.actorKind === kind));
+    }
+    for (const filter of libraryFilters) {
+      filter.setAttribute('aria-pressed', String(filter.dataset.actorLibrary === library));
     }
   }
 
@@ -96,7 +108,6 @@
     summary.textContent = '正在加载简介…';
     open.href = link.href;
     open.textContent = '打开完整详情';
-
     toolbar.hidden = true;
     grid.hidden = true;
     preview.hidden = false;
@@ -145,6 +156,12 @@
     filter.hidden = Boolean(value) && !cards.some((card) => card.dataset.workKind === value);
     filter.addEventListener('click', () => {
       kind = value;
+      applyFilter();
+    });
+  }
+  for (const filter of libraryFilters) {
+    filter.addEventListener('click', () => {
+      library = filter.dataset.actorLibrary;
       applyFilter();
     });
   }

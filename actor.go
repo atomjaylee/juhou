@@ -21,6 +21,7 @@ type actorView struct {
 	Name, Portrait, BackURL, Error string
 	BioPreview, BioMore            string
 	Instagram                      string
+	EmbyReady                      bool
 	PosterColumns                  [][]actorWallPoster
 	Works                          []actorWork
 }
@@ -79,9 +80,10 @@ func actorPageHandler(client *tmdb.Client, webDir string, em *embyManager) http.
 
 func buildActorView(profile tmdb.PersonProfile, backURL string, library *embyIndex) actorView {
 	view := actorView{
-		Name:     profile.Name,
-		Portrait: posterProxyURL(profile.PortraitURL(), false),
-		BackURL:  backURL,
+		Name:      profile.Name,
+		Portrait:  posterProxyURL(profile.PortraitURL(), false),
+		BackURL:   backURL,
+		EmbyReady: library != nil,
 	}
 	if instagramHandle.MatchString(profile.Instagram) {
 		view.Instagram = profile.Instagram

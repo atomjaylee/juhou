@@ -73,13 +73,20 @@
           <button class="facet-pill" type="button" data-actor-kind="电影" aria-pressed="false">电影</button>
           <button class="facet-pill" type="button" data-actor-kind="剧集" aria-pressed="false">剧集</button>
         </div>
+        {{if .EmbyReady}}
+        <div class="facet-pills" role="group" aria-label="入库状态">
+          <button class="facet-pill" type="button" data-actor-library="" aria-pressed="true">全部状态</button>
+          <button class="facet-pill" type="button" data-actor-library="in" aria-pressed="false">在库</button>
+          <button class="facet-pill" type="button" data-actor-library="out" aria-pressed="false">不在库</button>
+        </div>
+        {{end}}
       </div>
       {{end}}
       <div class="actor-work-content" role="region" aria-label="作品列表与详情">
       {{if .Works}}
       <ol class="actor-work-grid">
         {{range .Works}}
-        <li data-work-kind="{{.Kind}}">
+        <li data-work-kind="{{.Kind}}" data-work-library="{{if .InLibrary}}in{{else}}out{{end}}">
           <a class="actor-work" href="{{.URL}}" target="_top" data-release="{{if .Date}}{{.Year}} · {{.Month}}{{else}}待定{{end}}"{{if .Role}} data-role="{{.Role}}"{{end}}>
             <div class="actor-work-art">
               {{if .Poster}}<img class="actor-work-poster" src="{{.Poster}}" alt="" width="112" height="168" loading="lazy" decoding="async">{{end}}
@@ -103,6 +110,7 @@
         </li>
         {{end}}
       </ol>
+      <p class="actor-empty" data-actor-filter-empty role="status" hidden>没有符合当前筛选的作品。</p>
       <section class="actor-work-preview" aria-labelledby="actor-preview-title" hidden>
         <button class="btn btn--sm" type="button" data-preview-back>‹ 返回作品</button>
         <div class="actor-preview-body">

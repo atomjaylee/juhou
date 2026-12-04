@@ -68,6 +68,8 @@ func TestActorPageRendersTimelineAndReturnsToWork(t *testing.T) {
 		`href="/?work=tv%3A10&amp;scope=domestic"`, `href="/?work=movie%3A10&amp;tab=movies"`,
 		`href="https://re0.me/tmdb/tv/10"`, `href="https://re0.me/tmdb/movie/10"`,
 		`aria-label="搜网盘《近期剧集》"`,
+		`data-actor-library="in"`, `data-actor-library="out"`,
+		`data-work-kind="电影" data-work-library="in"`, `data-work-kind="剧集" data-work-library="out"`,
 		"https://www.instagram.com/actor.42/", "角色甲 / 角色乙", "8.1", "待定",
 	} {
 		if !strings.Contains(body, want) {
