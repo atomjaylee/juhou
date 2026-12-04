@@ -117,10 +117,6 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 	}
 	badge := c.NextLabel(bucket)
 	panHref := buildSearchPanHref(c.Movie, c.TMDBID, c.Title)
-	var cast []string
-	if !c.Movie {
-		cast = c.CastNames()
-	}
 	return searchResult{
 		Key:            c.WorkKey,
 		Source:         "schedule",
@@ -139,7 +135,7 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 		Year:           year,
 		Genres:         c.GenresText,
 		Overview:       c.Overview,
-		Cast:           cast,
+		Cast:           c.CastNames(),
 		CastDetails:    c.detailCast(),
 		Page:           page,
 		TMDB:           c.TMDBURL,

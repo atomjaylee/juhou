@@ -468,6 +468,28 @@ func handlerWithServices(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	return handlerWithSettings(db, now, tasks, posters, webDir, mp, em, nil)
 }
 
+func movieCastHandler(client *tmdb.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
+		if err != nil || id < 1 {
+			http.Error(w, "invalid movie ID", http.StatusBadRequest)
+			return
+		}
+		if client == nil || !client.HasToken() {
+			writeJSONResponse(w, http.StatusOK, []catalog.CastMember{})
+			return
+		}
+		cast, err := client.MovieCast(r.Context(), id)
+		if err != nil {
+			http.Error(w, "movie cast unavailable", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "private, max-age=900")
+		_ = json.NewEncoder(w).Encode(castWithLocalAvatars(cast))
+	}
+}
+
 func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, posters *posterCache, webDir string, mp *mpManager, em *embyManager, settings *settingsService) http.Handler {
 	mux := http.NewServeMux()
 	if mp == nil {
@@ -520,6 +542,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 		http.Redirect(w, r, "/?view=settings", http.StatusFound)
 	})
 	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em, settings.tmdb))
+	mux.HandleFunc("GET /api/movie/{id}/cast", movieCastHandler(settings.tmdb))
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))
 	mux.Handle("POST /refresh", refreshHandler(tasks, now))
 	mux.HandleFunc("GET /readyz", readiness(db, tasks, now))

@@ -392,6 +392,14 @@ func (c *Client) GetByID(ctx context.Context, mediaType string, id int64) (*Mult
 	return &res, nil
 }
 
+func (c *Client) MovieCast(ctx context.Context, id int64) ([]catalog.CastMember, error) {
+	var credits castCredits
+	if id < 1 || !c.get(ctx, "movie/"+strconv.FormatInt(id, 10)+"/credits?language=zh-CN", &credits) {
+		return nil, fmt.Errorf("TMDB movie %d credits unavailable", id)
+	}
+	return credits.castDetails(), nil
+}
+
 func (c *Client) get(ctx context.Context, path string, target any) bool {
 	tok := c.token()
 	if tok == "" {

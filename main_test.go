@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,7 +15,42 @@ import (
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
+	"github.com/atomjaylee/juhou/internal/tmdb"
 )
+
+func TestMovieCastRouteProvidesCachedPortraitURLs(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	requests := 0
+	client := &tmdb.Client{Token: "test", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requests++
+		if r.URL.Path != "/3/movie/123/credits" || r.URL.Query().Get("language") != "zh-CN" {
+			t.Fatalf("unexpected credits request: %s", r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"cast":[{"name":"演员甲","profile_path":"/actor.jpg"},{"name":"演员乙"}]}`))}, nil
+	})}}
+	h := handlerWithSettings(db, time.Now, nil, nil, "", nil, nil, &settingsService{tmdb: client})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/movie/123/cast", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("cast route returned %d", w.Code)
+	}
+	var cast []catalog.CastMember
+	if err := json.NewDecoder(w.Body).Decode(&cast); err != nil {
+		t.Fatal(err)
+	}
+	if len(cast) != 2 || cast[0].Name != "演员甲" || cast[0].Avatar != posterProxyURL("https://image.tmdb.org/t/p/w185/actor.jpg", false) || cast[1].Name != "演员乙" || cast[1].Avatar != "" {
+		t.Fatalf("unexpected movie cast: %+v", cast)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/movie/no-id/cast", nil))
+	if w.Code != http.StatusBadRequest || requests != 1 {
+		t.Fatalf("invalid ID returned %d after %d upstream requests", w.Code, requests)
+	}
+}
 
 func TestFilmPagesKeepScreeningsAndPlatformDates(t *testing.T) {
 	db, err := openDB(filepath.Join(t.TempDir(), "movies.db"))

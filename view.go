@@ -80,19 +80,21 @@ func (c *card) useArtwork(a tmdb.Artwork) {
 }
 
 func (c card) detailCast() []catalog.CastMember {
-	if c.Movie {
-		return nil
-	}
-	members := slices.Clone(c.CastDetails)
+	members := c.CastDetails
 	if len(members) == 0 {
 		for _, name := range c.CastNames() {
 			members = append(members, catalog.CastMember{Name: name})
 		}
 	}
-	for i := range members {
-		members[i].Avatar = posterProxyURL(members[i].Avatar, false)
+	return castWithLocalAvatars(members)
+}
+
+func castWithLocalAvatars(members []catalog.CastMember) []catalog.CastMember {
+	cast := slices.Clone(members)
+	for i := range cast {
+		cast[i].Avatar = posterProxyURL(cast[i].Avatar, false)
 	}
-	return members
+	return cast
 }
 
 type platformEntry struct {

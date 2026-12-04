@@ -129,7 +129,7 @@ func (c *Client) discoverCalendar(ctx context.Context, start, end string) ([]int
 	return ids, nil
 }
 
-type seriesCredits struct {
+type castCredits struct {
 	Cast []struct {
 		Name         string
 		OriginalName string `json:"original_name"`
@@ -138,7 +138,7 @@ type seriesCredits struct {
 	}
 }
 
-func (credits seriesCredits) castAliases() []string {
+func (credits castCredits) castAliases() []string {
 	var cast []string
 	for _, actor := range credits.Cast[:min(12, len(credits.Cast))] {
 		cast = append(cast, actor.Name, actor.OriginalName)
@@ -146,7 +146,7 @@ func (credits seriesCredits) castAliases() []string {
 	return cast
 }
 
-func (credits seriesCredits) castDetails() []catalog.CastMember {
+func (credits castCredits) castDetails() []catalog.CastMember {
 	var cast []catalog.CastMember
 	for _, actor := range credits.Cast[:min(12, len(credits.Cast))] {
 		name := strings.TrimSpace(actor.Name)
@@ -186,7 +186,7 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		Backdrop string `json:"backdrop_path"`
 		Networks []struct{ ID int }
 		Keywords struct{ Results []struct{ ID int } }
-		Credits  seriesCredits
+		Credits  castCredits
 		Seasons  []seasonRef
 	}
 	if !c.get(ctx, root+"?language=zh-CN&append_to_response=keywords,credits", &show) || show.ID != id {
@@ -215,7 +215,7 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		var season struct {
 			Number   int           `json:"season_number"`
 			Episodes []tmdbEpisode `json:"episodes"`
-			Credits  seriesCredits
+			Credits  castCredits
 		}
 		if !c.get(ctx, root+"/season/"+number+"?language=zh-CN&append_to_response=credits", &season) || season.Number != ref.Number || season.Episodes == nil {
 			return nil, fmt.Errorf("TMDB series %d season %d unavailable", id, ref.Number)

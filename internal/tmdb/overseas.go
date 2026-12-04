@@ -252,7 +252,7 @@ func (c *Client) overseasTitle(ctx context.Context, id int64, start, end string)
 		var season struct {
 			Number   int           `json:"season_number"`
 			Episodes []tmdbEpisode `json:"episodes"`
-			Credits  seriesCredits
+			Credits  castCredits
 		}
 		if !c.get(ctx, root+"/season/"+number+"?language=zh-CN&append_to_response=credits", &season) || season.Number != ref.Number || season.Episodes == nil {
 			return nil, fmt.Errorf("TMDB overseas series %d season %d unavailable", id, ref.Number)

@@ -3825,6 +3825,22 @@
     modalCast.hidden = cards.length === 0;
   }
 
+  async function loadModalMovieCast(work) {
+    const id = work.tmdbId || Number(work.tmdb?.match(/\/movie\/(\d+)/)?.[1]);
+    if (!Number.isSafeInteger(id) || id < 1 || work.cast?.some((actor) => actor.avatar)) return;
+    try {
+      const response = await fetch(`/api/movie/${id}/cast`);
+      if (!response.ok) return;
+      const cast = await response.json();
+      if (dialog.open && activeWork === work && Array.isArray(cast) && cast.length) {
+        renderModalCast(cast);
+        modalCast.scrollLeft = 0;
+      }
+    } catch {
+      // Keep the locally available cast if TMDB is unavailable.
+    }
+  }
+
   function openModalWithWork(work, card) {
     if (!dialog || !dialog.showModal) return;
     activeCard = card || (work.key ? document.querySelector(`.card[data-key="${CSS.escape(work.key)}"]`) : null);
@@ -3882,7 +3898,7 @@
     modalOverview.textContent = '';
     modalOverview.hidden = true;
 
-    renderModalCast(isDrama ? work.cast || [] : []);
+    renderModalCast(work.cast || []);
 
     const hasSchedule = isDrama ? renderModalSchedule(work) : false;
     if (!isDrama && modalSchedule) {
@@ -3959,6 +3975,7 @@
     modalScroll.scrollTop = 0;
     modalCast.scrollLeft = 0;
     modalTitle.focus({preventScroll: true});
+    if (!isDrama) void loadModalMovieCast(work);
 
     if (modalOverviewToggle && !modalHeadOverview.hidden) {
       requestAnimationFrame(() => {

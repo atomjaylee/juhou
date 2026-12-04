@@ -916,6 +916,7 @@
   data-year="{{if .Year}}{{.Year}}{{end}}"
   data-genres="{{.GenresText}}"
   data-overview="{{.Overview}}"
+  {{if or .CastDetails .Cast}}data-cast="{{castJSON .}}"{{end}}
   data-mp-sub-id="{{.MPSubID}}"
   data-mp-state="{{.MPState}}"
   data-mp-total="{{.MPTotalEp}}"
