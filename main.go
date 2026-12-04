@@ -538,7 +538,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	}
 	fileServer := http.FileServer(http.FS(static))
 	for _, path := range []string{
-		"/style.css", "/showtime.css", "/actor.css", "/drama-mark.svg", "/manifest.webmanifest",
+		"/style.css", "/showtime.css", "/actor.css", "/drama-mark.svg", "/favicon.ico", "/manifest.webmanifest",
 		"/posters.js", "/refresh.js", "/app.js", "/actor.js",
 		"/fonts/source-serif-4-latin.woff2", "/fonts/plus-jakarta-sans-latin.woff2",
 		"/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png", "/logos/netflix.png",

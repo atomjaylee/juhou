@@ -181,7 +181,7 @@ func isPublicAuthPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/healthz", "/login", "/style.css", "/showtime.css", "/drama-mark.svg", "/manifest.webmanifest":
+	case "/healthz", "/login", "/style.css", "/showtime.css", "/drama-mark.svg", "/favicon.ico", "/manifest.webmanifest":
 		return true
 	default:
 		return false
@@ -198,7 +198,7 @@ var loginPageTmpl = template.Must(template.New("login").Parse(`<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>追光 · 访问验证</title>
-  <link rel="icon" type="image/svg+xml" href="/drama-mark.svg">
+  <link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="/favicon.ico">
   <style>
     :root { --bg: #FAF9F5; --surface: #FFFFFF; --fg: #141413; --muted: #6B6A65; --border: #E6E4DC; --accent: #C95B34; --input-bg: #FAF9F5; --err-bg: #FCF0EA; --err-border: #F0C7B5; --err-fg: #A84426; }
     @media (prefers-color-scheme: dark) {
