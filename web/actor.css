@@ -369,63 +369,51 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
   overflow-wrap: anywhere;
 }
 
-.actor-work-badges {
+.actor-rating {
   position: absolute;
   inset-block-end: 3px;
-  inset-inline: 3px;
-  display: flex;
-  flex-wrap: wrap-reverse;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 2px;
-}
-
-.actor-work-art:not(:has(.actor-work-poster)) .actor-work-badges {
-  position: static;
-  padding-inline: 3px;
-}
-
-.actor-rating,
-.actor-work-in-library {
+  inset-inline-end: 3px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
   padding: 1px 4px;
   border-radius: 4px;
+  background: #241812e8;
   color: #fff9f0;
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.actor-rating {
-  margin-inline-start: auto;
-  background: #241812e8;
-  font-variant-numeric: tabular-nums;
-}
-
 .actor-work-in-library {
-  min-height: 19px;
-  gap: 2px;
-  background: #cef4b8;
-  color: #193622;
-  box-shadow: 0 1px 3px #14141366;
-  font-size: 11px;
-  font-weight: 800;
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  aspect-ratio: 1;
+  border: 1px solid #4ade80;
+  border-radius: 50%;
+  background: #22c55ecc;
+  color: #ecfdf3;
+  box-shadow: 0 1px 4px #14141366;
 }
 
-.actor-work-in-library::before {
-  width: 8px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 0 0 1.5px 1.5px;
-  transform: translateY(-1px) rotate(-45deg);
-  content: "";
+.actor-work-in-library svg {
+  width: 100%;
+  height: auto;
+}
+
+.actor-work-art:not(:has(.actor-work-poster)) .actor-work-in-library {
+  inset-block-start: 0;
+  inset-inline: 3px auto;
 }
 
 .actor-work-pan {
   position: absolute;
   inset-block-start: 4px;
-  inset-inline-end: max(4px, calc((100% - var(--work-poster-width)) / 2 + 4px));
+  inset-inline-start: max(4px, calc((100% - var(--work-poster-width)) / 2 + 4px));
   display: flex;
   align-items: center;
   gap: 3px;
@@ -538,11 +526,17 @@ html:not([data-actor-embedded]) .actor-work-toolbar::before {
 }
 
 @media (width < 390px) {
-  .actor-work-badges {
-    inset-inline: 2px;
+  .actor-work-in-library {
+    width: 16px;
+  }
+
+  .actor-work-pan {
+    gap: 2px;
+    padding-inline: 3px;
   }
 
   .actor-rating {
+    inset-inline-end: 2px;
     gap: 2px;
     padding-inline: 2px;
     font-size: 10px;
