@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -119,6 +121,90 @@ func TestMoviePilotConfigMaskingAndEnvFallback(t *testing.T) {
 	p := mp.publicPayload(context.Background())
 	if !p.Configured || p.Source != "env" || p.SubCount != 1 {
 		t.Fatalf("unexpected env fallback payload: %+v", p)
+	}
+}
+
+func TestMPPreviewReturnsReadySitesWithoutFilteringEpisodes(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	release := make(chan struct{})
+	releaseSite := sync.OnceFunc(func() { close(release) })
+	mpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/search/media/304083" || r.URL.Query().Has("episode") ||
+			r.URL.Query().Get("season") != "1" || r.URL.Query().Get("mtype") != "电视剧" {
+			t.Errorf("unexpected preview search: %s", r.URL)
+			http.Error(w, "unexpected query", http.StatusBadRequest)
+			return
+		}
+		switch r.URL.Query().Get("sites") {
+		case "1":
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		case "2":
+			_, _ = w.Write([]byte(`{"data":[{"meta_info":{"begin_season":1,"begin_episode":2},"torrent_info":{"title":"第二集","site_cookie":"secret-cookie"}}]}`))
+		case "3":
+			http.Error(w, "unavailable", http.StatusBadGateway)
+		default:
+			http.Error(w, "expected one site", http.StatusBadRequest)
+		}
+	}))
+	defer mpSrv.Close()
+	defer releaseSite()
+
+	mp := newMPManager(db, time.Now)
+	if err := mp.SaveConfig(context.Background(), mpConfigPatch{URL: mpSrv.URL, APIKey: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	app := httptest.NewServer(handlerWithAll(db, time.Now, nil, nil, "", mp))
+	defer app.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, app.URL+"/api/mp/subscribe/preview-search",
+		strings.NewReader(`{"tmdbid":304083,"season":1,"sites":[1,2,3,2]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Juhou-Action", "1")
+	resp, err := app.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/x-ndjson") {
+		t.Fatalf("preview search returned %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	decoder := json.NewDecoder(resp.Body)
+	var first struct {
+		SiteID  int               `json:"site_id"`
+		Results []json.RawMessage `json:"results"`
+	}
+	if err := decoder.Decode(&first); err != nil || first.SiteID != 2 || len(first.Results) != 1 ||
+		!strings.Contains(string(first.Results[0]), "第二集") || strings.Contains(string(first.Results[0]), "secret-cookie") {
+		t.Fatalf("fast site did not arrive before the slow site: %+v, %v", first, err)
+	}
+	var failure struct {
+		SiteID int  `json:"site_id"`
+		Failed bool `json:"failed"`
+	}
+	if err := decoder.Decode(&failure); err != nil || failure.SiteID != 3 || !failure.Failed {
+		t.Fatalf("expected a partial failure without discarding results: %+v, %v", failure, err)
+	}
+	releaseSite()
+	var slow struct {
+		SiteID int `json:"site_id"`
+	}
+	if err := decoder.Decode(&slow); err != nil || slow.SiteID != 1 {
+		t.Fatalf("expected slow site to arrive last: %+v, %v", slow, err)
+	}
+	if err := decoder.Decode(&slow); err != io.EOF {
+		t.Fatalf("expected stream to finish: %v", err)
 	}
 }
 

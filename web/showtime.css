@@ -5368,41 +5368,6 @@ html[data-theme="dark"] .toast {
   flex: none;
 }
 
-.mp-presub-ep-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 28px;
-  padding: 0 7px;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 560;
-}
-
-.mp-presub-ep-inline[hidden] {
-  display: none;
-}
-
-.mp-presub-ep-inline input {
-  width: 38px;
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-weight: 650;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  outline: none;
-  padding: 0;
-}
-
-.mp-presub-ep-inline:focus-within {
-  border-color: var(--accent);
-}
-
 .mp-presub-sites {
   display: flex;
   align-items: center;

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1411,12 +1412,28 @@ type TorrentSearchHit struct {
 
 // SearchEpisodeTorrents searches MoviePilot v3 site indexers for a specific TV episode.
 func (c *Client) SearchEpisodeTorrents(ctx context.Context, mediaSource, mediaID string, season, episode int, siteIDs []int) ([]TorrentSearchHit, error) {
-	mediaID = strings.TrimSpace(mediaID)
-	if mediaID == "" {
+	if strings.TrimSpace(mediaID) == "" {
 		return nil, errors.New("缺少媒体 ID，无法检索单集资源")
 	}
 	if episode <= 0 {
 		return nil, errors.New("缺少有效集数")
+	}
+	return c.searchTorrents(ctx, mediaSource, mediaID, "电视剧", season, episode, siteIDs)
+}
+
+// SearchMediaTorrents searches the selected indexers without restricting episodes.
+func (c *Client) SearchMediaTorrents(ctx context.Context, mediaSource, mediaID string, movie bool, season int, siteIDs []int) ([]TorrentSearchHit, error) {
+	mediaType := "电视剧"
+	if movie {
+		mediaType, season = "电影", 0
+	}
+	return c.searchTorrents(ctx, mediaSource, mediaID, mediaType, season, 0, siteIDs)
+}
+
+func (c *Client) searchTorrents(ctx context.Context, mediaSource, mediaID, mediaType string, season, episode int, siteIDs []int) ([]TorrentSearchHit, error) {
+	mediaID = strings.TrimSpace(mediaID)
+	if mediaID == "" {
+		return nil, errors.New("缺少媒体 ID，无法检索资源")
 	}
 	mediaSource = strings.TrimSpace(mediaSource)
 	if mediaSource == "" {
@@ -1425,11 +1442,13 @@ func (c *Client) SearchEpisodeTorrents(ctx context.Context, mediaSource, mediaID
 
 	q := url.Values{}
 	q.Set("media_source", mediaSource)
-	q.Set("mtype", "电视剧")
+	q.Set("mtype", mediaType)
 	if season > 0 {
 		q.Set("season", strconv.Itoa(season))
 	}
-	q.Set("episode", strconv.Itoa(episode))
+	if episode > 0 {
+		q.Set("episode", strconv.Itoa(episode))
+	}
 	if len(siteIDs) > 0 {
 		parts := make([]string, 0, len(siteIDs))
 		for _, id := range siteIDs {
@@ -1448,7 +1467,11 @@ func (c *Client) SearchEpisodeTorrents(ctx context.Context, mediaSource, mediaID
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
-		return nil, fmt.Errorf("检索单集资源失败 (%d): %s", status, extractErrorMessage(data, http.StatusText(status)))
+		msg := extractErrorMessage(data, http.StatusText(status))
+		if episode > 0 {
+			return nil, fmt.Errorf("检索单集资源失败 (%d): %s", status, msg)
+		}
+		return nil, fmt.Errorf("检索参考资源失败 (%d): %s", status, msg)
 	}
 
 	listRaw, err := decodeListPayload(data)
@@ -1497,22 +1520,13 @@ func (c *Client) SearchEpisodeTorrents(ctx context.Context, mediaSource, mediaID
 		epList := []int(item.MetaInfo.EpisodeList)
 		beginEp := int(item.MetaInfo.BeginEpisode)
 		endEp := int(item.MetaInfo.EndEpisode)
-		matchedEp := false
-		for _, n := range epList {
-			if n == episode {
-				matchedEp = true
-				break
+		if episode > 0 {
+			coversEpisode := slices.Contains(epList, episode) ||
+				(beginEp > 0 && endEp > 0 && episode >= beginEp && episode <= endEp) ||
+				(beginEp == episode && endEp == 0)
+			if !coversEpisode {
+				continue
 			}
-		}
-		if !matchedEp {
-			if beginEp > 0 && endEp > 0 && episode >= beginEp && episode <= endEp {
-				matchedEp = true
-			} else if beginEp == episode && endEp == 0 {
-				matchedEp = true
-			}
-		}
-		if !matchedEp {
-			continue
 		}
 
 		var ti struct {
@@ -1547,8 +1561,8 @@ func (c *Client) SearchEpisodeTorrents(ctx context.Context, mediaSource, mediaID
 			strings.Contains(vf, "免费") ||
 			strings.EqualFold(vf, "free")
 
-		exact := (len(epList) == 1 && epList[0] == episode) ||
-			(beginEp == episode && (endEp == 0 || endEp == episode))
+		exact := episode > 0 && ((len(epList) == 1 && epList[0] == episode) ||
+			(beginEp == episode && (endEp == 0 || endEp == episode)))
 
 		var epsCopy []int
 		if len(epList) > 0 {

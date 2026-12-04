@@ -893,9 +893,8 @@
   const mpPreSubSub = document.getElementById('mp-presub-sub');
   const mpPreSubClose = document.getElementById('mp-presub-close');
   const mpPreSubSitesList = document.getElementById('mp-presub-sites-list');
-  const mpPreSubEpisodeField = document.getElementById('mp-presub-ep-field');
-  const mpPreSubEpisodeInput = document.getElementById('mp-presub-episode');
   const mpPreSubSearchGo = document.getElementById('mp-presub-search-go');
+  const mpPreSubSearchProgress = document.getElementById('mp-presub-search-progress');
   const mpPreSubSearchResults = document.getElementById('mp-presub-search-results');
   const mpPreSubForm = document.getElementById('mp-presub-form');
   const mpPreSubCancel = document.getElementById('mp-presub-cancel');
@@ -2968,21 +2967,6 @@
       return '其他';
     };
 
-    const resCounts = new Map();
-    for (const h of hits) {
-      const b = getResBucket(h);
-      resCounts.set(b, (resCounts.get(b) || 0) + 1);
-    }
-    const resOrder = ['2160p', '4k', '1080p', '720p', '其他'];
-    const sortedRes = Array.from(resCounts.entries()).sort((a, b) => {
-      const ia = resOrder.indexOf(a[0]);
-      const ib = resOrder.indexOf(b[0]);
-      if (ia !== -1 && ib !== -1) return ia - ib;
-      if (ia !== -1) return -1;
-      if (ib !== -1) return 1;
-      return b[1] - a[1];
-    });
-
     mpPreSubSearchResults.replaceChildren();
 
     const toolbar = document.createElement('div');
@@ -3137,6 +3121,20 @@
     };
 
     const renderResPills = () => {
+      const resCounts = new Map();
+      for (const hit of hits) {
+        const bucket = getResBucket(hit);
+        resCounts.set(bucket, (resCounts.get(bucket) || 0) + 1);
+      }
+      const resOrder = ['2160p', '4k', '1080p', '720p', '其他'];
+      const sortedRes = Array.from(resCounts.entries()).sort((a, b) => {
+        const ia = resOrder.indexOf(a[0]);
+        const ib = resOrder.indexOf(b[0]);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return b[1] - a[1];
+      });
       pillsWrap.replaceChildren();
       const addPill = (val, label) => {
         const btn = document.createElement('button');
@@ -3172,51 +3170,99 @@
     renderResPills();
     renderList();
     mpPreSubSearchResults.append(toolbar, scrollBox);
+    return () => {
+      const scrollTop = scrollBox.scrollTop;
+      renderResPills();
+      renderList();
+      scrollBox.scrollTop = scrollTop;
+    };
+  }
+
+  function setMPPreSubSearchProgress(text) {
+    if (!mpPreSubSearchProgress) return;
+    mpPreSubSearchProgress.textContent = text;
+    mpPreSubSearchProgress.hidden = !text;
   }
 
   async function runMPPreSubSearch() {
     if (!mpPreSubState) return;
-    const chosenSites = mpPreSubState.selectedSites || [];
+    const {work, selectedSites: chosenSites} = mpPreSubState;
     if (chosenSites.length === 0) {
+      setMPPreSubSearchProgress('');
       renderMPPreSubSearchMessage('is-error', `请先勾选 1～${MP_MAX_SEARCH_SITES} 个站点再检索。`);
       return;
     }
-    const isMovie = mpPreSubState.work.kind === 'movie';
-    const epNum = Number(mpPreSubEpisodeInput?.value || 1) || 1;
     mpPreSubSearchController?.abort();
     const controller = mpPreSubSearchController = new AbortController();
     if (mpPreSubSearchGo) {
       mpPreSubSearchGo.disabled = true;
       mpPreSubSearchGo.textContent = '检索中…';
     }
-    renderMPPreSubSearchMessage(
-      'is-loading',
-      isMovie
-        ? `正在从 ${chosenSites.length} 个站点检索参考资源…`
-        : `正在从 ${chosenSites.length} 个站点检索第 ${epNum} 集参考资源…`,
-    );
+    setMPPreSubSearchProgress('');
+    renderMPPreSubSearchMessage('is-loading', `正在从 ${chosenSites.length} 个站点检索参考资源…`);
+    const hits = [];
+    let refreshResults;
+    let reader;
+    let completed = 0;
+    let failed = 0;
     try {
-      const resp = await fetch('/api/mp/episode/search', {
+      const resp = await fetch('/api/mp/subscribe/preview-search', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-Juhou-Action': '1'},
         body: JSON.stringify({
-          sub_id: 0,
-          tmdbid: Number(mpPreSubState.work.tmdbId || 0),
-          title: mpPreSubState.work.title || '',
-          season: mpPreSubState.work.kind === 'movie' ? 0 : Number(mpPreSubState.work.season || 1),
-          episode: mpPreSubState.work.kind === 'movie' ? 1 : epNum,
+          tmdbid: Number(work.tmdbId || 0),
+          movie: work.kind === 'movie',
+          season: Number(work.season || 0),
           sites: chosenSites,
         }),
         signal: controller.signal,
       });
-      const data = await resp.json().catch(() => ({}));
-      if (controller.signal.aborted) return;
-      if (!resp.ok || data.ok === false) throw new Error(data.error || '检索失败');
-      renderMPPreSubSearchResults(data.results);
+      if (!resp.ok || !resp.body) {
+        const data = await resp.json().catch(() => ({}));
+        throw new Error(data.error || '检索失败');
+      }
+      reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let pending = '';
+      for (;;) {
+        const {value, done} = await reader.read();
+        if (controller.signal.aborted) return;
+        pending += decoder.decode(value, {stream: !done});
+        const lines = pending.split('\n');
+        pending = lines.pop();
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const batch = JSON.parse(line);
+          completed++;
+          if (batch.failed) failed++;
+          if (batch.results?.length) {
+            hits.push(...batch.results);
+            if (refreshResults) refreshResults();
+            else refreshResults = renderMPPreSubSearchResults(hits);
+          }
+          setMPPreSubSearchProgress(`已检索 ${completed}/${chosenSites.length} 站${failed ? ` · ${failed} 站失败` : ''}`);
+        }
+        if (done) break;
+      }
+      if (completed !== chosenSites.length) throw new Error('检索连接中断，请重试');
+      if (!hits.length) {
+        if (failed === completed) {
+          renderMPPreSubSearchMessage('is-error', '所选站点暂时无法返回结果，请稍后重试。');
+        } else {
+          renderMPPreSubSearchMessage('is-empty', '已完成的站点暂无参考资源，可直接设置订阅规则。');
+        }
+      }
+      if (!failed) setMPPreSubSearchProgress('');
     } catch (err) {
-      if (err && err.name === 'AbortError') return;
-      renderMPPreSubSearchMessage('is-error', err.message || '检索失败');
+      if (controller.signal.aborted) return;
+      const message = err.message || '检索失败';
+      if (hits.length) setMPPreSubSearchProgress(message);
+      else {
+        setMPPreSubSearchProgress('');
+        renderMPPreSubSearchMessage('is-error', message);
+      }
     } finally {
+      if (reader) void reader.cancel().catch(() => {});
       if (!controller.signal.aborted && mpPreSubSearchGo) {
         mpPreSubSearchGo.disabled = false;
         mpPreSubSearchGo.textContent = '检索';
@@ -3340,8 +3386,11 @@
       if (yr) addChip(yr);
       if (work.rating) addChip(`★ ${work.rating}`, 'is-rating');
     }
-    if (mpPreSubEpisodeField) mpPreSubEpisodeField.hidden = isMovie;
-    if (mpPreSubEpisodeInput) mpPreSubEpisodeInput.value = '1';
+    if (mpPreSubSearchGo) {
+      mpPreSubSearchGo.disabled = false;
+      mpPreSubSearchGo.textContent = '检索';
+    }
+    setMPPreSubSearchProgress('');
     renderMPPreSubSitesBar();
     renderMPPreSubForm();
     renderMPPreSubSearchMessage('is-empty', '勾选 1～5 个站点后点击「检索」，可预览种子并一键套用画质规格。');

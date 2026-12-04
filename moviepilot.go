@@ -920,6 +920,20 @@ func writeJSONResponse(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
+const mpTorrentSearchTimeout = 60 * time.Second
+
+func (m *mpManager) torrentSearchClient(ctx context.Context) (*moviepilot.Client, error) {
+	_, cfg, err := m.clientFromConfig(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	cfg.HTTP = &http.Client{Timeout: mpTorrentSearchTimeout}
+	if m.httpClient != nil {
+		cfg.HTTP.Transport = m.httpClient.Transport
+	}
+	return moviepilot.NewClient(cfg)
+}
+
 func registerMoviePilotRoutes(mux *http.ServeMux, mp *mpManager, em *embyManager) {
 	csrf := http.NewCrossOriginProtection()
 	requireAction := func(w http.ResponseWriter, r *http.Request) bool {
@@ -1422,6 +1436,12 @@ func registerMoviePilotRoutes(mux *http.ServeMux, mp *mpManager, em *embyManager
 		})
 	})))
 
+	mux.Handle("POST /api/mp/subscribe/preview-search", csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requireAction(w, r) {
+			mp.previewSearch(w, r)
+		}
+	})))
+
 	mux.Handle("POST /api/mp/episode/search", csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !requireAction(w, r) {
 			return
@@ -1496,24 +1516,14 @@ func registerMoviePilotRoutes(mux *http.ServeMux, mp *mpManager, em *embyManager
 
 		mediaSource, mediaID, title, season, savePath := mp.resolveEpisodeTarget(r.Context(), reqBody.SubID, reqBody.TMDBID, reqBody.MediaSource, reqBody.MediaID, reqBody.Title, reqBody.Season)
 
-		_, cfg, err := mp.clientFromConfig(r.Context(), nil)
-		if err != nil {
-			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		if mp.httpClient != nil && mp.httpClient.Transport != nil {
-			cfg.HTTP = &http.Client{Timeout: 60 * time.Second, Transport: mp.httpClient.Transport}
-		} else {
-			cfg.HTTP = &http.Client{Timeout: 60 * time.Second}
-		}
-		searchClient, err := moviepilot.NewClient(cfg)
+		searchClient, err := mp.torrentSearchClient(r.Context())
 		if err != nil {
 			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 		rc := http.NewResponseController(w)
 		_ = rc.SetWriteDeadline(time.Now().Add(65 * time.Second))
-		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), mpTorrentSearchTimeout)
 		defer cancel()
 		hits, err := searchClient.SearchEpisodeTorrents(ctx, mediaSource, mediaID, season, reqBody.Episode, sites)
 		if err != nil {
