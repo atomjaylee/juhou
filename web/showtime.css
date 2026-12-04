@@ -3966,17 +3966,6 @@ html:has(.detail-dialog--drama[open]) {
   text-decoration: underline;
 }
 
-.dialog-overview-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 12px;
-}
-
-.dialog-overview-actions:not(:has(> :not([hidden]))) {
-  display: none;
-}
-
 .detail-dialog--drama .dialog-sub {
   margin-top: 4px;
   font-size: 11.5px;
@@ -4011,37 +4000,23 @@ html:has(.detail-dialog--drama[open]) {
   color: var(--sheet-muted);
 }
 
-.dialog-cast-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.dialog-cast-toggle::after {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: translateY(-1px) rotate(45deg);
-}
-
-.dialog-cast-toggle[aria-expanded="true"]::after {
-  transform: translateY(1px) rotate(225deg);
-}
-
 .dialog-cast {
   grid-column: 1 / -1;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: 72px;
+  grid-auto-columns: 52px;
   gap: 8px;
   min-width: 0;
   margin: 0;
-  padding: 0 0 5px;
+  padding: 0 0 2px;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   list-style: none;
+  text-align: center;
+}
+
+.dialog-cast::-webkit-scrollbar {
+  display: none;
 }
 
 .dialog-cast:focus-visible {
@@ -4053,13 +4028,15 @@ html:has(.detail-dialog--drama[open]) {
   position: relative;
   display: grid;
   place-items: center;
+  width: 46px;
   aspect-ratio: 1;
+  margin-inline: auto;
   overflow: hidden;
   border: 1px solid var(--sheet-rule);
-  border-radius: 8px;
+  border-radius: 50%;
   background: var(--sheet-control);
   color: var(--sheet-muted);
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 620;
 }
 
@@ -4072,25 +4049,15 @@ html:has(.detail-dialog--drama[open]) {
   object-position: center 30%;
 }
 
-.dialog-cast-name,
-.dialog-cast-role {
+.dialog-cast-name {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-.dialog-cast-name {
   margin-top: 4px;
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.dialog-cast-role {
-  color: var(--sheet-muted);
   font-size: 10.5px;
-  line-height: 1.25;
+  font-weight: 600;
 }
 
 .detail-dialog--drama .dialog-footer-actions {

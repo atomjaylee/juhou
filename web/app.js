@@ -806,7 +806,6 @@
   const modalSchedule = document.getElementById('modal-schedule');
   const modalExtra = document.getElementById('modal-extra');
   const modalCast = document.getElementById('modal-cast');
-  const modalCastToggle = document.getElementById('modal-cast-toggle');
   const modalActions = document.getElementById('modal-actions');
   const modalFooterActions = document.getElementById('modal-footer-actions');
   const modalCopyFull = document.getElementById('modal-copy-full');
@@ -3800,6 +3799,32 @@
     }
   }
 
+  function renderModalCast(actors) {
+    const cards = actors.map((actor) => {
+      const item = document.createElement('li');
+      const portrait = document.createElement('span');
+      portrait.className = 'dialog-cast-avatar';
+      portrait.setAttribute('aria-hidden', 'true');
+      portrait.textContent = [...actor.name][0] || '';
+      if (actor.avatar) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.addEventListener('error', () => image.remove(), {once: true});
+        image.src = actor.avatar;
+        portrait.append(image);
+      }
+      const name = document.createElement('strong');
+      name.className = 'dialog-cast-name';
+      name.textContent = name.title = actor.name;
+      item.append(portrait, name);
+      return item;
+    });
+    modalCast.replaceChildren(...cards);
+    modalCast.hidden = cards.length === 0;
+  }
+
   function openModalWithWork(work, card) {
     if (!dialog || !dialog.showModal) return;
     activeCard = card || (work.key ? document.querySelector(`.card[data-key="${CSS.escape(work.key)}"]`) : null);
@@ -3857,11 +3882,7 @@
     modalOverview.textContent = '';
     modalOverview.hidden = true;
 
-    modalCast.replaceChildren();
-    modalCast.scrollLeft = 0;
-    modalCast.hidden = true;
-    modalCastToggle.hidden = !isDrama || !work.cast?.length;
-    modalCastToggle.setAttribute('aria-expanded', 'false');
+    renderModalCast(isDrama ? work.cast || [] : []);
 
     const hasSchedule = isDrama ? renderModalSchedule(work) : false;
     if (!isDrama && modalSchedule) {
@@ -3936,6 +3957,7 @@
 
     dialog.showModal();
     modalScroll.scrollTop = 0;
+    modalCast.scrollLeft = 0;
     modalTitle.focus({preventScroll: true});
 
     if (modalOverviewToggle && !modalHeadOverview.hidden) {
@@ -3960,42 +3982,6 @@
   modalOverviewToggle?.addEventListener('click', () => {
     const expanded = modalHeadOverview.classList.toggle('is-expanded');
     modalOverviewToggle.textContent = expanded ? '收起 ▴' : '展开 ▾';
-  });
-
-  modalCastToggle?.addEventListener('click', () => {
-    const opening = modalCast.hidden;
-    if (opening && !modalCast.childElementCount) {
-      for (const actor of activeWork.cast) {
-        const item = document.createElement('li');
-        const portrait = document.createElement('span');
-        portrait.className = 'dialog-cast-avatar';
-        portrait.setAttribute('aria-hidden', 'true');
-        portrait.textContent = [...actor.name][0] || '';
-        if (actor.avatar) {
-          const image = document.createElement('img');
-          image.alt = '';
-          image.loading = 'lazy';
-          image.decoding = 'async';
-          image.addEventListener('error', () => image.remove(), {once: true});
-          image.src = actor.avatar;
-          portrait.append(image);
-        }
-        const name = document.createElement('strong');
-        name.className = 'dialog-cast-name';
-        name.textContent = name.title = actor.name;
-        item.append(portrait, name);
-        if (actor.role) {
-          const role = document.createElement('span');
-          role.className = 'dialog-cast-role';
-          role.textContent = role.title = actor.role;
-          item.append(role);
-        }
-        modalCast.append(item);
-      }
-    }
-    modalCast.hidden = !opening;
-    modalCastToggle.setAttribute('aria-expanded', String(opening));
-    if (opening) modalCast.scrollIntoView({block: 'nearest'});
   });
 
   if (dialog || mpDialog) {
