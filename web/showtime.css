@@ -3858,6 +3858,7 @@ html:has(.detail-dialog--drama[open]) {
 
 .detail-dialog--drama {
   --sheet-gutter: clamp(14px, 3.8vw, 20px);
+  --sheet-calendar-width: 336px;
   --sheet-muted: #685b52;
   --sheet-rule: #d9c9bd;
   --sheet-control: #fffaf6;
@@ -4013,7 +4014,7 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 .detail-dialog--drama .dialog-schedule {
-  width: min(100%, 336px);
+  width: min(100%, var(--sheet-calendar-width));
   margin-inline: auto;
 }
 
@@ -4037,16 +4038,8 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 @media (width >= 800px) {
-  .detail-dialog--drama {
-    --sheet-column-width: min(449px, calc((100% - 50px) / 2));
-  }
-
-  #detail-modal.detail-dialog--drama:has(#modal-schedule:not([hidden])) {
-    width: calc(var(--sheet-column-width) + 2px);
-  }
-
   #mp-detail-modal.detail-dialog--drama {
-    width: calc(2 * var(--sheet-column-width) + 2px);
+    width: min(900px, calc(100% - 48px));
     max-height: min(780px, calc(100dvh - 36px));
   }
 
@@ -4055,25 +4048,13 @@ html:has(.detail-dialog--drama[open]) {
   }
 
   .detail-dialog--drama .mp-modal-body {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: calc(var(--sheet-calendar-width) + 2 * var(--sheet-gutter)) minmax(0, 1fr);
   }
 
   .detail-dialog--drama .mp-modal-overview-column {
     display: block;
     min-width: 0;
     padding-bottom: 8px;
-  }
-
-  .detail-dialog--drama .dialog-schedule {
-    width: 100%;
-  }
-
-  .detail-dialog--drama .sched-cal-grid {
-    --week-height: clamp(36px, 6dvh, 43px);
-  }
-
-  .detail-dialog--drama .sched-cal-day {
-    font-size: 15px;
   }
 
   .detail-dialog--drama .mp-modal-management {
