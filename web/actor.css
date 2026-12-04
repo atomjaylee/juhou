@@ -136,6 +136,51 @@ html[data-actor-embedded] .actor-hero {
   padding-top: 22px;
 }
 
+html[data-actor-embedded],
+html[data-actor-embedded] .actor-page {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+html[data-actor-embedded] :is(.actor-shell, .actor-details, .actor-works) {
+  display: flex;
+  flex-direction: column;
+}
+
+html[data-actor-embedded] .actor-shell {
+  height: 100%;
+}
+
+html[data-actor-embedded] .actor-hero {
+  flex: none;
+}
+
+html[data-actor-embedded] :is(.actor-details, .actor-works, .actor-work-content) {
+  flex: 1;
+  min-height: 0;
+}
+
+html[data-actor-embedded] .actor-about details[open] p {
+  max-height: min(18svh, 145px);
+  overflow-y: auto;
+}
+
+html[data-actor-embedded] .actor-social {
+  align-self: flex-start;
+}
+
+html[data-actor-embedded] .actor-work-toolbar {
+  position: static;
+  flex: none;
+}
+
+html[data-actor-embedded] .actor-work-content {
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+
 .actor-profile {
   display: flex;
   flex-direction: column;

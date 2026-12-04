@@ -74,6 +74,9 @@
           <button class="facet-pill" type="button" data-actor-kind="剧集" aria-pressed="false">剧集</button>
         </div>
       </div>
+      {{end}}
+      <div class="actor-work-content" role="region" aria-label="作品列表与详情">
+      {{if .Works}}
       <ol class="actor-work-grid">
         {{range .Works}}
         <li data-work-kind="{{.Kind}}">
@@ -105,9 +108,10 @@
       {{else}}
       <p class="actor-empty">暂无参演作品记录。</p>
       {{end}}
+      <footer class="actor-source">资料与海报来自 <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>。</footer>
+      </div>
     </section>
     {{end}}
-    <footer class="actor-source">资料与海报来自 <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>。</footer>
     </div>
   </main>
 </body>

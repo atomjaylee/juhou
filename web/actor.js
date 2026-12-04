@@ -28,6 +28,7 @@
   if (!toolbar) return;
 
   const cards = Array.from(works.querySelectorAll('[data-work-kind]'));
+  const content = works.querySelector('.actor-work-content');
   const grid = works.querySelector('.actor-work-grid');
   const preview = works.querySelector('.actor-work-preview');
   const back = preview.querySelector('[data-preview-back]');
@@ -38,6 +39,9 @@
   const summary = preview.querySelector('.actor-preview-summary');
   const open = preview.querySelector('.actor-preview-open');
   const filters = Array.from(toolbar.querySelectorAll('[data-actor-kind]'));
+  const embedded = document.documentElement.hasAttribute('data-actor-embedded');
+  const scrollPort = embedded ? content : document.scrollingElement;
+  if (embedded) content.tabIndex = 0;
   let kind = '';
   let previewRequest = null;
   let selectedLink = null;
@@ -52,6 +56,10 @@
 
   function applyFilter() {
     render();
+    if (embedded) {
+      scrollPort.scrollTop = 0;
+      return;
+    }
     const margin = parseFloat(getComputedStyle(works).scrollMarginTop);
     if (works.getBoundingClientRect().top < margin) works.scrollIntoView({block: 'start'});
   }
@@ -62,14 +70,14 @@
     grid.hidden = false;
     toolbar.hidden = false;
     selectedLink?.focus({preventScroll: true});
-    window.scrollTo(0, listScrollY);
+    scrollPort.scrollTop = listScrollY;
   }
 
   async function showPreview(link, key, media, id) {
     previewRequest?.abort();
     const controller = previewRequest = new AbortController();
     selectedLink = link;
-    listScrollY = window.scrollY;
+    listScrollY = scrollPort.scrollTop;
 
     title.textContent = link.querySelector('h3').textContent;
     const rating = link.querySelector('.actor-rating');
@@ -90,7 +98,8 @@
     toolbar.hidden = true;
     grid.hidden = true;
     preview.hidden = false;
-    works.scrollIntoView({block: 'start'});
+    if (embedded) scrollPort.scrollTop = 0;
+    else works.scrollIntoView({block: 'start'});
     title.focus({preventScroll: true});
 
     try {
