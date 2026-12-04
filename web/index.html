@@ -592,13 +592,18 @@
   </dialog>
   <dialog class="mp-dialog" id="mp-detail-modal" aria-labelledby="mp-modal-title">
     <div class="mp-dialog-sheet">
-      <header class="mp-modal-header">
+      <header class="mp-modal-header" id="mp-modal-header">
         <div class="mp-modal-poster" id="mp-modal-poster"></div>
         <div class="mp-modal-head-main">
           <div class="mp-modal-title-row">
             <h2 id="mp-modal-title" tabindex="-1"></h2>
             <span class="mp-modal-state" id="mp-modal-state"></span>
+            <div class="dialog-platform" id="mp-modal-platform" hidden></div>
           </div>
+          <p class="dialog-meta" id="mp-modal-drama-meta" hidden></p>
+          <p class="dialog-overview dialog-head-overview" id="mp-modal-overview" hidden></p>
+          <button class="dialog-overview-toggle" type="button" id="mp-modal-overview-toggle" hidden>展开 ▾</button>
+          <p class="dialog-sub" id="mp-modal-drama-sub" hidden></p>
           <div class="mp-modal-meta" id="mp-modal-meta"></div>
           <div class="mp-modal-updated" id="mp-modal-updated" hidden></div>
         </div>
@@ -606,13 +611,15 @@
         <ul class="dialog-cast" id="mp-modal-cast" aria-label="主演名单" tabindex="0" hidden></ul>
       </header>
       <div class="mp-modal-body" id="mp-modal-body">
-        <section class="mp-modal-card" id="mp-modal-progress-card"></section>
-        <section class="mp-modal-card mp-modal-calendar-card" id="mp-modal-calendar-card" aria-labelledby="mp-modal-calendar-title" hidden>
-          <h3 id="mp-modal-calendar-title">更新日历</h3>
+        <section class="dialog-content mp-modal-calendar-card" id="mp-modal-calendar-card" aria-label="更新日历" hidden>
           <p id="mp-modal-calendar-note" role="status" hidden></p>
           <div class="dialog-schedule" id="mp-modal-schedule" hidden></div>
         </section>
-        <section class="mp-modal-card" id="mp-modal-rules-card"></section>
+        <div class="mp-modal-management">
+          <div class="mp-modal-management-meta" id="mp-modal-management-meta" aria-label="订阅状态" hidden></div>
+          <section class="mp-modal-card" id="mp-modal-progress-card"></section>
+          <section class="mp-modal-card" id="mp-modal-rules-card"></section>
+        </div>
       </div>
       <footer class="mp-modal-footer">
         <div class="mp-modal-footer-left">
@@ -622,7 +629,10 @@
           <a class="btn btn--sm" id="mp-modal-emby-open" data-action-logo="emby" href="#" target="_blank" rel="noopener" aria-label="去 Emby 播放" hidden>播放</a>
           <a class="btn btn--sm" id="mp-modal-pan" href="#" target="_blank" rel="noopener" aria-label="搜网盘" hidden>搜盘</a>
         </div>
-        <button class="mp-modal-delete" type="button" id="mp-modal-delete">取消订阅</button>
+        <div class="mp-modal-footer-right">
+          <button class="mp-modal-delete" type="button" id="mp-modal-delete">取消订阅</button>
+          <button class="btn btn--sm dialog-done" type="button" id="mp-modal-done" hidden>完成</button>
+        </div>
       </footer>
     </div>
     <div class="toast dialog-toast" id="mp-modal-toast" role="status" aria-live="polite" hidden></div>

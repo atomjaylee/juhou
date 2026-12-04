@@ -1710,31 +1710,21 @@ html:has(.mp-dialog[open]) {
   min-width: 0;
 }
 
-#mp-detail-modal {
-  --sheet-rule: var(--border);
-  --sheet-muted: var(--muted);
-  --sheet-control: var(--linen);
-  --sheet-accent: var(--accent-hover);
-  --sheet-selection: var(--fg);
-  --sheet-watched: var(--fg);
-  --sheet-today: var(--accent);
+.mp-modal-management {
+  display: contents;
 }
 
-.mp-modal-calendar-card > h3 {
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 660;
+.mp-modal-management-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .mp-modal-calendar-card > p {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
-}
-
-.mp-modal-calendar-card .dialog-schedule {
-  width: min(100%, 336px);
-  margin-inline: auto;
 }
 
 .mp-prog-head {
@@ -2315,6 +2305,13 @@ html:has(.mp-dialog[open]) {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.mp-modal-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
 }
 
 .mp-modal-delete {
@@ -3881,7 +3878,7 @@ html:has(.detail-dialog--drama[open]) {
   backdrop-filter: blur(2px);
 }
 
-.detail-dialog--drama .dialog-sheet {
+.detail-dialog--drama :is(.dialog-sheet, .mp-dialog-sheet) {
   max-height: min(678px, calc(100dvh - 34px));
 }
 
@@ -3893,7 +3890,7 @@ html:has(.detail-dialog--drama[open]) {
   overscroll-behavior: contain;
 }
 
-.detail-dialog--drama .dialog-header {
+.detail-dialog--drama :is(.dialog-header, .mp-modal-header) {
   --poster-width: clamp(66px, 18vw, 78px);
   grid-template-columns: var(--poster-width) minmax(0, 1fr);
   align-items: start;
@@ -3903,32 +3900,33 @@ html:has(.detail-dialog--drama[open]) {
   border: 0;
 }
 
-.detail-dialog--drama .dialog-header:has(.dialog-poster:empty) {
+.detail-dialog--drama :is(.dialog-header, .mp-modal-header):has(:is(.dialog-poster, .mp-modal-poster):empty) {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.detail-dialog--drama .dialog-poster {
+.detail-dialog--drama :is(.dialog-poster, .mp-modal-poster) {
   width: 100%;
   border: 0;
   border-radius: 10px;
   box-shadow: 0 7px 16px #3b261925;
 }
 
-.detail-dialog--drama :is(.dialog-close, .dialog-badges) {
+.detail-dialog--drama :is(.dialog-close, .dialog-badges, .mp-modal-close, .mp-modal-poster:empty) {
   display: none;
 }
 
-.detail-dialog--drama .dialog-title-row {
+.detail-dialog--drama :is(.dialog-title-row, .mp-modal-title-row) {
   justify-content: space-between;
   align-items: baseline;
   flex-wrap: nowrap;
   gap: 8px;
 }
 
-.detail-dialog--drama .dialog-title-row h2 {
+.detail-dialog--drama :is(.dialog-title-row, .mp-modal-title-row) h2 {
   font-family: inherit;
   font-size: clamp(17px, 4.6vw, 20px);
   font-weight: 720;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
@@ -4008,6 +4006,42 @@ html:has(.detail-dialog--drama[open]) {
 .detail-dialog--drama .dialog-schedule {
   width: min(100%, 336px);
   margin-inline: auto;
+}
+
+.detail-dialog--drama .mp-modal-head-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.detail-dialog--drama .mp-modal-body {
+  padding: 0;
+  gap: 0;
+  scrollbar-width: thin;
+}
+
+.detail-dialog--drama .mp-modal-management {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 var(--sheet-gutter) 14px;
+}
+
+.detail-dialog--drama .mp-modal-footer {
+  flex-wrap: wrap;
+  padding: 8px var(--sheet-gutter);
+  background: var(--sheet-footer);
+  border-color: var(--sheet-rule);
+}
+
+.detail-dialog--drama :is(.mp-modal-footer-left, .mp-modal-footer-right) {
+  flex: none;
+  max-width: 100%;
+}
+
+.detail-dialog--drama .mp-modal-footer :is(.btn, .mp-modal-delete) {
+  padding-inline: 7px;
+  white-space: nowrap;
 }
 
 .detail-dialog--drama .dialog-footer {

@@ -842,13 +842,21 @@
 
   // Dedicated MoviePilot Subscription Workbench Modal (#mp-detail-modal)
   const mpDialog = document.getElementById('mp-detail-modal');
+  const mpModalHeader = document.getElementById('mp-modal-header');
   const mpModalPoster = document.getElementById('mp-modal-poster');
   const mpModalTitle = document.getElementById('mp-modal-title');
   const mpModalState = document.getElementById('mp-modal-state');
   const mpModalMeta = document.getElementById('mp-modal-meta');
   const mpModalUpdated = document.getElementById('mp-modal-updated');
+  const mpModalPlatform = document.getElementById('mp-modal-platform');
+  const mpModalDramaMeta = document.getElementById('mp-modal-drama-meta');
+  const mpModalDramaSub = document.getElementById('mp-modal-drama-sub');
+  const mpModalOverview = document.getElementById('mp-modal-overview');
+  const mpModalOverviewToggle = document.getElementById('mp-modal-overview-toggle');
   const mpModalClose = document.getElementById('mp-modal-close');
+  const mpModalDone = document.getElementById('mp-modal-done');
   const mpModalBody = document.getElementById('mp-modal-body');
+  const mpModalManagementMeta = document.getElementById('mp-modal-management-meta');
   const mpModalProgressCard = document.getElementById('mp-modal-progress-card');
   const mpModalCast = document.getElementById('mp-modal-cast');
   const mpModalCalendarCard = document.getElementById('mp-modal-calendar-card');
@@ -1762,42 +1770,58 @@
     }
 
     const platform = detail?.card_meta?.platforms || (work.platforms && !work.platforms.includes('订阅') ? work.platforms : '');
+    const overview = isMovie ? '' : (work.overview || sub?.description || '');
+    if (!mpDialog.open || mpModalOverview.textContent !== overview) {
+      renderDetailOverview(mpModalOverview, mpModalOverviewToggle, overview);
+    }
+    if (isMovie) {
+      mpModalPlatform.hidden = true;
+      mpModalDramaMeta.hidden = true;
+      mpModalDramaSub.hidden = true;
+    } else {
+      renderDetailPlatform({logos: work.logos, platforms: platform}, mpModalPlatform);
+      renderDramaHeaderText({
+        ...work,
+        season,
+        totalEp: detail?.effective_total_ep || work.totalEp || sub?.total_episode || work.mpTotalEp,
+        rating: vote || detail?.card_meta?.rating,
+        genres: detail?.card_meta?.genres || work.genres,
+      }, mpModalDramaMeta, mpModalDramaSub);
+    }
     if (mpModalMeta) {
       mpModalMeta.replaceChildren();
       if (isMovie) {
         appendMPMetaChip(mpModalMeta, {icon: 'movie', text: '电影', title: '类型：电影'});
-      } else if (season > 0) {
-        appendMPMetaChip(mpModalMeta, {icon: 'tv', text: `第 ${season} 季`, title: `电视剧 · 第 ${season} 季`});
-      } else {
-        appendMPMetaChip(mpModalMeta, {icon: 'tv', text: '剧集', title: '类型：电视剧'});
       }
       if (year) {
         appendMPMetaChip(mpModalMeta, {icon: 'calendar', text: String(year), title: `年份：${year}`});
       }
-      const {logos, texts} = resolveMPHeaderPlatforms(work, platform);
-      if (logos.length > 0) {
-        const chip = document.createElement('span');
-        chip.className = logos.length > 1 ? 'mp-meta-chip is-logo is-logo-stack' : 'mp-meta-chip is-logo';
-        const combinedLabel = logos.map((l) => l.name || '播出平台').join(' / ');
-        chip.title = combinedLabel;
-        chip.setAttribute('aria-label', combinedLabel);
-        for (const lg of logos) {
-          const label = lg.name || '播出平台';
-          const img = document.createElement('img');
-          img.className = 'mp-meta-logo';
-          img.src = lg.src;
-          img.alt = label;
-          img.width = 14;
-          img.height = 14;
-          chip.append(img);
+      if (isMovie) {
+        const {logos, texts} = resolveMPHeaderPlatforms(work, platform);
+        if (logos.length > 0) {
+          const chip = document.createElement('span');
+          chip.className = logos.length > 1 ? 'mp-meta-chip is-logo is-logo-stack' : 'mp-meta-chip is-logo';
+          const combinedLabel = logos.map((l) => l.name || '播出平台').join(' / ');
+          chip.title = combinedLabel;
+          chip.setAttribute('aria-label', combinedLabel);
+          for (const lg of logos) {
+            const label = lg.name || '播出平台';
+            const img = document.createElement('img');
+            img.className = 'mp-meta-logo';
+            img.src = lg.src;
+            img.alt = label;
+            img.width = 14;
+            img.height = 14;
+            chip.append(img);
+          }
+          mpModalMeta.append(chip);
         }
-        mpModalMeta.append(chip);
-      }
-      for (const pName of texts) {
-        appendMPMetaChip(mpModalMeta, {icon: 'platform', text: pName, title: `平台：${pName}`});
-      }
-      if (vote) {
-        appendMPMetaChip(mpModalMeta, {icon: 'star', text: String(vote), className: 'is-rating', title: `评分：${vote}`});
+        for (const pName of texts) {
+          appendMPMetaChip(mpModalMeta, {icon: 'platform', text: pName, title: `平台：${pName}`});
+        }
+        if (vote) {
+          appendMPMetaChip(mpModalMeta, {icon: 'star', text: String(vote), className: 'is-rating', title: `评分：${vote}`});
+        }
       }
       if (detail?.emby_configured && detail?.emby_in_library) {
         const embyText = detail.emby_resolution
@@ -1810,6 +1834,7 @@
           title: `Emby 已入库（${embyText}）`,
         });
       }
+      mpModalMeta.hidden = !mpModalMeta.childElementCount;
     }
 
     if (mpModalUpdated) {
@@ -3819,6 +3844,21 @@
     mpRulesEditing = false;
     mpProgressViewState = {subId: Number(work.mpSubId || 0), pageIdx: -1, missingOnly: false, highlightEp: 0, hasDetail: false};
 
+    const isDrama = work.kind === 'drama';
+    if (mpDialog.classList.contains('detail-dialog--drama') !== isDrama) {
+      mpDialog.classList.toggle('detail-dialog--drama', isDrama);
+      if (isDrama) {
+        mpModalBody.prepend(mpModalHeader);
+        mpModalManagementMeta.append(mpModalState, mpModalMeta, mpModalUpdated);
+      } else {
+        mpModalBody.before(mpModalHeader);
+        mpModalTitle.after(mpModalState);
+        mpModalHeader.querySelector('.mp-modal-head-main').append(mpModalMeta, mpModalUpdated);
+      }
+      mpModalManagementMeta.hidden = !isDrama;
+      mpModalDone.hidden = !isDrama;
+    }
+
     renderMPHeader(work, null);
     renderMPProgressCard(work, null);
     renderMPRulesCard(work, null);
@@ -3923,6 +3963,37 @@
     }
   }
 
+  function renderDetailPlatform(work, target) {
+    target.replaceChildren();
+    if (work.logos?.length) {
+      for (const logo of work.logos) target.append(logo.cloneNode(true));
+    } else if (work.platforms) {
+      target.textContent = work.platforms;
+    }
+    target.hidden = !target.hasChildNodes();
+  }
+
+  function renderDramaHeaderText(work, meta, sub) {
+    meta.textContent = [work.season ? `第 ${work.season} 季` : '', work.totalEp > 0 ? `共 ${work.totalEp} 集` : ''].filter(Boolean).join(' · ') || '剧集排期';
+    const episodeNote = [work.episodes ? `第 ${work.episodes} 集` : '', work.releaseNote].filter(Boolean).join(' · ');
+    sub.textContent = [work.rating ? `TMDB ${work.rating}` : '', episodeNote || work.state, work.genres].filter(Boolean).join(' · ');
+    meta.hidden = false;
+    sub.hidden = !sub.textContent;
+  }
+
+  function renderDetailOverview(overview, toggle, text) {
+    overview.classList.remove('is-expanded');
+    overview.textContent = text;
+    overview.hidden = !text;
+    toggle.textContent = '展开 ▾';
+    toggle.hidden = true;
+    if (text) {
+      requestAnimationFrame(() => {
+        toggle.hidden = overview.scrollHeight <= overview.clientHeight + 2;
+      });
+    }
+  }
+
   function openModalWithWork(work, card) {
     if (!dialog || !dialog.showModal) return;
     activeCard = card || (work.key ? document.querySelector(`.card[data-key="${CSS.escape(work.key)}"]`) : null);
@@ -3943,24 +4014,13 @@
 
     modalBadges.replaceChildren();
 
-    modalPlatform.replaceChildren();
-    if (work.logos && work.logos.length) {
-      for (const logo of work.logos) modalPlatform.append(logo);
-      modalPlatform.hidden = false;
-    } else if (work.platforms) {
-      modalPlatform.textContent = work.platforms;
-      modalPlatform.hidden = false;
-    } else {
-      modalPlatform.hidden = true;
-    }
+    renderDetailPlatform(work, modalPlatform);
 
     modalTitle.textContent = work.title;
     if (modalCopyFull) modalCopyFull.hidden = !work.title;
     let extraText = '';
     if (isDrama) {
-      modalMeta.textContent = [work.season ? `第 ${work.season} 季` : '', work.totalEp > 0 ? `共 ${work.totalEp} 集` : ''].filter(Boolean).join(' · ') || '剧集排期';
-      const episodeNote = [work.episodes ? `第 ${work.episodes} 集` : '', work.releaseNote].filter(Boolean).join(' · ');
-      modalSub.textContent = [work.rating ? `TMDB ${work.rating}` : '', episodeNote || work.state, work.genres].filter(Boolean).join(' · ');
+      renderDramaHeaderText(work, modalMeta, modalSub);
       extraText = work.source ? `排期补充来源：${work.source}` : '';
       modalOpen.textContent = '分集排期';
     } else {
@@ -3970,13 +4030,7 @@
     }
 
     modalSub.hidden = !modalSub.textContent;
-    modalHeadOverview.classList.remove('is-expanded');
-    modalHeadOverview.textContent = work.overview || '';
-    modalHeadOverview.hidden = !modalHeadOverview.textContent;
-    if (modalOverviewToggle) {
-      modalOverviewToggle.textContent = '展开 ▾';
-      modalOverviewToggle.hidden = true;
-    }
+    renderDetailOverview(modalHeadOverview, modalOverviewToggle, work.overview || '');
     modalOverview.textContent = '';
     modalOverview.hidden = true;
 
@@ -4059,14 +4113,6 @@
     syncModalCastFade(modalCast);
     modalTitle.focus({preventScroll: true});
     if (!isDrama) void loadModalMovieCast(work);
-
-    if (modalOverviewToggle && !modalHeadOverview.hidden) {
-      requestAnimationFrame(() => {
-        if (modalHeadOverview.scrollHeight > modalHeadOverview.clientHeight + 2) {
-          modalOverviewToggle.hidden = false;
-        }
-      });
-    }
   }
 
   document.addEventListener('click', (e) => {
@@ -4079,10 +4125,12 @@
     }
   });
 
-  modalOverviewToggle?.addEventListener('click', () => {
-    const expanded = modalHeadOverview.classList.toggle('is-expanded');
-    modalOverviewToggle.textContent = expanded ? '收起 ▴' : '展开 ▾';
-  });
+  for (const [overview, toggle] of [[modalHeadOverview, modalOverviewToggle], [mpModalOverview, mpModalOverviewToggle]]) {
+    toggle?.addEventListener('click', () => {
+      const expanded = overview.classList.toggle('is-expanded');
+      toggle.textContent = expanded ? '收起 ▴' : '展开 ▾';
+    });
+  }
 
   if (dialog || mpDialog) {
     document.addEventListener('click', (e) => {
@@ -4104,6 +4152,7 @@
 
   if (mpDialog) {
     mpModalClose?.addEventListener('click', () => mpDialog.close());
+    mpModalDone?.addEventListener('click', () => mpDialog.close());
     mpDialog.addEventListener('click', (e) => {
       if (e.target === mpDialog) mpDialog.close();
     });
