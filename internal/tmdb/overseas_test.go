@@ -37,7 +37,10 @@ func TestOverseasCalendarFiltersNonScriptedAndSortsByPopularity(t *testing.T) {
 		case "/3/tv/11":
 			body = `{"id":11,"name":"高热度英剧","type":"Miniseries","popularity":240.0,"poster_path":"/poster.jpg","backdrop_path":"/backdrop.jpg","origin_country":["GB","US"],"genres":[{"id":80},{"id":18}],"networks":[{"id":4},{"id":213}],"seasons":[{"season_number":2,"air_date":"2026-10-01"}]}`
 		case "/3/tv/11/season/2":
-			body = `{"season_number":2,"episodes":[{"season_number":2,"episode_number":1,"air_date":"2026-10-01","name":"开端","runtime":52},{"season_number":2,"episode_number":4,"air_date":"2026-11-19","name":"转折点","runtime":48,"overview":"关键线索浮出水面。"},{"season_number":2,"episode_number":5,"air_date":"2026-11-26"},{"season_number":2,"episode_number":6,"air_date":""}]}`
+			if q.Get("append_to_response") != "credits" {
+				t.Error("season credits not requested")
+			}
+			body = `{"season_number":2,"episodes":[{"season_number":2,"episode_number":1,"air_date":"2026-10-01","name":"开端","runtime":52},{"season_number":2,"episode_number":4,"air_date":"2026-11-19","name":"转折点","runtime":48,"overview":"关键线索浮出水面。"},{"season_number":2,"episode_number":5,"air_date":"2026-11-26"},{"season_number":2,"episode_number":6,"air_date":""}],"credits":{"cast":[{"name":"演员甲","original_name":"Actor One"}]}}`
 		case "/3/tv/15":
 			// Tagged as Reality on detail response despite genre_ids in discovery.
 			body = `{"id":15,"name":"韩国真人秀","type":"Reality","popularity":99.0,"origin_country":["KR"],"genres":[{"id":18}],"networks":[{"id":866}],"seasons":[{"season_number":1,"air_date":"2026-11-19"}]}`
@@ -66,6 +69,9 @@ func TestOverseasCalendarFiltersNonScriptedAndSortsByPopularity(t *testing.T) {
 	}
 	if len(items[0].SeasonEpisodes) != 4 || items[0].SeasonEpisodes[0].Day != "2026-10-01" || items[0].SeasonEpisodes[1].Name != "转折点" || items[0].SeasonEpisodes[1].Runtime != 48 || items[0].SeasonEpisodes[3].Day != "" {
 		t.Fatalf("unexpected full season episodes: %+v", items[0].SeasonEpisodes)
+	}
+	if names := items[0].CastNames(); len(names) != 1 || names[0] != "演员甲" {
+		t.Errorf("unexpected season cast: %v", names)
 	}
 	if items[1].TMDBID != 10 || items[1].Title != "低热度美剧" || items[1].Region != "US" || len(items[1].Platforms) != 1 || items[1].Platforms[0] != "Apple TV+" {
 		t.Fatalf("unexpected second overseas show: %+v", items[1])

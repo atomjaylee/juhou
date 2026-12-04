@@ -68,6 +68,8 @@ type searchResult struct {
 	EmbyRemaining  int    `json:"emby_remaining,omitempty"`
 	EmbyResolution string `json:"emby_resolution,omitempty"`
 	EmbyHasZhSub   bool   `json:"emby_has_zh_sub,omitempty"`
+
+	Cast []string `json:"cast,omitempty"`
 }
 
 func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
@@ -114,6 +116,10 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 	}
 	badge := c.NextLabel(bucket)
 	panHref := buildSearchPanHref(c.Movie, c.TMDBID, c.Title)
+	var cast []string
+	if !c.Movie {
+		cast = c.CastNames()
+	}
 	return searchResult{
 		Key:            c.WorkKey,
 		Source:         "schedule",
@@ -132,6 +138,7 @@ func cardToSearchResult(c card, bucket string, prefs userPrefs) searchResult {
 		Year:           year,
 		Genres:         c.GenresText,
 		Overview:       c.Overview,
+		Cast:           cast,
 		Page:           page,
 		TMDB:           c.TMDBURL,
 		PanSearchHref:  panHref,

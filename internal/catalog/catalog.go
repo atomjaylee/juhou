@@ -3,6 +3,7 @@ package catalog
 import (
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,25 @@ type Episode struct {
 	VideoKey    string  `json:",omitempty"`
 	CheckedAt   int64   `json:",omitempty"`
 	LastSeen    int64   `json:",omitempty"`
+}
+
+func (item Item) CastNames() []string {
+	var names []string
+	// TMDB schedule feeds store each actor's localized and original names as a pair.
+	paired := item.TMDBID > 0 && strings.HasPrefix(item.ID, "tv/") && len(item.Cast)%2 == 0
+	for i := 0; i < len(item.Cast); i++ {
+		name := strings.TrimSpace(item.Cast[i])
+		if paired {
+			i++
+			if name == "" {
+				name = strings.TrimSpace(item.Cast[i])
+			}
+		}
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func NonLongDrama(category string) bool {

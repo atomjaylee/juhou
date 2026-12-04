@@ -805,6 +805,8 @@
   const modalOverview = document.getElementById('modal-overview');
   const modalSchedule = document.getElementById('modal-schedule');
   const modalExtra = document.getElementById('modal-extra');
+  const modalCast = document.getElementById('modal-cast');
+  const modalCastToggle = document.getElementById('modal-cast-toggle');
   const modalActions = document.getElementById('modal-actions');
   const modalFooterActions = document.getElementById('modal-footer-actions');
   const modalCopyFull = document.getElementById('modal-copy-full');
@@ -1512,6 +1514,7 @@
       year: card.dataset.year || '',
       genres: card.dataset.genres || '',
       overview: card.dataset.overview || '',
+      cast: JSON.parse(card.dataset.cast || '[]'),
       schedule: card.dataset.schedule || '',
       seasonDetail: card.dataset.seasonDetail || '',
       watchedEp: Number(card.dataset.watchedEp || 0),
@@ -3854,6 +3857,16 @@
     modalOverview.textContent = '';
     modalOverview.hidden = true;
 
+    const cast = isDrama && Array.isArray(work.cast) ? work.cast : [];
+    modalCast.replaceChildren(...cast.map((name) => {
+      const item = document.createElement('li');
+      item.textContent = name;
+      return item;
+    }));
+    modalCast.hidden = true;
+    modalCastToggle.hidden = cast.length === 0;
+    modalCastToggle.setAttribute('aria-expanded', 'false');
+
     const hasSchedule = isDrama ? renderModalSchedule(work) : false;
     if (!isDrama && modalSchedule) {
       modalSchedule.replaceChildren();
@@ -3951,6 +3964,13 @@
   modalOverviewToggle?.addEventListener('click', () => {
     const expanded = modalHeadOverview.classList.toggle('is-expanded');
     modalOverviewToggle.textContent = expanded ? '收起 ▴' : '展开 ▾';
+  });
+
+  modalCastToggle?.addEventListener('click', () => {
+    const opening = modalCast.hidden;
+    modalCast.hidden = !opening;
+    modalCastToggle.setAttribute('aria-expanded', String(opening));
+    if (opening) modalScroll.scrollTop = modalScroll.scrollHeight;
   });
 
   if (dialog || mpDialog) {
@@ -4727,6 +4747,7 @@
       year: sr.year || '',
       genres: sr.genres || '',
       overview: sr.overview || '',
+      cast: sr.cast || [],
       schedule: sr.schedule || '',
       seasonDetail: sr.season_detail || '',
       watchedEp: Number(sr.watched_ep || 0),

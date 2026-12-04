@@ -4000,6 +4000,41 @@ html:has(.detail-dialog--drama[open]) {
   color: var(--sheet-muted);
 }
 
+.dialog-cast-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.dialog-cast-toggle::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.dialog-cast-toggle[aria-expanded="true"]::after {
+  transform: translateY(1px) rotate(225deg);
+}
+
+.dialog-cast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 var(--sheet-gutter) 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--sheet-rule);
+  border-radius: 8px;
+  background: var(--sheet-control);
+  list-style: none;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .detail-dialog--drama .dialog-footer-actions {
   display: flex;
   align-items: center;

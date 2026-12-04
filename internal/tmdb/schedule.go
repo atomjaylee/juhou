@@ -129,6 +129,21 @@ func (c *Client) discoverCalendar(ctx context.Context, start, end string) ([]int
 	return ids, nil
 }
 
+type seriesCredits struct {
+	Cast []struct {
+		Name         string
+		OriginalName string `json:"original_name"`
+	}
+}
+
+func (credits seriesCredits) castAliases() []string {
+	var cast []string
+	for _, actor := range credits.Cast[:min(12, len(credits.Cast))] {
+		cast = append(cast, actor.Name, actor.OriginalName)
+	}
+	return cast
+}
+
 func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string) ([]catalog.Item, error) {
 	if rules.TMDBExcluded(id) {
 		return nil, nil
@@ -150,13 +165,8 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 		Backdrop string `json:"backdrop_path"`
 		Networks []struct{ ID int }
 		Keywords struct{ Results []struct{ ID int } }
-		Credits  struct {
-			Cast []struct {
-				Name         string
-				OriginalName string `json:"original_name"`
-			}
-		}
-		Seasons []seasonRef
+		Credits  seriesCredits
+		Seasons  []seasonRef
 	}
 	if !c.get(ctx, root+"?language=zh-CN&append_to_response=keywords,credits", &show) || show.ID != id {
 		return nil, fmt.Errorf("TMDB series %d unavailable", id)
@@ -208,12 +218,10 @@ func (c *Client) calendarTitle(ctx context.Context, id int64, start, end string)
 			VoteAverage:    roundRating(show.VoteAverage),
 			Year:           parseYearPrefix(show.FirstAir),
 			Genres:         genres,
+			Cast:           show.Credits.castAliases(),
 			TotalEpisodes:  len(season.Episodes),
 			Episodes:       windowEps,
 			SeasonEpisodes: seasonEps,
-		}
-		for _, actor := range show.Credits.Cast[:min(12, len(show.Credits.Cast))] {
-			item.Cast = append(item.Cast, actor.Name, actor.OriginalName)
 		}
 		if posterPath.MatchString(show.Backdrop) {
 			item.Backdrop = "https://image.tmdb.org/t/p/w1280" + show.Backdrop

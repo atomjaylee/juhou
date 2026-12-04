@@ -207,10 +207,10 @@ func (c *Client) overseasTitle(ctx context.Context, id int64, start, end string)
 		Adult       bool
 		Popularity  float64
 		Overview    string
-		VoteAverage float64 `json:"vote_average"`
-		FirstAir    string  `json:"first_air_date"`
-		Poster      string  `json:"poster_path"`
-		Backdrop    string  `json:"backdrop_path"`
+		VoteAverage float64  `json:"vote_average"`
+		FirstAir    string   `json:"first_air_date"`
+		Poster      string   `json:"poster_path"`
+		Backdrop    string   `json:"backdrop_path"`
 		Origins     []string `json:"origin_country"`
 		Genres      []struct {
 			ID   int
@@ -252,8 +252,9 @@ func (c *Client) overseasTitle(ctx context.Context, id int64, start, end string)
 		var season struct {
 			Number   int           `json:"season_number"`
 			Episodes []tmdbEpisode `json:"episodes"`
+			Credits  seriesCredits
 		}
-		if !c.get(ctx, root+"/season/"+number+"?language=zh-CN", &season) || season.Number != ref.Number || season.Episodes == nil {
+		if !c.get(ctx, root+"/season/"+number+"?language=zh-CN&append_to_response=credits", &season) || season.Number != ref.Number || season.Episodes == nil {
 			return nil, fmt.Errorf("TMDB overseas series %d season %d unavailable", id, ref.Number)
 		}
 		page := "https://www.themoviedb.org/" + root + "/season/" + number + "?language=zh-CN"
@@ -278,6 +279,7 @@ func (c *Client) overseasTitle(ctx context.Context, id int64, start, end string)
 			VoteAverage:    roundRating(show.VoteAverage),
 			Year:           parseYearPrefix(show.FirstAir),
 			Genres:         genres,
+			Cast:           season.Credits.castAliases(),
 			TotalEpisodes:  len(season.Episodes),
 			Episodes:       windowEps,
 			SeasonEpisodes: seasonEps,

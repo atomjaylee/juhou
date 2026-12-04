@@ -1,9 +1,21 @@
 package catalog
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
+
+func TestCastNamesPrefersLocalizedTMDBNamesAndDeduplicates(t *testing.T) {
+	tmdb := Item{ID: "tv/100/1", TMDBID: 100, Cast: []string{"郭京飞", "郭京飞", "张晨光", "張晨光", "", "Jane Example", "郭京飞", "Guo Jingfei"}}
+	if got := tmdb.CastNames(); !slices.Equal(got, []string{"郭京飞", "张晨光", "Jane Example"}) {
+		t.Errorf("TMDB cast names = %v", got)
+	}
+	platform := Item{ID: "platform-archive", Cast: []string{"  张晨光 ", "", "宋茜", "张晨光"}}
+	if got := platform.CastNames(); !slices.Equal(got, []string{"张晨光", "宋茜"}) {
+		t.Errorf("platform cast names = %v", got)
+	}
+}
 
 func TestTimelineDatePreservesPrecisionAndYearBoundary(t *testing.T) {
 	ref := time.Date(2026, 12, 31, 20, 0, 0, 0, Beijing)

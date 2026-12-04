@@ -84,6 +84,10 @@ func makeHomeFuncs(webDir string) template.FuncMap {
 		"thumb": func(raw string) string { return posterProxyURL(raw, true) },
 		"img":   func(raw string) string { return posterProxyURL(raw, false) },
 		"asset": func(p string) string { return versionedAssetURL(webDir, p) },
+		"castJSON": func(names []string) (string, error) {
+			data, err := json.Marshal(names)
+			return string(data), err
+		},
 	}
 }
 
