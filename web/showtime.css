@@ -3373,27 +3373,8 @@ html:has(.mp-dialog[open]) {
   line-height: 1;
 }
 
-.sched-cal-cell.is-air {
-  cursor: pointer;
-  border-radius: 8px;
-}
-
-.sched-cal-cell.is-air:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 .sched-cal-cell.is-air .sched-cal-day {
   color: #fffaf6;
-}
-
-.sched-cal-cell.is-selected .sched-cal-day::before {
-  content: "";
-  position: absolute;
-  inset: -2px -5px;
-  border-radius: 999px;
-  border: 1.5px solid var(--sheet-selection);
-  pointer-events: none;
 }
 
 .sched-cal-cell.is-watched .sched-cal-ep {
@@ -3435,102 +3416,6 @@ html:has(.mp-dialog[open]) {
 .sched-cal-cell.is-current .sched-cal-ep {
   color: var(--sheet-accent);
   font-weight: 720;
-}
-
-/* Single-Day Episode Drawer Inside Modal */
-.sched-ep-drawer {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--sheet-control);
-  border: 1px solid var(--sheet-rule);
-  display: grid;
-  gap: 8px;
-}
-
-.sched-ep-drawer:focus {
-  outline: none;
-}
-
-.sched-ep-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.sched-ep-drawer-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.sched-ep-drawer-date {
-  font-size: 12px;
-  font-weight: 680;
-  color: var(--fg);
-  font-variant-numeric: tabular-nums;
-}
-
-.sched-ep-progress-btn {
-  border: 1px solid var(--sheet-rule);
-  background: #f6ede4;
-  color: #6b3424;
-  border-radius: 999px;
-  min-height: 26px;
-  padding: 0 8px;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 620;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background .14s ease, border-color .14s ease, color .14s ease;
-}
-
-.sched-ep-progress-btn:hover {
-  background: var(--sheet-active);
-}
-
-.sched-ep-progress-btn.is-done {
-  background: #e3efe7;
-  border-color: #b7d7c2;
-  color: #24573a;
-}
-
-.sched-ep-list {
-  display: grid;
-  gap: 7px;
-}
-
-.sched-ep-item {
-  display: grid;
-  gap: 2px;
-}
-
-.sched-ep-item-title {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 620;
-  color: var(--fg);
-}
-
-.sched-ep-item-runtime {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--sheet-muted);
-  white-space: nowrap;
-}
-
-.sched-ep-item-overview {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: var(--sheet-muted);
 }
 
 .btn--ghost {
@@ -3886,7 +3771,6 @@ html:has(.detail-dialog--drama[open]) {
   --sheet-footer: #f2e7df;
   --sheet-accent: #823e2a;
   --sheet-active: #ebd9cb;
-  --sheet-selection: #3f281f;
   --sheet-watched: #2f6b48;
   --sheet-today: #287c53;
   width: min(420px, calc(100% - 28px));
@@ -3906,10 +3790,6 @@ html:has(.detail-dialog--drama[open]) {
 
 .detail-dialog--drama :is(.dialog-sheet, .mp-dialog-sheet) {
   max-height: min(678px, calc(100dvh - 34px));
-}
-
-.detail-dialog--drama :is(.dialog-sheet, .mp-dialog-sheet):has(.sched-ep-drawer:not([hidden])) {
-  height: var(--schedule-open-height, auto);
 }
 
 .detail-dialog--drama .dialog-scroll {
@@ -4900,7 +4780,6 @@ html[data-theme="dark"] :is(.detail-dialog--drama, .cmd-dialog) {
   --sheet-footer: #302620;
   --sheet-accent: var(--accent-hover);
   --sheet-active: #4a3228;
-  --sheet-selection: #fffaf6;
   --sheet-watched: #99d8ad;
   --sheet-today: var(--sheet-watched);
   border-color: var(--sheet-rule);
@@ -4909,21 +4788,6 @@ html[data-theme="dark"] :is(.detail-dialog--drama, .cmd-dialog) {
 
 html[data-theme="dark"] .detail-dialog--drama .dialog-hide-link {
   color: #f29b87;
-}
-
-html[data-theme="dark"] .sched-ep-progress-btn {
-  background: var(--sheet-footer);
-  color: var(--sheet-accent);
-}
-
-html[data-theme="dark"] .sched-ep-progress-btn:hover {
-  background: var(--sheet-active);
-}
-
-html[data-theme="dark"] .sched-ep-progress-btn.is-done {
-  background: #26382e;
-  border-color: #44634f;
-  color: var(--sheet-watched);
 }
 
 html[data-theme="dark"] :is(.cmd-head, .cmd-head kbd, .cmd-meta, .cmd-empty, .cmd-foot),

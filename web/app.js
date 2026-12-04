@@ -1221,7 +1221,7 @@
             const nums = eps.map((e) => Number(e.n)).filter((n) => n > 0).sort((a, b) => a - b);
             const epLabel = formatEpisodeRangeNums(nums);
             const isCurr = isoDay === currDay;
-            dayMap.set(isoDay, {epLabel, isCurr, maxEp: nums[nums.length - 1] || 0, eps});
+            dayMap.set(isoDay, {epLabel, isCurr, maxEp: nums[nums.length - 1] || 0});
             const ym = isoDay.slice(0, 7);
             if (!monthKeys.has(ym)) {
               monthKeys.add(ym);
@@ -1244,7 +1244,7 @@
         const epLabel = epStr.replace(/^第/, '').replace(/集$/, '');
         const tailNum = /(\d+)\s*$/.exec(epLabel);
         const maxEp = tailNum ? Number(tailNum[1]) : 0;
-        dayMap.set(isoDay, {epLabel, isCurr: isCurr === '1', maxEp, eps: maxEp ? [{n: maxEp}] : []});
+        dayMap.set(isoDay, {epLabel, isCurr: isCurr === '1', maxEp});
         const ym = isoDay.slice(0, 7);
         if (!monthKeys.has(ym)) {
           monthKeys.add(ym);
@@ -1258,12 +1258,9 @@
     return {dayMap, months, currMonthKey, fullSeason};
   }
 
-  function renderModalSchedule(work, target = modalSchedule, {minDays = 2, trackProgress = true} = {}) {
+  function renderModalSchedule(work, target = modalSchedule, {minDays = 2} = {}) {
     if (!target) return false;
     target.replaceChildren();
-    const sheet = target.closest('.dialog-sheet, .mp-dialog-sheet');
-    const scrollArea = target.closest('.dialog-scroll, .mp-modal-body');
-    sheet?.style.removeProperty('--schedule-open-height');
     const {dayMap, months, currMonthKey, fullSeason} = parseScheduleData(work.schedule, work.seasonDetail);
     const minRequired = fullSeason ? 1 : minDays;
     if (dayMap.size < minRequired || months.length === 0) {
@@ -1276,8 +1273,6 @@
 
     const beijingToday = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Shanghai'});
     let activeMonth = defaultIdx;
-    let selectedDay = '';
-    let calendarScrollTop = 0;
 
     const bar = document.createElement('div');
     bar.className = 'sched-cal-month-bar';
@@ -1299,7 +1294,6 @@
       button.addEventListener('click', () => {
         const next = activeMonth + step;
         if (!months[next]) return;
-        if (selectedDay) selectScheduleDay('', null, false);
         renderMonth(next);
       });
       return button;
@@ -1326,132 +1320,7 @@
     weeksWrap.setAttribute('role', 'rowgroup');
     grid.append(weekdays, weeksWrap);
 
-    const drawer = document.createElement('div');
-    drawer.className = 'sched-ep-drawer';
-    drawer.id = target.id + '-episodes';
-    drawer.tabIndex = -1;
-    drawer.setAttribute('role', 'region');
-    drawer.setAttribute('aria-label', '当天分集详情');
-    drawer.hidden = true;
-
-    target.append(bar, grid, drawer);
-
-    function selectScheduleDay(day, cell, restorePosition = true) {
-      const previousCell = weeksWrap.querySelector('.sched-cal-cell.is-selected');
-      if (!selectedDay && day) {
-        calendarScrollTop = scrollArea?.scrollTop || 0;
-        if (sheet) sheet.style.setProperty('--schedule-open-height', `${sheet.getBoundingClientRect().height}px`);
-      }
-      selectedDay = day;
-      previousCell?.classList.remove('is-selected');
-      cell?.classList.add('is-selected');
-      renderDrawer();
-
-      if (!day) {
-        sheet?.style.removeProperty('--schedule-open-height');
-        if (restorePosition) {
-          if (scrollArea) scrollArea.scrollTop = calendarScrollTop;
-          previousCell?.focus({preventScroll: true});
-        }
-        return;
-      }
-
-      drawer.focus({preventScroll: true});
-      if (!scrollArea) return;
-      const viewport = scrollArea.getBoundingClientRect();
-      const details = drawer.getBoundingClientRect();
-      if (details.top >= viewport.top && details.bottom <= viewport.bottom) return;
-      const alignTop = details.height > viewport.height - 16 || details.top < viewport.top;
-      const distance = alignTop ? details.top - viewport.top - 8 : details.bottom - viewport.bottom + 8;
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      scrollArea.scrollBy({top: distance, behavior: reduceMotion ? 'auto' : 'smooth'});
-    }
-
-    function renderDrawer() {
-      drawer.replaceChildren();
-      if (!selectedDay || !dayMap.has(selectedDay)) {
-        drawer.hidden = true;
-        return;
-      }
-      const info = dayMap.get(selectedDay);
-      const dt = parseISODateUTC(selectedDay);
-      const dateTitle = dt ? `${dt.getUTCMonth() + 1}月${dt.getUTCDate()}日` : selectedDay;
-
-      const head = document.createElement('div');
-      head.className = 'sched-ep-drawer-head';
-      const label = document.createElement('span');
-      label.className = 'sched-ep-drawer-date';
-      label.textContent = `${dateTitle} · 第 ${info.epLabel} 集`;
-      const actions = document.createElement('div');
-      actions.className = 'sched-ep-drawer-actions';
-      head.append(label, actions);
-
-      if (trackProgress && info.maxEp > 0) {
-        const progBtn = document.createElement('button');
-        progBtn.type = 'button';
-        const currWatched = work.watchedEp || 0;
-        const alreadyDone = currWatched >= info.maxEp;
-        progBtn.className = 'sched-ep-progress-btn' + (alreadyDone ? ' is-done' : '');
-        progBtn.textContent = alreadyDone ? `已看至 ${currWatched} 集 ✓` : `标记至 ${info.maxEp} 集`;
-        progBtn.addEventListener('click', async () => {
-          const nextWatched = currWatched >= info.maxEp ? Math.max(0, info.maxEp - (info.eps?.length || 1)) : info.maxEp;
-          try {
-            await savePref(work.key, 'progress', work.title, nextWatched);
-            work.watchedEp = nextWatched;
-            work.followed = true;
-            syncModalFollowButton(true);
-            syncCardBadges(activeCard, {followed: true, watchedEp: nextWatched, airedMax: work.airedMax});
-            syncFollowToggle();
-            applyFilter();
-            renderMonth(activeMonth);
-            renderDrawer();
-            showToast(nextWatched > 0 ? `已标记《${work.title}》看到第 ${nextWatched} 集` : `已清除观影进度`);
-          } catch {
-            showToast('保存进度失败');
-          }
-        });
-        actions.append(progBtn);
-      }
-
-      const close = document.createElement('button');
-      close.type = 'button';
-      close.className = 'btn btn--sm btn--ghost';
-      close.textContent = '收起';
-      close.setAttribute('aria-label', '收起分集详情');
-      close.addEventListener('click', () => selectScheduleDay(''));
-      actions.append(close);
-
-      const list = document.createElement('div');
-      list.className = 'sched-ep-list';
-      const eps = info.eps && info.eps.length ? info.eps : [];
-      for (const ep of eps) {
-        const item = document.createElement('div');
-        item.className = 'sched-ep-item';
-        const row = document.createElement('div');
-        row.className = 'sched-ep-item-title';
-        const nameSpan = document.createElement('span');
-        nameSpan.textContent = ep.t ? `E${String(ep.n).padStart(2, '0')} · ${ep.t}` : `第 ${ep.n} 集`;
-        row.append(nameSpan);
-        if (ep.r > 0) {
-          const rt = document.createElement('span');
-          rt.className = 'sched-ep-item-runtime';
-          rt.textContent = `${ep.r} 分钟`;
-          row.append(rt);
-        }
-        item.append(row);
-        if (ep.o) {
-          const ov = document.createElement('p');
-          ov.className = 'sched-ep-item-overview';
-          ov.textContent = ep.o;
-          item.append(ov);
-        }
-        list.append(item);
-      }
-
-      drawer.append(head);
-      if (list.children.length > 0) drawer.append(list);
-      drawer.hidden = false;
-    }
+    target.append(bar, grid);
 
     function renderMonth(idx) {
       activeMonth = idx;
@@ -1487,18 +1356,16 @@
 
           const cell = document.createElement('div');
           const isWatched = Boolean(info && watchedEp > 0 && info.maxEp > 0 && info.maxEp <= watchedEp);
-          const isSelected = Boolean(info && selectedDay === iso);
           cell.className = 'sched-cal-cell'
             + (info ? (info.isCurr ? ' is-air is-current' : ' is-air') : '')
-            + (isWatched ? ' is-watched' : '')
-            + (isSelected ? ' is-selected' : '');
+            + (isWatched ? ' is-watched' : '');
           cell.style.gridColumn = String(col + 1);
           cell.setAttribute('role', 'cell');
           weekRow.append(cell);
           if (!inMonth) continue;
 
           const isToday = iso === beijingToday;
-          cell.setAttribute('aria-label', `${dayNum}日${info ? `，第${info.epLabel}集，点击查看详情` : ''}${isToday ? '，今天' : ''}`);
+          cell.setAttribute('aria-label', `${dayNum}日${info ? `，第${info.epLabel}集` : ''}${isToday ? '，今天' : ''}`);
           if (isToday) cell.setAttribute('aria-current', 'date');
 
           const dayEl = document.createElement('span');
@@ -1511,19 +1378,6 @@
             epEl.className = 'sched-cal-ep';
             epEl.textContent = info.epLabel;
             cell.append(epEl);
-            cell.tabIndex = 0;
-            cell.setAttribute('aria-controls', drawer.id);
-            const toggleDay = () => {
-              if (selectedDay === iso) selectScheduleDay('');
-              else selectScheduleDay(iso, cell);
-            };
-            cell.addEventListener('click', toggleDay);
-            cell.addEventListener('keydown', (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                toggleDay();
-              }
-            });
           }
         }
         if (runStart >= 0) weekRow.append(createAiringRun(runStart, 6));
@@ -3827,10 +3681,7 @@
   }
 
   function renderMPUpdateCalendar(work) {
-    mpModalCalendarNote.hidden = renderModalSchedule(work, mpModalSchedule, {
-      minDays: 1,
-      trackProgress: false,
-    });
+    mpModalCalendarNote.hidden = renderModalSchedule(work, mpModalSchedule, {minDays: 1});
   }
 
   function renderMPDramaExtras(work) {
