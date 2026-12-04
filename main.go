@@ -490,6 +490,35 @@ func movieCastHandler(client *tmdb.Client) http.HandlerFunc {
 	}
 }
 
+func tvSeasonDetailsHandler(client *tmdb.Client, now func() time.Time) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, idErr := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		season, seasonErr := strconv.Atoi(r.PathValue("season"))
+		if idErr != nil || seasonErr != nil || id < 1 || season < 1 {
+			http.Error(w, "invalid TV season", http.StatusBadRequest)
+			return
+		}
+		if client == nil || !client.HasToken() {
+			writeJSONResponse(w, http.StatusOK, map[string]any{})
+			return
+		}
+		item, err := client.TVSeasonDetails(r.Context(), id, season)
+		if err != nil {
+			http.Error(w, "TV season unavailable", http.StatusBadGateway)
+			return
+		}
+		local := now().In(catalog.Beijing)
+		today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, catalog.Beijing)
+		work, _, _ := buildDramaCardSummary(item, false, today)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "private, max-age=900")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"cast": work.detailCast(), "schedule": work.ScheduleData,
+			"season_detail": work.SeasonDetailJSON, "total_ep": work.TotalEpisodes,
+		})
+	}
+}
+
 func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, posters *posterCache, webDir string, mp *mpManager, em *embyManager, settings *settingsService) http.Handler {
 	mux := http.NewServeMux()
 	if mp == nil {
@@ -543,6 +572,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	})
 	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em, settings.tmdb))
 	mux.HandleFunc("GET /api/movie/{id}/cast", movieCastHandler(settings.tmdb))
+	mux.HandleFunc("GET /api/tv/{id}/season/{season}/details", tvSeasonDetailsHandler(settings.tmdb, now))
 	mux.HandleFunc("GET /actors/{id}", actorPageHandler(settings.tmdb, webDir, em))
 	mux.HandleFunc("GET /api/tv/{id}/missing-episodes", actorEpisodeCheckHandler(settings.tmdb, em, now))
 	mux.Handle("GET /refresh", refreshHandler(tasks, now))

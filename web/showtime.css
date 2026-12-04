@@ -1710,6 +1710,33 @@ html:has(.mp-dialog[open]) {
   min-width: 0;
 }
 
+#mp-detail-modal {
+  --sheet-rule: var(--border);
+  --sheet-muted: var(--muted);
+  --sheet-control: var(--linen);
+  --sheet-accent: var(--accent-hover);
+  --sheet-selection: var(--fg);
+  --sheet-watched: var(--fg);
+  --sheet-today: var(--accent);
+}
+
+.mp-modal-calendar-card > h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 660;
+}
+
+.mp-modal-calendar-card > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mp-modal-calendar-card .dialog-schedule {
+  width: min(100%, 336px);
+  margin-inline: auto;
+}
+
 .mp-prog-head {
   display: flex;
   align-items: baseline;

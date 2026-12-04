@@ -525,13 +525,13 @@
       <p>影视资料与部分海报来自 <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>。This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
     </footer>
   </main>
+  <svg class="sched-cal-brush-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="sched-cal-dry-brush" x="-20%" y="-30%" width="140%" height="160%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".18 .56" numOctaves="3" seed="12" result="bristles"/>
+      <feDisplacementMap in="SourceGraphic" in2="bristles" scale="5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </svg>
   <dialog class="detail-dialog" id="detail-modal" aria-labelledby="modal-title">
-    <svg class="sched-cal-brush-defs" width="0" height="0" aria-hidden="true" focusable="false">
-      <filter id="sched-cal-dry-brush" x="-20%" y="-30%" width="140%" height="160%" color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency=".18 .56" numOctaves="3" seed="12" result="bristles"/>
-        <feDisplacementMap in="SourceGraphic" in2="bristles" scale="5" xChannelSelector="R" yChannelSelector="G"/>
-      </filter>
-    </svg>
     <div class="dialog-sheet">
       <div class="dialog-scroll" id="modal-scroll">
         <header class="dialog-header">
@@ -603,9 +603,15 @@
           <div class="mp-modal-updated" id="mp-modal-updated" hidden></div>
         </div>
         <button class="mp-modal-close" type="button" id="mp-modal-close" aria-label="关闭订阅工作台">✕</button>
+        <ul class="dialog-cast" id="mp-modal-cast" aria-label="主演名单" tabindex="0" hidden></ul>
       </header>
       <div class="mp-modal-body" id="mp-modal-body">
         <section class="mp-modal-card" id="mp-modal-progress-card"></section>
+        <section class="mp-modal-card mp-modal-calendar-card" id="mp-modal-calendar-card" aria-labelledby="mp-modal-calendar-title" hidden>
+          <h3 id="mp-modal-calendar-title">更新日历</h3>
+          <p id="mp-modal-calendar-note" role="status" hidden></p>
+          <div class="dialog-schedule" id="mp-modal-schedule" hidden></div>
+        </section>
         <section class="mp-modal-card" id="mp-modal-rules-card"></section>
       </div>
       <footer class="mp-modal-footer">

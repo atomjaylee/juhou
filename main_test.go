@@ -52,6 +52,55 @@ func TestMovieCastRouteProvidesCachedPortraitURLs(t *testing.T) {
 	}
 }
 
+func TestTVSeasonDetailsRouteProvidesCastAndVerifiedSchedule(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := func() time.Time { return time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC) }
+	client := &tmdb.Client{Token: "test", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/3/tv/123/season/2" || r.URL.Query().Get("append_to_response") != "credits" {
+			t.Fatalf("unexpected season request: %s", r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{
+			"season_number":2,
+			"credits":{"cast":[{"id":42,"name":"演员甲","profile_path":"/actor.jpg"}]},
+			"episodes":[
+				{"season_number":2,"episode_number":1,"air_date":"2026-12-03","name":"首集"},
+				{"season_number":2,"episode_number":2,"air_date":"2026-12-05"},
+				{"season_number":2,"episode_number":3}
+			]
+		}`))}, nil
+	})}}
+	h := handlerWithSettings(db, now, nil, nil, "", nil, nil, &settingsService{tmdb: client})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tv/123/season/2/details", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("TV season details returned %d: %s", w.Code, w.Body)
+	}
+	var data struct {
+		Cast         []catalog.CastMember `json:"cast"`
+		SeasonDetail string               `json:"season_detail"`
+		Total        int                  `json:"total_ep"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&data); err != nil {
+		t.Fatal(err)
+	}
+	if len(data.Cast) != 1 || data.Cast[0].PersonID != 42 ||
+		data.Cast[0].Avatar != posterProxyURL("https://image.tmdb.org/t/p/w185/actor.jpg", false) {
+		t.Fatalf("unexpected season cast: %+v", data.Cast)
+	}
+	var schedule seasonDetailPayload
+	if err := json.Unmarshal([]byte(data.SeasonDetail), &schedule); err != nil {
+		t.Fatal(err)
+	}
+	if data.Total != 3 || !schedule.FullSeason || schedule.Curr != "2026-12-05" ||
+		len(schedule.Days) != 2 || len(schedule.TBA) != 1 || schedule.TBA[0] != 3 {
+		t.Fatalf("unexpected season schedule: %+v", schedule)
+	}
+}
+
 func TestFilmPagesKeepScreeningsAndPlatformDates(t *testing.T) {
 	db, err := openDB(filepath.Join(t.TempDir(), "movies.db"))
 	if err != nil {

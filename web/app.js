@@ -850,6 +850,10 @@
   const mpModalClose = document.getElementById('mp-modal-close');
   const mpModalBody = document.getElementById('mp-modal-body');
   const mpModalProgressCard = document.getElementById('mp-modal-progress-card');
+  const mpModalCast = document.getElementById('mp-modal-cast');
+  const mpModalCalendarCard = document.getElementById('mp-modal-calendar-card');
+  const mpModalCalendarNote = document.getElementById('mp-modal-calendar-note');
+  const mpModalSchedule = document.getElementById('mp-modal-schedule');
   const mpModalRulesCard = document.getElementById('mp-modal-rules-card');
   const mpModalSearchBtn = document.getElementById('mp-modal-search');
   const mpModalToggleStateBtn = document.getElementById('mp-modal-toggle-state');
@@ -1267,13 +1271,13 @@
     return {dayMap, months, currMonthKey, maxScheduledEp, tbaList, fullSeason};
   }
 
-  function renderModalSchedule(work) {
-    if (!modalSchedule) return false;
-    modalSchedule.replaceChildren();
+  function renderModalSchedule(work, target = modalSchedule, {minDays = 2, trackProgress = true} = {}) {
+    if (!target) return false;
+    target.replaceChildren();
     const {dayMap, months, currMonthKey, maxScheduledEp, tbaList, fullSeason} = parseScheduleData(work.schedule, work.seasonDetail);
-    const minRequired = fullSeason ? 1 : 2;
+    const minRequired = fullSeason ? 1 : minDays;
     if (dayMap.size < minRequired || months.length === 0) {
-      modalSchedule.hidden = true;
+      target.hidden = true;
       return false;
     }
 
@@ -1289,7 +1293,7 @@
     bar.className = 'sched-cal-month-bar';
     const title = document.createElement('h3');
     title.className = 'sched-cal-month-title';
-    title.id = 'modal-schedule-month';
+    title.id = target.id + '-month';
     title.setAttribute('aria-live', 'polite');
 
     const monthButtons = months.length > 1 ? [
@@ -1301,7 +1305,7 @@
       button.className = 'sched-cal-nav-btn';
       button.textContent = icon;
       button.setAttribute('aria-label', label);
-      button.setAttribute('aria-controls', 'modal-schedule-grid');
+      button.setAttribute('aria-controls', target.id + '-grid');
       button.addEventListener('click', () => {
         const next = activeMonth + step;
         if (months[next]) renderMonth(next);
@@ -1312,7 +1316,7 @@
     else bar.append(title);
 
     const grid = document.createElement('div');
-    grid.id = 'modal-schedule-grid';
+    grid.id = target.id + '-grid';
     grid.className = 'sched-cal-grid';
     grid.setAttribute('role', 'table');
     grid.setAttribute('aria-labelledby', title.id);
@@ -1334,12 +1338,12 @@
     drawer.className = 'sched-ep-drawer';
     drawer.hidden = true;
 
-    modalSchedule.append(bar, grid, drawer);
+    target.append(bar, grid, drawer);
     if (pendingText) {
       const pending = document.createElement('p');
       pending.className = 'sched-cal-pending';
       pending.textContent = pendingText;
-      modalSchedule.append(pending);
+      target.append(pending);
     }
 
     function renderDrawer() {
@@ -1359,7 +1363,7 @@
       label.textContent = `${dateTitle} · 第 ${info.epLabel} 集`;
       head.append(label);
 
-      if (info.maxEp > 0) {
+      if (trackProgress && info.maxEp > 0) {
         const progBtn = document.createElement('button');
         progBtn.type = 'button';
         const currWatched = work.watchedEp || 0;
@@ -1497,7 +1501,7 @@
     }
 
     renderMonth(defaultIdx);
-    modalSchedule.hidden = false;
+    target.hidden = false;
     return true;
   }
 
@@ -3770,6 +3774,40 @@
     }
   }
 
+  function renderMPDramaExtras(work) {
+    const isDrama = work.kind === 'drama';
+    renderModalCast(isDrama ? work.cast || [] : [], work, mpModalCast);
+    mpModalCalendarCard.hidden = !isDrama;
+    if (!isDrama) return;
+    mpModalCalendarNote.hidden = renderModalSchedule(work, mpModalSchedule, {minDays: 1, trackProgress: false});
+    mpModalCalendarNote.textContent = '暂无可用的分集排期。';
+  }
+
+  async function loadMPDramaExtras(work, id, season, signal) {
+    if (work.kind !== 'drama' || !(id > 0) || !(season > 0)) return;
+    const needsCast = !mpModalCast.querySelector('.dialog-cast-link');
+    const needsSchedule = mpModalSchedule.hidden;
+    if (!needsCast && !needsSchedule) return;
+    if (needsSchedule) mpModalCalendarNote.textContent = '正在读取更新排期…';
+    try {
+      const response = await fetch(`/api/tv/${id}/season/${season}/details`, {signal});
+      if (!response.ok) return;
+      const data = await response.json();
+      if (signal.aborted || !mpDialog.open || activeWork !== work) return;
+      if (needsCast && data.cast?.length) renderModalCast(data.cast, {...work, tmdbId: id}, mpModalCast);
+      if (needsSchedule) {
+        const seasonWork = {...work, schedule: data.schedule, seasonDetail: data.season_detail, totalEp: data.total_ep};
+        mpModalCalendarNote.hidden = renderModalSchedule(seasonWork, mpModalSchedule, {minDays: 1, trackProgress: false});
+      }
+    } catch {
+      // Keep local cast and dates when the season lookup fails.
+    } finally {
+      if (!signal.aborted && mpDialog.open && activeWork === work && mpModalSchedule.hidden) {
+        mpModalCalendarNote.textContent = '暂无可用的分集排期。';
+      }
+    }
+  }
+
   async function openMPModalWithWork(work, card) {
     if (!mpDialog || !mpDialog.showModal) {
       openModalWithWork(work, card);
@@ -3789,11 +3827,16 @@
     mpDialog.showModal();
     if (mpModalBody) mpModalBody.scrollTop = 0;
     mpModalTitle?.focus({preventScroll: true});
-
-    if (!(work.mpSubId > 0)) return;
+    renderMPDramaExtras(work);
 
     mpDetailController?.abort();
     const controller = mpDetailController = new AbortController();
+    const season = Number(work.season);
+    const hasSeasonTarget = work.tmdbId > 0 && season > 0;
+    if (hasSeasonTarget || !(work.mpSubId > 0)) {
+      void loadMPDramaExtras(work, work.tmdbId, season || 1, controller.signal);
+    }
+    if (!(work.mpSubId > 0)) return;
     try {
       const resp = await fetch('/api/mp/subscribe/detail?id=' + encodeURIComponent(work.mpSubId), {
         signal: controller.signal,
@@ -3808,15 +3851,21 @@
       syncMPModalLinks(work, detail);
     } catch (err) {
       if (err && err.name === 'AbortError') return;
+    } finally {
+      if (!hasSeasonTarget && !controller.signal.aborted && mpDialog.open && activeWork === work) {
+        const id = mpCurrentDetail?.tmdb_id || work.tmdbId;
+        const subSeason = mpCurrentDetail?.subscription?.season || season || 1;
+        void loadMPDramaExtras(work, id, subSeason, controller.signal);
+      }
     }
   }
 
-  function syncModalCastFade() {
-    const hasMore = modalCast.clientWidth > 0 && modalCast.scrollWidth - modalCast.clientWidth - modalCast.scrollLeft > 1;
-    modalCast.classList.toggle('has-more', hasMore);
+  function syncModalCastFade(list) {
+    const hasMore = list.clientWidth > 0 && list.scrollWidth - list.clientWidth - list.scrollLeft > 1;
+    list.classList.toggle('has-more', hasMore);
   }
 
-  function renderModalCast(actors, work) {
+  function renderModalCast(actors, work, list = modalCast) {
     const back = new URL(location.href);
     back.searchParams.delete('work');
     if (work.tmdbId > 0) {
@@ -3853,10 +3902,10 @@
       }
       return item;
     });
-    modalCast.replaceChildren(...cards);
-    modalCast.hidden = cards.length === 0;
-    modalCast.scrollLeft = 0;
-    syncModalCastFade();
+    list.replaceChildren(...cards);
+    list.hidden = cards.length === 0;
+    list.scrollLeft = 0;
+    syncModalCastFade(list);
   }
 
   async function loadModalMovieCast(work) {
@@ -4007,7 +4056,7 @@
     dialog.showModal();
     modalScroll.scrollTop = 0;
     modalCast.scrollLeft = 0;
-    syncModalCastFade();
+    syncModalCastFade(modalCast);
     modalTitle.focus({preventScroll: true});
     if (!isDrama) void loadModalMovieCast(work);
 
@@ -4209,7 +4258,7 @@
       else finish();
     }
 
-    modalCast.addEventListener('click', (e) => {
+    function openCastMember(e) {
       const link = e.target.closest('.dialog-cast-link');
       if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey ||
         !window.matchMedia('(min-width: 900px) and (hover: hover)').matches) return;
@@ -4217,6 +4266,14 @@
       actorModalLoading.hidden = false;
       actorModalFrame.src = link.href;
       actorModal.showModal();
+    }
+    for (const list of [modalCast, mpModalCast]) {
+      list.addEventListener('click', openCastMember);
+      list.addEventListener('scroll', () => syncModalCastFade(list), {passive: true});
+    }
+    window.addEventListener('resize', () => {
+      syncModalCastFade(modalCast);
+      syncModalCastFade(mpModalCast);
     });
     actorModalClose.addEventListener('click', closeActorModal);
     actorModal.addEventListener('click', (e) => {
@@ -4254,10 +4311,6 @@
   }
 
   if (dialog) {
-
-    modalCast.addEventListener('scroll', syncModalCastFade, {passive: true});
-    window.addEventListener('resize', syncModalCastFade);
-
     modalClose?.addEventListener('click', () => dialog.close());
     modalDone?.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => { modalToast.hidden = true; });

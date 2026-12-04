@@ -50,17 +50,47 @@ func (c *Client) TVSeasons(ctx context.Context, id int64) (numbers []int, lastAi
 	return slices.Compact(numbers), show.LastEpisode.Season, nil
 }
 
-func (c *Client) TVSeasonEpisodes(ctx context.Context, id int64, number int) ([]catalog.Episode, error) {
-	var season struct {
-		Number   int           `json:"season_number"`
-		Episodes []tmdbEpisode `json:"episodes"`
-	}
+type tvSeason struct {
+	Number   int           `json:"season_number"`
+	Episodes []tmdbEpisode `json:"episodes"`
+	Credits  castCredits
+}
+
+func (c *Client) readTVSeason(ctx context.Context, id int64, number int, withCredits bool) (tvSeason, error) {
+	var season tvSeason
 	path := fmt.Sprintf("tv/%d/season/%d?language=zh-CN", id, number)
+	if withCredits {
+		path += "&append_to_response=credits"
+	}
 	if id < 1 || number < 1 || !c.get(ctx, path, &season) || season.Number != number || season.Episodes == nil {
-		return nil, fmt.Errorf("TMDB series %d season %d unavailable", id, number)
+		return tvSeason{}, fmt.Errorf("TMDB series %d season %d unavailable", id, number)
+	}
+	return season, nil
+}
+
+func (c *Client) TVSeasonEpisodes(ctx context.Context, id int64, number int) ([]catalog.Episode, error) {
+	season, err := c.readTVSeason(ctx, id, number, false)
+	if err != nil {
+		return nil, err
 	}
 	_, episodes := collectSeasonEpisodes(season.Episodes, number, "", "")
 	return episodes, nil
+}
+
+func (c *Client) TVSeasonDetails(ctx context.Context, id int64, number int) (catalog.Item, error) {
+	season, err := c.readTVSeason(ctx, id, number, true)
+	if err != nil {
+		return catalog.Item{}, err
+	}
+	cast := season.Credits.castDetails()
+	if len(cast) == 0 {
+		var credits castCredits
+		if c.get(ctx, fmt.Sprintf("tv/%d/credits?language=zh-CN", id), &credits) {
+			cast = credits.castDetails()
+		}
+	}
+	_, episodes := collectSeasonEpisodes(season.Episodes, number, "", "")
+	return catalog.Item{TMDBID: id, Season: number, CastDetails: cast, SeasonEpisodes: episodes, TotalEpisodes: len(episodes)}, nil
 }
 
 func (c *Client) Calendar(ctx context.Context, now time.Time) ([]catalog.Item, error) {
