@@ -3196,16 +3196,16 @@ html:has(.mp-dialog[open]) {
 
 /* Episode calendar */
 .sched-cal-grid {
-  --week-height: clamp(36px, min(10.5vw, 5.4dvh), 42px);
-  --day-height: clamp(22px, min(6.2vw, var(--week-height) - 16px), 25px);
+  --week-height: clamp(32px, min(10.5vw, 4.8dvh), 35px);
+  --day-height: calc(var(--week-height) - 14px);
 }
 
 .sched-cal-month-bar {
   display: flex;
   align-items: center;
   gap: clamp(4px, 1.5vw, 8px);
-  min-height: 30px;
-  margin-bottom: 6px;
+  min-height: 28px;
+  margin-bottom: 4px;
 }
 
 .sched-cal-month-bar::before,
@@ -3218,7 +3218,7 @@ html:has(.mp-dialog[open]) {
 
 .sched-cal-month-title {
   margin: 0;
-  font-size: clamp(14.5px, 3.8vw, 16px);
+  font-size: clamp(14px, 3.8vw, 15px);
   font-weight: 680;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -3258,7 +3258,7 @@ html:has(.mp-dialog[open]) {
 }
 
 .sched-cal-weekdays {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .sched-cal-weekdays span {
@@ -3317,11 +3317,13 @@ html:has(.mp-dialog[open]) {
 
 .sched-cal-day {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
+  width: max-content;
   height: var(--day-height);
-  font-size: clamp(13px, 3.5vw, 14.5px);
+  margin-inline: auto;
+  font-size: clamp(13px, 3.5vw, 14px);
   font-weight: 640;
   line-height: 1;
 }
@@ -3796,7 +3798,7 @@ html:has(.mp-dialog[open]) {
   background-image: url("/logos/moviepilot.png");
 }
 
-:is(#modal-mp-action, #mp-modal-emby-open, #mp-modal-pan) {
+:is(#mp-modal-emby-open, #mp-modal-pan) {
   align-self: center;
   gap: 3px;
   min-height: 26px;
@@ -3976,6 +3978,11 @@ html:has(.detail-dialog--drama[open]) {
   overflow: visible;
 }
 
+.detail-dialog--drama .dialog-schedule {
+  width: min(100%, 336px);
+  margin-inline: auto;
+}
+
 .detail-dialog--drama .dialog-footer {
   display: block;
   padding: 0;
@@ -3996,8 +4003,8 @@ html:has(.detail-dialog--drama[open]) {
 .detail-dialog--drama .dialog-footer-actions {
   display: flex;
   align-items: center;
-  gap: clamp(2px, 1vw, 5px);
-  padding: 7px var(--sheet-gutter);
+  gap: 6px;
+  padding: 8px var(--sheet-gutter);
   border-top: 1px solid var(--sheet-rule);
   background: var(--sheet-footer);
 }
@@ -4008,12 +4015,16 @@ html:has(.detail-dialog--drama[open]) {
   flex-wrap: nowrap;
 }
 
-.detail-dialog--drama :where(.dialog-quick-actions .btn, .dialog-hide-link, .dialog-done) {
+.detail-dialog--drama .dialog-footer-actions :where(.dialog-quick-actions .btn, .dialog-hide-link, .dialog-done) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   min-height: 30px;
-  padding: 0 clamp(6px, 1.8vw, 9px);
-  border: 0;
+  padding: 0 clamp(7px, 2.2vw, 11px);
+  border: 1px solid var(--sheet-rule);
   border-radius: 999px;
-  background: transparent;
+  background: var(--sheet-control);
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -4022,6 +4033,8 @@ html:has(.detail-dialog--drama[open]) {
 }
 
 .detail-dialog--drama .dialog-hide-link {
+  border-color: transparent;
+  background: transparent;
   color: #913d2e;
 }
 
@@ -4032,21 +4045,20 @@ html:has(.detail-dialog--drama[open]) {
 
 .detail-dialog--drama .dialog-done {
   margin-inline-start: auto;
-  padding-inline: clamp(10px, 2.6vw, 12px);
-  background: var(--sheet-control);
+  padding-inline: clamp(12px, 3vw, 16px);
+  border-color: transparent;
+  background: var(--fg);
+  color: var(--bg);
   cursor: pointer;
 }
 
-.detail-dialog--drama :is(.dialog-quick-actions .btn, .dialog-hide-link):hover {
-  background: var(--sheet-control);
-}
-
-.detail-dialog--drama .dialog-quick-actions .btn--primary:hover:not(:disabled) {
-  color: var(--fg);
+.detail-dialog--drama :is(.dialog-quick-actions .btn, .dialog-hide-link):hover:not(:disabled) {
+  border-color: var(--sheet-rule);
+  background: var(--sheet-control-hover);
 }
 
 .detail-dialog--drama .dialog-done:hover {
-  background: var(--sheet-control-hover);
+  background: color-mix(in srgb, var(--fg) 88%, var(--bg));
 }
 
 /* Crisp Warm Charcoal Toast */
