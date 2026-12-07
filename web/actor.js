@@ -109,8 +109,14 @@
     title.textContent = link.querySelector('h3').textContent;
     const rating = link.querySelector('.actor-rating');
     const fields = [link.closest('[data-work-kind]').dataset.workKind, link.dataset.release];
-    if (rating) fields.push(rating.textContent.trim());
-    meta.textContent = fields.join(' · ');
+    const metaNodes = [document.createTextNode(fields.join(' · '))];
+    if (rating) {
+      const chip = document.createElement('span');
+      chip.className = 'actor-preview-rating';
+      chip.textContent = '★ ' + rating.textContent.trim();
+      metaNodes.push(chip);
+    }
+    meta.replaceChildren(...metaNodes);
     role.textContent = link.dataset.role ? '饰演 ' + link.dataset.role : '';
     role.hidden = !link.dataset.role;
     const thumbnail = link.querySelector('.actor-work-poster');
@@ -130,6 +136,7 @@
     seasonSelect.hidden = true;
     seasonSelect.disabled = false;
     checkResult.hidden = true;
+    delete checkResult.dataset.state;
     missingEpisodes.hidden = true;
 
     toolbar.hidden = true;
@@ -196,6 +203,7 @@
     checkButton.disabled = true;
     checkButton.hidden = true;
     seasonSelect.disabled = true;
+    checkResult.dataset.state = 'loading';
     checkResult.textContent = '正在核对分集排期和 Emby 片库…';
     checkResult.hidden = false;
     missingEpisodes.hidden = true;
@@ -205,6 +213,15 @@
       if (signal.aborted) return;
       checkResult.textContent = result.summary || '暂时无法检测缺集，请重试。';
       checkButton.hidden = response.ok && Boolean(result.summary);
+      if (!response.ok || !result.summary) {
+        checkResult.dataset.state = 'error';
+      } else if (result.missing_numbers?.length) {
+        checkResult.dataset.state = 'missing';
+      } else if (result.summary.includes('未发现缺集')) {
+        checkResult.dataset.state = 'ok';
+      } else {
+        checkResult.dataset.state = 'muted';
+      }
       if (result.seasons?.length > 1) {
         const options = result.seasons.map(number => new Option('第 ' + number + ' 季', String(number)));
         seasonSelect.replaceChildren(...options);
@@ -218,6 +235,7 @@
       }
     } catch {
       if (!signal.aborted) {
+        checkResult.dataset.state = 'error';
         checkResult.textContent = '暂时无法检测缺集，请重试。';
         checkButton.hidden = false;
       }
@@ -250,7 +268,13 @@
 
   for (const filter of filters) {
     const value = filter.dataset.actorKind;
-    filter.hidden = Boolean(value) && !cards.some((card) => card.dataset.workKind === value);
+    const count = value ? cards.filter((card) => card.dataset.workKind === value).length : cards.length;
+    filter.hidden = Boolean(value) && count === 0;
+    if (!filter.hidden) {
+      const badge = document.createElement('small');
+      badge.textContent = String(count);
+      filter.append(badge);
+    }
     filter.addEventListener('click', () => {
       kind = value;
       applyFilter();

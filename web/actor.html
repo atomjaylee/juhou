@@ -93,8 +93,7 @@
               {{if .InLibrary}}
               <span class="actor-work-in-library" role="img" aria-label="Emby 在库" title="Emby 在库">
                 <svg viewBox="0 0 16 16" aria-hidden="true">
-                  <circle cx="8" cy="8" r="6.5" fill="currentColor"/>
-                  <path d="m4.8 8.1 2.1 2.1 4.3-4.5" fill="none" stroke="#16773d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="m4.5 8.2 2.3 2.3 4.7-4.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
               </span>
               {{end}}
@@ -112,7 +111,9 @@
       </ol>
       <p class="actor-empty" data-actor-filter-empty role="status" hidden>没有符合当前筛选的作品。</p>
       <section class="actor-work-preview" aria-labelledby="actor-preview-title" hidden>
-        <button class="btn btn--sm" type="button" data-preview-back>‹ 返回作品</button>
+        <div class="actor-preview-head">
+          <button class="btn btn--sm" type="button" data-preview-back>‹ 返回作品</button>
+        </div>
         <div class="actor-preview-body">
           <img class="actor-preview-poster" alt="" width="88" height="132" hidden>
           <div class="actor-preview-info">
@@ -120,13 +121,15 @@
             <p class="actor-preview-meta"></p>
             <p class="actor-preview-role" hidden></p>
             <p class="actor-preview-summary" aria-live="polite"></p>
-            <a class="btn btn--sm actor-preview-open" href="/" target="_top">打开完整详情</a>
+            <div class="actor-preview-actions">
+              <a class="btn btn--sm btn--primary actor-preview-open" href="/" target="_top">打开完整详情</a>
+            </div>
           </div>
         </div>
         <div class="actor-episode-check" hidden>
           <div class="actor-episode-actions">
             <h3>缺集检测</h3>
-            <select class="mp-ep-range-select" aria-label="检测季数" hidden></select>
+            <select class="actor-season-select" aria-label="检测季数" hidden></select>
             <button class="btn btn--sm" type="button" data-actor-check hidden>重试</button>
           </div>
           <p class="actor-episode-result" role="status" hidden></p>

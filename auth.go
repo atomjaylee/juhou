@@ -181,7 +181,7 @@ func isPublicAuthPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/healthz", "/login", "/style.css", "/showtime.css", "/drama-mark.svg", "/favicon.ico", "/manifest.webmanifest":
+	case "/healthz", "/login", "/style.css", "/showtime.css", "/drama-mark.svg", "/apple-touch-icon.png", "/favicon.ico", "/manifest.webmanifest":
 		return true
 	default:
 		return false

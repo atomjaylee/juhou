@@ -581,8 +581,9 @@
       if (filterEmpty) filterEmpty.hidden = shown > 0;
       if (countBadge) {
         const origTotal = Number(countBadge.dataset.total || cards.length);
+        countBadge.classList.toggle('is-filtered', filtered);
         if (filtered || totalActive !== origTotal) {
-          countBadge.textContent = filtered ? `显示 ${shown} / ${totalActive} 部` : `${totalActive} 部`;
+          countBadge.textContent = filtered ? `已筛选 · 显示 ${shown} / ${totalActive} 部` : `${totalActive} 部`;
         } else {
           countBadge.textContent = defaultCountText;
         }
@@ -701,10 +702,7 @@
       const nextAlert = doc.querySelector('[data-svc-alert-retry]');
 
       const commitSwap = () => {
-        if (confirmDialog?.open) confirmDialog.close();
-        if (dialog?.open) dialog.close();
-        if (mpDialog?.open) mpDialog.close();
-        if (cmdDialog?.open) cmdDialog.close();
+        closeAllModals();
         currMain.replaceWith(nextMain);
         if (nextTitle) document.title = nextTitle;
         for (const a of document.querySelectorAll('.tabs a, .mobile-tabbar a')) {
@@ -919,6 +917,7 @@
   let mpCurrentDetail = null;
   let mpRulesEditing = false;
   let mpSitesCache = null;
+  let mpSitesPromise = null;
   let mpEpSearchController = null;
   let mpEpHistoryController = null;
   const MP_SITES_STORAGE_KEY = 'juhou_mp_search_sites';
@@ -2140,8 +2139,18 @@
     const box = document.createElement('div');
     box.className = 'mp-ep-search-state ' + kind;
     box.textContent = text;
+    if (kind === 'is-loading') {
+      const skel = document.createElement('div');
+      skel.className = 'mp-search-skeleton';
+      skel.setAttribute('aria-hidden', 'true');
+      skel.innerHTML = '<span></span><span></span><span></span>';
+      mpEpSearchBody.append(box, skel);
+      return;
+    }
     mpEpSearchBody.append(box);
   }
+
+  const MP_MAX_SEARCH_SITES = 5;
 
   function getSavedMPSites() {
     try {
@@ -2157,25 +2166,35 @@
 
   function saveSelectedMPSites(ids) {
     try {
-      localStorage.setItem(MP_SITES_STORAGE_KEY, JSON.stringify(ids || []));
+      if (Array.isArray(ids) && ids.length > 0) {
+        localStorage.setItem(MP_SITES_STORAGE_KEY, JSON.stringify(ids.slice(0, MP_MAX_SEARCH_SITES)));
+      } else {
+        localStorage.removeItem(MP_SITES_STORAGE_KEY);
+      }
     } catch {
       // ignore storage errors
     }
   }
 
-  const MP_MAX_SEARCH_SITES = 5;
+  function defaultMPSearchSites() {
+    if (!Array.isArray(mpSitesCache) || mpSitesCache.length === 0) return [];
+    const validSet = new Set(mpSitesCache.map((s) => s.id));
+    const saved = getSavedMPSites().filter((id) => validSet.has(id)).slice(0, MP_MAX_SEARCH_SITES);
+    if (saved.length > 0) return saved;
+    const audience = mpSitesCache.find((site) => site.name === '观众');
+    return audience ? [audience.id] : [];
+  }
 
-  function renderMPEpSitesBar() {
-    if (!mpEpSitesList) return;
-    mpEpSitesList.replaceChildren();
+  function renderMPSitesChips(container, selected, onUpdate) {
+    if (!container) return;
+    container.replaceChildren();
     const sites = Array.isArray(mpSitesCache) ? mpSitesCache : [];
-    const selected = mpEpSearchState.selectedSites || [];
 
     if (sites.length === 0) {
       const hint = document.createElement('span');
       hint.className = 'mp-sites-hint';
       hint.textContent = '正在加载站点列表…';
-      mpEpSitesList.append(hint);
+      container.append(hint);
       return;
     }
 
@@ -2188,7 +2207,7 @@
       const isActive = selected.includes(site.id);
       btn.setAttribute('aria-pressed', String(isActive));
       btn.addEventListener('click', () => {
-        const next = new Set(mpEpSearchState.selectedSites);
+        const next = new Set(selected);
         if (next.has(site.id)) {
           next.delete(site.id);
         } else {
@@ -2198,11 +2217,18 @@
           }
           next.add(site.id);
         }
-        mpEpSearchState.selectedSites = Array.from(next);
-        renderMPEpSitesBar();
+        onUpdate(Array.from(next));
       });
-      mpEpSitesList.append(btn);
+      container.append(btn);
     }
+  }
+
+  function renderMPEpSitesBar() {
+    renderMPSitesChips(mpEpSitesList, mpEpSearchState.selectedSites || [], (next) => {
+      mpEpSearchState.selectedSites = next;
+      saveSelectedMPSites(next);
+      renderMPEpSitesBar();
+    });
   }
 
   async function loadMPSites() {
@@ -2211,18 +2237,25 @@
       return;
     }
     renderMPEpSitesBar();
-    try {
-      const resp = await fetch('/api/mp/sites', {cache: 'no-store'});
-      const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.ok !== false && Array.isArray(data.sites)) {
-        mpSitesCache = data.sites;
-        const validSet = new Set(mpSitesCache.map((s) => s.id));
-        mpEpSearchState.selectedSites = (mpEpSearchState.selectedSites || []).filter((id) => validSet.has(id));
-        renderMPEpSitesBar();
-      }
-    } catch {
-      // leave empty until user retries
+    if (!mpSitesPromise) {
+      mpSitesPromise = (async () => {
+        try {
+          const resp = await fetch('/api/mp/sites', {cache: 'no-store'});
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data.ok !== false && Array.isArray(data.sites)) {
+            mpSitesCache = data.sites;
+            const validSet = new Set(mpSitesCache.map((s) => s.id));
+            mpEpSearchState.selectedSites = (mpEpSearchState.selectedSites || []).filter((id) => validSet.has(id));
+            renderMPEpSitesBar();
+          }
+        } catch {
+          // leave empty until user retries
+        } finally {
+          mpSitesPromise = null;
+        }
+      })();
     }
+    return mpSitesPromise;
   }
 
   function updateMPEpSearchHeaderSub() {
@@ -2793,14 +2826,15 @@
     const season = Number(sub.season || work.season || 1) || 1;
     const epNum = Number(ep.number || 0);
     const epTag = `S${String(season).padStart(2, '0')}E${String(epNum).padStart(2, '0')}`;
+    const sitesCached = Array.isArray(mpSitesCache);
 
-    mpEpSearchState = {
+    const searchState = mpEpSearchState = {
       work,
       detail,
       ep,
       token: '',
       savePath: sub.save_path || '',
-      selectedSites: [],
+      selectedSites: defaultMPSearchSites(),
       history: [],
       clearHistory: false,
       deleteDest: false,
@@ -2834,7 +2868,15 @@
 
     mpEpSearchDialog.showModal();
     mpEpSearchTitle?.focus({preventScroll: true});
-    void loadMPSites();
+    if (!sitesCached) {
+      void loadMPSites().then(() => {
+        if (mpEpSearchState !== searchState || !mpEpSearchDialog.open) return;
+        mpEpSearchState.selectedSites = defaultMPSearchSites();
+        renderMPEpSitesBar();
+      });
+    } else {
+      renderMPEpSitesBar();
+    }
     void loadMPEpisodeHistory();
   }
 
@@ -2847,44 +2889,12 @@
   }
 
   function renderMPPreSubSitesBar() {
-    if (!mpPreSubSitesList) return;
-    mpPreSubSitesList.replaceChildren();
-    const sites = Array.isArray(mpSitesCache) ? mpSitesCache : [];
-    const selected = mpPreSubState?.selectedSites || [];
-
-    if (sites.length === 0) {
-      const hint = document.createElement('span');
-      hint.className = 'mp-sites-hint';
-      hint.textContent = '正在加载站点列表…';
-      mpPreSubSitesList.append(hint);
-      return;
-    }
-
-    for (const site of sites) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mp-filter-chip';
-      btn.textContent = site.name;
-      btn.dataset.siteId = String(site.id);
-      const isActive = selected.includes(site.id);
-      btn.setAttribute('aria-pressed', String(isActive));
-      btn.addEventListener('click', () => {
-        if (!mpPreSubState) return;
-        const next = new Set(mpPreSubState.selectedSites);
-        if (next.has(site.id)) {
-          next.delete(site.id);
-        } else {
-          if (next.size >= MP_MAX_SEARCH_SITES) {
-            showToast(`为避免远程主机负载过高，单次最多选择 ${MP_MAX_SEARCH_SITES} 个站点`);
-            return;
-          }
-          next.add(site.id);
-        }
-        mpPreSubState.selectedSites = Array.from(next);
-        renderMPPreSubSitesBar();
-      });
-      mpPreSubSitesList.append(btn);
-    }
+    renderMPSitesChips(mpPreSubSitesList, mpPreSubState?.selectedSites || [], (next) => {
+      if (!mpPreSubState) return;
+      mpPreSubState.selectedSites = next;
+      saveSelectedMPSites(next);
+      renderMPPreSubSitesBar();
+    });
   }
 
   function renderMPPreSubSearchMessage(kind, text) {
@@ -2893,6 +2903,14 @@
     const box = document.createElement('div');
     box.className = 'mp-presub-state ' + kind;
     box.textContent = text;
+    if (kind === 'is-loading') {
+      const skel = document.createElement('div');
+      skel.className = 'mp-search-skeleton';
+      skel.setAttribute('aria-hidden', 'true');
+      skel.innerHTML = '<span></span><span></span>';
+      mpPreSubSearchResults.append(box, skel);
+      return box;
+    }
     mpPreSubSearchResults.append(box);
     return box;
   }
@@ -3366,14 +3384,10 @@
     mpPreSubSearchController?.abort();
     const isMovie = work.kind === 'movie';
     const sitesCached = Array.isArray(mpSitesCache);
-    const defaultSites = () => {
-      const audience = mpSitesCache?.find((site) => site.name === '观众');
-      return audience ? [audience.id] : [];
-    };
     const state = {
       work,
       card,
-      selectedSites: defaultSites(),
+      selectedSites: defaultMPSearchSites(),
     };
     mpPreSubState = state;
     if (mpPreSubPoster) {
@@ -3422,7 +3436,7 @@
     if (!sitesCached) {
       void loadMPSites().then(() => {
         if (mpPreSubState !== state || !mpPreSubDialog.open) return;
-        state.selectedSites = defaultSites();
+        state.selectedSites = defaultMPSearchSites();
         renderMPPreSubSitesBar();
       });
     }
@@ -3502,6 +3516,12 @@
     });
     mpPreSubSearchGo?.addEventListener('click', () => {
       void runMPPreSubSearch();
+    });
+    mpPreSubSitesList?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.closest('.mp-filter-chip')) {
+        e.preventDefault();
+        void runMPPreSubSearch();
+      }
     });
     mpPreSubSubmit?.addEventListener('click', () => {
       void submitMPPreSub();
@@ -4227,6 +4247,12 @@
     mpEpSearchGo?.addEventListener('click', () => {
       void runMPEpisodeSearch();
     });
+    mpEpSitesBar?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.closest('.mp-filter-chip')) {
+        e.preventDefault();
+        void runMPEpisodeSearch();
+      }
+    });
     mpEpResSelect?.addEventListener('change', () => {
       mpEpSearchState.resFilter = mpEpResSelect.value || 'all';
       renderMPEpSearchResults();
@@ -4484,6 +4510,12 @@
       try { localStorage.setItem('juhou_theme', next); } catch {}
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) metaTheme.content = next === 'dark' ? '#161615' : '#FAF9F5';
+      for (const b of document.querySelectorAll('[data-theme-toggle]')) {
+        b.setAttribute('aria-pressed', String(next === 'dark'));
+      }
+      if (actorModal?.open && actorModalFrame?.contentDocument?.documentElement) {
+        actorModalFrame.contentDocument.documentElement.dataset.theme = next;
+      }
       return;
     }
 
@@ -5319,11 +5351,31 @@
     }
   }
 
-  function openCmdPalette() {
-    if (!cmdDialog || !cmdDialog.showModal) return;
+  function hasOpenModal({excludeCmd = false} = {}) {
+    return Boolean(
+      confirmDialog?.open ||
+      dialog?.open ||
+      mpDialog?.open ||
+      mpEpSearchDialog?.open ||
+      mpPreSubDialog?.open ||
+      actorModal?.open ||
+      (!excludeCmd && cmdDialog?.open)
+    );
+  }
+
+  function closeAllModals({excludeCmd = false} = {}) {
     if (confirmDialog?.open) confirmDialog.close();
+    if (mpEpSearchDialog?.open) mpEpSearchDialog.close();
+    if (mpPreSubDialog?.open) mpPreSubDialog.close();
+    if (actorModal?.open) actorModal.close();
     if (dialog?.open) dialog.close();
     if (mpDialog?.open) mpDialog.close();
+    if (!excludeCmd && cmdDialog?.open) cmdDialog.close();
+  }
+
+  function openCmdPalette() {
+    if (!cmdDialog || !cmdDialog.showModal) return;
+    closeAllModals({excludeCmd: true});
     clearTimeout(cmdTMDBTimer);
     cmdInput.value = '';
     cmdScope = 'all';
@@ -5405,7 +5457,7 @@
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (confirmDialog?.open || dialog?.open || mpDialog?.open || cmdDialog?.open) return;
+    if (hasOpenModal()) return;
     const tag = document.activeElement?.tagName;
     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable;
     const searchInput = document.querySelector('[data-grid-search]');
@@ -5470,7 +5522,7 @@
   let touchEligible = false;
 
   document.addEventListener('touchstart', (e) => {
-    if (confirmDialog?.open || dialog?.open || mpDialog?.open || cmdDialog?.open || e.touches.length !== 1) {
+    if (hasOpenModal() || e.touches.length !== 1) {
       touchEligible = false;
       return;
     }
@@ -5502,6 +5554,9 @@
     }
   }, {passive: true});
 
+  for (const b of document.querySelectorAll('[data-theme-toggle]')) {
+    b.setAttribute('aria-pressed', String(document.documentElement.dataset.theme === 'dark'));
+  }
   initPage();
   void openLinkedWork();
 })();

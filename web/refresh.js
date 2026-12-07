@@ -98,10 +98,13 @@ if (refreshBar) {
 
   function render() {
     if (!status) return;
-    const remaining = Math.max(0, Math.ceil((nextAt - performance.now()) / 1000));
+    const now = performance.now();
+    const remaining = Math.max(0, Math.ceil((nextAt - now) / 1000));
+    const coolSecs = Math.max(0, Math.ceil((canRequestAt - now) / 1000));
     const busy = submitting || status.running;
-    button.disabled = busy || performance.now() < canRequestAt;
+    button.disabled = busy || coolSecs > 0;
     button.textContent = busy ? '刷新中…' : '刷新';
+    button.title = busy ? '正在刷新排期…' : coolSecs > 0 ? `冷却中，${coolSecs} 秒后可再次手动刷新` : '立即手动刷新排期';
     refreshBar.dataset.refreshState = busy ? 'busy' : status.failed ? 'stale' : 'ready';
     const shortLabel = busy ? '排期更新中' : status.failed ? '排期部分待更' : '排期正常';
     if (message.textContent !== shortLabel) message.textContent = shortLabel;

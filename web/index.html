@@ -12,7 +12,7 @@
   <script>(function(){try{var s=localStorage.getItem('juhou_theme');var d=s==='dark'||(s!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.dataset.theme='dark';var m=document.querySelector('meta[name="theme-color"]');if(m)m.content='#161615';}}catch(e){}})();</script>
   <title>追光 · {{if .Settings}}设置{{else if .Movies}}电影{{else if .Premieres}}近期新剧{{else if .Following}}{{if .MPConfigured}}MoviePilot 订阅{{else}}我的在追{{end}}{{else}}剧集日历{{end}}</title>
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="apple-touch-icon" href="{{asset "/drama-mark.svg"}}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{asset "/apple-touch-icon.png"}}">
   <link rel="preload" href="/fonts/source-serif-4-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
@@ -553,7 +553,7 @@
               <button class="btn btn--sm" type="button" id="modal-mp-action" data-action-logo="moviepilot" aria-label="添加 MoviePilot 订阅" hidden>订阅</button>
             </div>
           </div>
-          <button class="dialog-close" type="button" id="modal-close" aria-label="关闭详情">✕</button>
+          <button class="dialog-close" type="button" id="modal-close" aria-label="关闭详情">{{template "close-icon"}}</button>
           <ul class="dialog-cast" id="modal-cast" aria-label="主演名单" tabindex="0" hidden></ul>
         </header>
         <div class="dialog-content" id="modal-content">
@@ -589,7 +589,7 @@
         <span></span><span></span><span></span><span></span><span></span>
       </div>
     </div>
-    <button class="actor-modal-close" type="button" id="actor-modal-close" aria-label="关闭演员详情" autofocus>✕</button>
+    <button class="actor-modal-close" type="button" id="actor-modal-close" aria-label="关闭演员详情" autofocus>{{template "close-icon"}}</button>
   </dialog>
   <dialog class="mp-dialog" id="mp-detail-modal" aria-labelledby="mp-modal-title">
     <div class="mp-dialog-sheet">
@@ -608,7 +608,7 @@
           <div class="mp-modal-meta" id="mp-modal-meta"></div>
           <div class="mp-modal-updated" id="mp-modal-updated" hidden></div>
         </div>
-        <button class="mp-modal-close" type="button" id="mp-modal-close" aria-label="关闭订阅工作台">✕</button>
+        <button class="mp-modal-close" type="button" id="mp-modal-close" aria-label="关闭订阅工作台">{{template "close-icon"}}</button>
         <ul class="dialog-cast" id="mp-modal-cast" aria-label="主演名单" tabindex="0" hidden></ul>
       </header>
       <div class="mp-modal-body" id="mp-modal-body">
@@ -648,7 +648,7 @@
           <p class="mp-ep-search-sub" id="mp-ep-search-sub"></p>
         </div>
         <div class="mp-ep-search-head-actions">
-          <button class="mp-modal-close" type="button" id="mp-ep-search-close" aria-label="关闭单集检索">✕</button>
+          <button class="mp-modal-close" type="button" id="mp-ep-search-close" aria-label="关闭单集检索">{{template "close-icon"}}</button>
         </div>
       </header>
       <div class="mp-ep-history-box" id="mp-ep-history-box" hidden></div>
@@ -697,7 +697,7 @@
           </div>
           <div class="mp-modal-meta" id="mp-presub-sub"></div>
         </div>
-        <button class="mp-modal-close" type="button" id="mp-presub-close" aria-label="关闭新增订阅">✕</button>
+        <button class="mp-modal-close" type="button" id="mp-presub-close" aria-label="关闭新增订阅">{{template "close-icon"}}</button>
       </header>
       <div class="mp-modal-body mp-presub-body" id="mp-presub-body">
         <section class="mp-modal-card mp-presub-form-card" id="mp-presub-form-card">
@@ -991,3 +991,4 @@
   {{end}}
 </li>
 {{end}}
+{{define "close-icon"}}<svg viewBox="0 0 16 16" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.75 3.75l8.5 8.5M12.25 3.75l-8.5 8.5"/></svg>{{end}}
