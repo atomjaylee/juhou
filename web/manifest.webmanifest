@@ -1,7 +1,11 @@
 {
+  "id": "/",
   "name": "追光 · 影视排期与追更雷达",
   "short_name": "追光",
+  "description": "本地影视排期日历与 MoviePilot / Emby 追更工作台",
+  "lang": "zh-CN",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#FAF9F5",
   "theme_color": "#FAF9F5",
@@ -17,6 +21,28 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "剧集日历",
+      "short_name": "剧集",
+      "url": "/"
+    },
+    {
+      "name": "电影排期",
+      "short_name": "电影",
+      "url": "/?view=movies"
+    },
+    {
+      "name": "近期新剧",
+      "short_name": "新剧",
+      "url": "/?view=premieres"
+    },
+    {
+      "name": "我的在追",
+      "short_name": "在追",
+      "url": "/?view=following"
     }
   ]
 }

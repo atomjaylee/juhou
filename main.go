@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -43,6 +44,20 @@ import (
 var assets embed.FS
 
 var embedAssetHashes = computeEmbedAssetHashes()
+var embedBundleHash = computeEmbedBundleHash(embedAssetHashes)
+
+func computeEmbedBundleHash(hashes map[string]string) string {
+	keys := make([]string, 0, len(hashes))
+	for k := range hashes {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	h := sha256.New()
+	for _, k := range keys {
+		_, _ = io.WriteString(h, k+"="+hashes[k]+"\n")
+	}
+	return hex.EncodeToString(h.Sum(nil)[:6])
+}
 
 func computeEmbedAssetHashes() map[string]string {
 	hashes := map[string]string{}
@@ -541,6 +556,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 		"/style.css", "/showtime.css", "/actor.css", "/drama-mark.svg", "/apple-touch-icon.png", "/favicon.ico", "/manifest.webmanifest",
 		"/posters.js", "/refresh.js", "/app.js", "/actor.js",
 		"/fonts/source-serif-4-latin.woff2", "/fonts/plus-jakarta-sans-latin.woff2",
+		"/fonts/zpix.woff2", "/fonts/smiley-sans.woff2",
 		"/logos/iqiyi.png", "/logos/youku.png", "/logos/tencent.png", "/logos/mango.png", "/logos/maoyan.png", "/logos/netflix.png",
 		"/logos/apple-tv-plus.png", "/logos/disney-plus.png", "/logos/prime-video.png", "/logos/max.png",
 		"/logos/hulu.png", "/logos/paramount-plus.png", "/logos/peacock.png",
@@ -560,6 +576,36 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			}))
 		}
 	}
+	mux.Handle("GET /sw.js", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := fs.ReadFile(static, "sw.js")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		version := embedBundleHash
+		if webDir != "" {
+			version = "dev"
+		}
+		body := bytes.ReplaceAll(data, []byte("__JUHOU_SW_VERSION__"), []byte(version))
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Service-Worker-Allowed", "/")
+		_, _ = w.Write(body)
+	}))
+	mux.Handle("GET /js/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, ".js") {
+			http.NotFound(w, r)
+			return
+		}
+		if webDir != "" {
+			w.Header().Set("Cache-Control", "no-store")
+		} else if r.URL.Query().Get("v") != "" {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		fileServer.ServeHTTP(w, r)
+	}))
 	if posters != nil {
 		mux.Handle("GET /img", posters)
 	}
@@ -567,6 +613,8 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	mux.Handle("POST /prefs", prefsHandler(db, now))
 	registerMoviePilotRoutes(mux, mp, em)
 	registerEmbyRoutes(mux, em, mp)
+	registerEmbyBannerRoutes(mux, db, em)
+	registerEmbyRibbonRoutes(mux, db, em)
 	registerSettingsRoutes(mux, settings)
 	registerAuthRoutes(mux, settings.config)
 	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) {
@@ -574,6 +622,11 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	})
 	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em, settings.tmdb))
 	mux.HandleFunc("GET /api/movie/{id}/cast", movieCastHandler(settings.tmdb))
+	listsStore := settings.lists
+	if listsStore == nil {
+		listsStore = newListsCacheStore(db)
+	}
+	registerListsRoutes(mux, listsStore, settings.tmdb, mp, em)
 	mux.HandleFunc("GET /api/tv/{id}/season/{season}/details", tvSeasonDetailsHandler(settings.tmdb, now))
 	mux.HandleFunc("GET /actors/{id}", actorPageHandler(settings.tmdb, webDir, em))
 	mux.HandleFunc("GET /api/tv/{id}/missing-episodes", actorEpisodeCheckHandler(settings.tmdb, em, now))
@@ -704,6 +757,8 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			} else {
 				view = buildDramaUpdates(snapshots, calendar, overseas, live, instant, r.URL.Query().Get("date"), scope)
 			}
+		} else if r.URL.Query().Get("section") == "lists" {
+			view = pageView{Movies: true, MovieLists: true}
 		} else if r.URL.Query().Get("section") == "theater" {
 			s, ok := load(w, r, theaterSource, instant)
 			if !ok {
@@ -1003,13 +1058,22 @@ func main() {
 	go mp.Start(ctx)
 	go em.Start(ctx, mp)
 
+	listsStore := newListsCacheStore(db)
 	settings := &settingsService{
 		config: cfgStore,
 		tmdb:   &artwork,
 		tasks:  tasks,
 		mp:     mp,
 		em:     em,
+		lists:  listsStore,
 	}
+	go func() {
+		select {
+		case <-time.After(4 * time.Second):
+			listsStore.TriggerWarm(&artwork, em)
+		case <-ctx.Done():
+		}
+	}()
 
 	cacheDir := filepath.Join(filepath.Dir(*path), "poster-cache")
 	if *path == ":memory:" {

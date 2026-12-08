@@ -1092,6 +1092,7 @@ type UpdateRequest struct {
 	Include      *string `json:"include,omitempty"`
 	Exclude      *string `json:"exclude,omitempty"`
 	SavePath     *string `json:"save_path,omitempty"`
+	Sites        *[]int  `json:"sites,omitempty"`
 	TotalEpisode *int    `json:"total_episode,omitempty"`
 	StartEpisode *int    `json:"start_episode,omitempty"`
 	State        *string `json:"state,omitempty"`

@@ -475,6 +475,7 @@ html[data-theme="dark"] .actor-work-grid > li:hover .actor-work-art:has(.actor-w
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 280ms cubic-bezier(.22, 1, .36, 1);
 }
 
 .actor-work-info {
@@ -491,6 +492,14 @@ html[data-theme="dark"] .actor-work-grid > li:hover .actor-work-art:has(.actor-w
   font-size: 12.5px;
   line-height: 1.3;
   overflow-wrap: anywhere;
+}
+
+.actor-work-date {
+  margin: 2px 0 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: var(--subtle);
 }
 
 .actor-rating {
@@ -522,11 +531,11 @@ html[data-theme="dark"] .actor-work-grid > li:hover .actor-work-art:has(.actor-w
   place-items: center;
   width: 20px;
   aspect-ratio: 1;
-  border: 1px solid rgba(255, 255, 255, .28);
+  border: 1px solid rgba(255, 255, 255, .36);
   border-radius: 50%;
-  background: rgba(47, 107, 72, .92);
-  color: #FAF9F5;
-  box-shadow: 0 2px 6px rgba(20, 20, 19, .26);
+  background: rgba(34, 197, 94, .95);
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(20, 20, 19, .28);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
@@ -584,7 +593,7 @@ html[data-theme="dark"] .actor-work-pan {
   .actor-work-grid > li:has(.actor-work-poster) :is(.actor-work-info, .actor-work-pan) {
     opacity: 0;
     pointer-events: none;
-    transition: opacity 160ms ease-out, transform 160ms ease-out;
+    transition: opacity 200ms cubic-bezier(.22, 1, .36, 1), transform 220ms cubic-bezier(.22, 1, .36, 1);
   }
 
   .actor-work:has(.actor-work-poster) .actor-work-info {
@@ -593,23 +602,53 @@ html[data-theme="dark"] .actor-work-pan {
     inset-block-end: 0;
     width: min(100%, var(--work-poster-width));
     margin-inline: auto;
-    padding: 22px 6px 7px;
+    padding: 36px 8px 9px;
     border-radius: 0 0 8px 8px;
-    background: linear-gradient(transparent, rgba(20, 20, 19, .86) 48%, #141413);
-    color: #FAF9F5;
-    transform: translateY(3px);
+    background: linear-gradient(
+      to top,
+      rgba(16, 16, 15, .94) 0%,
+      rgba(16, 16, 15, .80) 56%,
+      rgba(16, 16, 15, .36) 82%,
+      transparent 100%
+    );
+    color: #FFFFFF;
+    text-align: left;
+    transform: translateY(6px);
   }
 
-  .actor-work:has(.actor-work-poster):has(.actor-rating) .actor-work-info {
-    padding-bottom: 24px;
+  .actor-work:has(.actor-work-poster) .actor-work-info h3 {
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 1.3;
+    color: #FFFFFF;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .5);
+  }
+
+  .actor-work:has(.actor-work-poster) .actor-work-date {
+    margin-top: 3px;
+    font-size: 10.5px;
+    font-weight: 520;
+    letter-spacing: 0.01em;
+    color: rgba(250, 249, 245, .80);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
   }
 
   .actor-work:has(.actor-work-poster) .actor-rating {
     z-index: 1;
+    transition: opacity 160ms ease-out, transform 160ms ease-out;
+  }
+
+  .actor-work-grid > li:has(.actor-work-poster):is(:hover, :has(:focus-visible)) .actor-rating {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+
+  .actor-work-grid > li:has(.actor-work-poster):is(:hover, :has(:focus-visible)) .actor-work-poster {
+    transform: scale(1.04);
   }
 
   .actor-work-grid > li:has(.actor-work-poster) .actor-work-pan {
-    transform: translateY(-3px);
+    transform: translateY(-4px);
   }
 
   .actor-work-grid > li:has(.actor-work-poster):is(:hover, :has(:focus-visible)) :is(.actor-work-info, .actor-work-pan) {

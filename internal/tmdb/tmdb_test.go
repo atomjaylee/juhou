@@ -78,3 +78,27 @@ func TestSearchRequiresUniqueCastMatchAndCaches(t *testing.T) {
 		t.Fatalf("ambiguous poster picked: %+v", items[0])
 	}
 }
+
+func TestSearchMultiIncludesPersons(t *testing.T) {
+	c := &Client{Token: "test", HTTP: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/3/search/multi" {
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+		body := `{"results":[
+			{"id":525,"media_type":"person","name":"克里斯托弗·诺兰","original_name":"Christopher Nolan","profile_path":"/nolan.jpg","known_for_department":"Directing","popularity":45.2,"known_for":[{"title":"星际穿越"},{"title":"奥本海默"}]},
+			{"id":157336,"media_type":"movie","title":"星际穿越","release_date":"2014-11-05","poster_path":"/inter.jpg","vote_average":8.4}
+		]}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	hits, err := c.SearchMulti(context.Background(), "诺兰")
+	if err != nil {
+		t.Fatalf("SearchMulti error: %v", err)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("expected 2 hits, got %+v", hits)
+	}
+	p := hits[0]
+	if p.MediaType != "person" || p.ID != 525 || p.PosterPath != "/nolan.jpg" || p.KnownForDepartment != "Directing" || len(p.KnownFor) != 2 || p.KnownFor[0] != "星际穿越" {
+		t.Fatalf("unexpected person hit: %+v", p)
+	}
+}

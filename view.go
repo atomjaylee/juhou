@@ -127,6 +127,7 @@ type pageView struct {
 	Movies, Theater       bool
 	MovieRadar            bool
 	MovieTrending         bool
+	MovieLists            bool
 	MovieRadarCards       []card
 	Premieres             bool
 	Following             bool

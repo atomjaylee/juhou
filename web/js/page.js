@@ -1,0 +1,811 @@
+import {state, actions, hasOpenModal, closeAllModals} from './state.js';
+import {showToast, copyText, savePref, isEmbyConfigured} from './utils.js';
+import {syncCardBadges, workFromCard} from './schedule.js';
+
+const dialog = document.getElementById('detail-modal');
+const mpDialog = document.getElementById('mp-detail-modal');
+
+export function renderHiddenDrawer(hiddenItems) {
+  const hiddenDrawer = document.querySelector('[data-hidden-drawer]');
+  const hiddenCountEl = document.querySelector('[data-hidden-count]');
+  const hiddenListEl = document.querySelector('[data-hidden-list]');
+  if (!hiddenDrawer || !hiddenCountEl || !hiddenListEl) return;
+  hiddenCountEl.textContent = String(hiddenItems.length);
+  hiddenDrawer.hidden = hiddenItems.length === 0;
+  hiddenListEl.replaceChildren();
+  for (const item of hiddenItems) {
+    const li = document.createElement('li');
+    li.dataset.hiddenKey = item.key;
+    const span = document.createElement('span');
+    span.textContent = item.title || item.key;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'restore-btn';
+    btn.dataset.unhideKey = item.key;
+    btn.textContent = '恢复';
+    btn.setAttribute('aria-label', '恢复显示');
+    li.append(span, btn);
+    hiddenListEl.append(li);
+  }
+}
+
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-unhide-key]');
+  if (!btn) return;
+  const key = btn.dataset.unhideKey;
+  try {
+    const data = await savePref(key, 'clear', '');
+    renderHiddenDrawer(data.hidden || []);
+    showToast('已恢复显示');
+    void navigateTo(location.href, false);
+  } catch {
+    showToast('操作失败，请重试');
+  }
+});
+
+function filterStorageKey() {
+  const p = new URLSearchParams(location.search);
+  if (p.get('tab') === 'movies') {
+    const sec = (p.get('section') || 'radar').toLowerCase();
+    return 'juhou.filter.movies.' + sec;
+  }
+  if (p.get('view') === 'following') return 'juhou.filter.following';
+  const scope = p.get('scope')?.trim() === 'overseas' ? 'overseas' : 'domestic';
+  if (p.get('view') === 'premieres') return 'juhou.filter.premieres.' + scope;
+  return 'juhou.filter.calendar.' + scope;
+}
+
+function loadSavedFilters(key) {
+  try {
+    const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveFilters(key, state) {
+  try {
+    const empty = !state.region && !state.platform && !state.stage && !state.mpFilter && !state.hideEmby && (!state.movieSort || state.movieSort === 'date') && !state.onlyPremiere && !state.onlyReturning && !state.onlyFollowed && !state.onlyHighRated && !state.onlyFullSeason;
+    if (empty) {
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(state));
+    }
+  } catch {
+    // Ignore storage quota / privacy mode failures.
+  }
+}
+
+export function initPage() {
+  state.applyFilter = () => {};
+  state.syncFollowToggle = () => {};
+  actions.initListsPage();
+
+  const singleGrid = document.querySelector('[data-filterable-grid]');
+  const multiContainer = document.querySelector('[data-filterable-container]');
+  const container = singleGrid || multiContainer;
+  if (!container) return;
+
+  const cards = singleGrid
+    ? Array.from(singleGrid.querySelectorAll(':scope > .card'))
+    : Array.from(multiContainer.querySelectorAll('.card'));
+  const dateGroups = multiContainer ? Array.from(multiContainer.querySelectorAll('[data-date-group]')) : [];
+  const premiereSections = multiContainer ? Array.from(multiContainer.querySelectorAll('[data-premiere-section]')) : [];
+
+  const regionRow = document.querySelector('[data-facet-region-row]');
+  const regionWrap = document.querySelector('[data-facet-region]');
+  const platformRow = document.querySelector('[data-facet-platform-row]');
+  const platformWrap = document.querySelector('[data-facet-platform]');
+  const dramaFilters = Boolean(document.querySelector('.drama-filters'));
+  const mpFilterPills = Array.from(document.querySelectorAll('[data-mp-filter]'));
+  const stageFilterPills = Array.from(document.querySelectorAll('[data-stage-filter]'));
+  const hideEmbyToggle = document.querySelector('[data-hide-emby-toggle]');
+  const movieSortSelect = document.querySelector('[data-movie-sort]');
+  const followToggle = document.querySelector('[data-follow-toggle]');
+  const premiereToggle = document.querySelector('[data-premiere-toggle]');
+  const returningToggle = document.querySelector('[data-returning-toggle]');
+  const highRatedToggle = document.querySelector('[data-high-rated-toggle]');
+  const fullSeasonToggle = document.querySelector('[data-full-season-toggle]');
+  const searchInput = document.querySelector('[data-grid-search]');
+  const resetBtn = document.querySelector('[data-filter-reset]');
+  const countBadge = document.querySelector('.day-count');
+  const filterEmpty = document.querySelector('.filter-empty');
+
+  const pageScope = document.querySelector('[data-page-scope]')?.dataset.pageScope || '';
+  const isMoviePage = pageScope === 'streaming' || pageScope === 'theater';
+  const highRatedMin = isMoviePage ? 6.5 : 7.5;
+
+  const storageKey = filterStorageKey();
+  const saved = loadSavedFilters(storageKey);
+  const defaultCountText = countBadge ? countBadge.textContent : '';
+
+  let selectedRegion = typeof saved.region === 'string' ? saved.region : '';
+  let selectedPlatform = typeof saved.platform === 'string' ? saved.platform : '';
+  let selectedMPFilter = typeof saved.mpFilter === 'string' ? saved.mpFilter : '';
+  let selectedStage = typeof saved.stage === 'string' ? saved.stage : '';
+  let hideEmby = Boolean(saved.hideEmby);
+  let movieSort = typeof saved.movieSort === 'string' ? saved.movieSort : 'date';
+  let onlyPremiere = Boolean(saved.onlyPremiere);
+  let onlyReturning = Boolean(saved.onlyReturning);
+  let onlyFollowed = Boolean(saved.onlyFollowed);
+  let onlyHighRated = Boolean(saved.onlyHighRated);
+  let onlyFullSeason = Boolean(saved.onlyFullSeason);
+  let platformsExpanded = false;
+
+  function persistCurrentFilters() {
+    saveFilters(storageKey, {
+      region: selectedRegion,
+      platform: selectedPlatform,
+      mpFilter: selectedMPFilter,
+      stage: selectedStage,
+      hideEmby,
+      movieSort,
+      onlyPremiere,
+      onlyReturning,
+      onlyFollowed,
+      onlyHighRated,
+      onlyFullSeason,
+    });
+  }
+
+  function makePill(label, count, active, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'facet-pill';
+    btn.setAttribute('aria-pressed', String(active));
+    btn.append(document.createTextNode(label));
+    if (count !== null && count !== undefined) {
+      const s = document.createElement('small');
+      s.textContent = String(count);
+      btn.append(s);
+    }
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function getActiveCards() {
+    return cards.filter((c) => c.dataset.removed !== '1');
+  }
+
+  const regionOrder = ['国产剧', '美剧', '日剧', '韩剧', '英剧', '德剧', '法剧', '西剧', '加剧', '澳剧', '泰剧', '印剧', '北欧剧', '海外剧'];
+
+  function computeRegionStats() {
+    const counts = new Map();
+    for (const card of getActiveCards()) {
+      const r = (card.dataset.region || '').trim();
+      if (r) counts.set(r, (counts.get(r) || 0) + 1);
+    }
+    const sorted = Array.from(counts.entries()).sort((a, b) => {
+      const ia = regionOrder.indexOf(a[0]);
+      const ib = regionOrder.indexOf(b[0]);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return b[1] - a[1];
+    });
+    return {counts, sorted};
+  }
+
+  function computePlatformStats(regionFilter) {
+    const counts = new Map();
+    for (const card of getActiveCards()) {
+      if (regionFilter && (card.dataset.region || '').trim() !== regionFilter) continue;
+      for (const raw of (card.dataset.platforms || '').split('/')) {
+        const p = raw.trim();
+        if (p) counts.set(p, (counts.get(p) || 0) + 1);
+      }
+    }
+    const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    return {counts, sorted};
+  }
+
+  let prunedSaved = false;
+  const initialRegions = computeRegionStats();
+  if (selectedRegion && !initialRegions.counts.has(selectedRegion)) {
+    selectedRegion = '';
+    prunedSaved = true;
+  }
+  const initialPlatforms = computePlatformStats(selectedRegion);
+  if (selectedPlatform && !initialPlatforms.counts.has(selectedPlatform)) {
+    selectedPlatform = '';
+    prunedSaved = true;
+  }
+  if (prunedSaved) {
+    persistCurrentFilters();
+  }
+
+  const clearFacetLabel = dramaFilters ? '不限' : '全部';
+
+  function selectRegion(nextRegion) {
+    selectedRegion = nextRegion;
+    const nextPlatforms = computePlatformStats(selectedRegion);
+    if (selectedPlatform && !nextPlatforms.counts.has(selectedPlatform)) {
+      selectedPlatform = '';
+    }
+    platformsExpanded = false;
+    persistCurrentFilters();
+    renderRegions();
+    renderPlatforms();
+    state.applyFilter();
+  }
+
+  function renderRegions() {
+    if (!regionWrap || !regionRow) return;
+    const {sorted: sortedRegions} = computeRegionStats();
+    if (sortedRegions.length <= 1) {
+      regionRow.hidden = true;
+      regionWrap.replaceChildren();
+      return;
+    }
+    regionRow.hidden = false;
+    regionWrap.replaceChildren();
+    regionWrap.append(makePill(clearFacetLabel, null, selectedRegion === '', () => {
+      selectRegion('');
+    }));
+    for (const [label, count] of sortedRegions) {
+      const text = dramaFilters && label === '国产剧' ? '国产' : label;
+      regionWrap.append(makePill(text, count, selectedRegion === label, () => {
+        selectRegion(selectedRegion === label ? '' : label);
+      }));
+    }
+  }
+
+  function selectPlatform(nextPlatform) {
+    selectedPlatform = nextPlatform;
+    persistCurrentFilters();
+    renderPlatforms();
+    state.applyFilter();
+  }
+
+  function renderPlatforms() {
+    if (!platformWrap || !platformRow) return;
+    const {sorted: sortedPlatforms} = computePlatformStats(selectedRegion);
+    if (sortedPlatforms.length <= 1 && !selectedPlatform) {
+      platformRow.hidden = true;
+      platformWrap.replaceChildren();
+      return;
+    }
+    platformRow.hidden = false;
+    platformWrap.replaceChildren();
+    platformWrap.append(makePill(clearFacetLabel, null, selectedPlatform === '', () => {
+      selectPlatform('');
+    }));
+    const maxInlinePlatforms = dramaFilters ? sortedPlatforms.length : 9;
+    const visibleList = platformsExpanded ? sortedPlatforms : sortedPlatforms.slice(0, maxInlinePlatforms);
+    if (!platformsExpanded && selectedPlatform && !visibleList.some(([p]) => p === selectedPlatform)) {
+      const match = sortedPlatforms.find(([p]) => p === selectedPlatform);
+      if (match) visibleList.push(match);
+    }
+    for (const [label, count] of visibleList) {
+      platformWrap.append(makePill(label, count, selectedPlatform === label, () => {
+        selectPlatform(selectedPlatform === label ? '' : label);
+      }));
+    }
+    const hiddenCount = sortedPlatforms.length - maxInlinePlatforms;
+    if (hiddenCount > 0) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'facet-pill facet-more';
+      moreBtn.textContent = platformsExpanded ? '收起 ▴' : `展开 +${hiddenCount} ▾`;
+      moreBtn.addEventListener('click', () => {
+        platformsExpanded = !platformsExpanded;
+        renderPlatforms();
+      });
+      platformWrap.append(moreBtn);
+    }
+  }
+
+  renderRegions();
+  renderPlatforms();
+
+  state.syncFollowToggle = () => {
+    if (!followToggle) return;
+    const followedCount = cards.filter((c) => !c.dataset.removed && c.dataset.followed === '1').length;
+    if (followedCount > 0 || onlyFollowed) {
+      followToggle.textContent = `★ 在追 (${followedCount})`;
+      followToggle.setAttribute('aria-pressed', String(onlyFollowed));
+      followToggle.hidden = false;
+    } else {
+      onlyFollowed = false;
+      followToggle.setAttribute('aria-pressed', 'false');
+      followToggle.hidden = true;
+    }
+  };
+
+  if (followToggle) {
+    state.syncFollowToggle();
+    followToggle.addEventListener('click', () => {
+      onlyFollowed = !onlyFollowed;
+      followToggle.setAttribute('aria-pressed', String(onlyFollowed));
+      persistCurrentFilters();
+      state.applyFilter();
+    });
+  }
+
+  if (premiereToggle) {
+    const premiereCount = cards.filter((c) => c.dataset.premiere === '1').length;
+    if ((premiereCount > 0 && premiereCount < cards.length) || onlyPremiere) {
+      premiereToggle.textContent = `新剧 (${premiereCount})`;
+      premiereToggle.setAttribute('aria-pressed', String(onlyPremiere));
+      premiereToggle.hidden = false;
+      premiereToggle.addEventListener('click', () => {
+        onlyPremiere = !onlyPremiere;
+        if (onlyPremiere && onlyReturning) {
+          onlyReturning = false;
+          returningToggle?.setAttribute('aria-pressed', 'false');
+        }
+        premiereToggle.setAttribute('aria-pressed', String(onlyPremiere));
+        persistCurrentFilters();
+        state.applyFilter();
+      });
+    }
+  }
+
+  if (returningToggle) {
+    const returningCount = cards.filter((c) => c.dataset.returning === '1').length;
+    if ((returningCount > 0 && returningCount < cards.length) || onlyReturning) {
+      returningToggle.textContent = `回归 (${returningCount})`;
+      returningToggle.setAttribute('aria-pressed', String(onlyReturning));
+      returningToggle.hidden = false;
+      returningToggle.addEventListener('click', () => {
+        onlyReturning = !onlyReturning;
+        if (onlyReturning && onlyPremiere) {
+          onlyPremiere = false;
+          premiereToggle?.setAttribute('aria-pressed', 'false');
+        }
+        returningToggle.setAttribute('aria-pressed', String(onlyReturning));
+        persistCurrentFilters();
+        state.applyFilter();
+      });
+    }
+  }
+
+  if (highRatedToggle) {
+    const highCount = cards.filter((c) => Number(c.dataset.rating || 0) >= highRatedMin).length;
+    if (highCount > 0 || onlyHighRated) {
+      highRatedToggle.textContent = `★ ${highRatedMin}+ (${highCount})`;
+      highRatedToggle.setAttribute('aria-pressed', String(onlyHighRated));
+      highRatedToggle.hidden = false;
+      highRatedToggle.addEventListener('click', () => {
+        onlyHighRated = !onlyHighRated;
+        highRatedToggle.setAttribute('aria-pressed', String(onlyHighRated));
+        persistCurrentFilters();
+        state.applyFilter();
+      });
+    }
+  }
+
+  if (hideEmbyToggle) {
+    const inLibCount = cards.filter((c) => c.dataset.embyInLibrary === '1').length;
+    if (inLibCount > 0 || hideEmby) {
+      hideEmbyToggle.textContent = `隐藏入库 (${inLibCount})`;
+      hideEmbyToggle.setAttribute('aria-pressed', String(hideEmby));
+      hideEmbyToggle.hidden = false;
+      hideEmbyToggle.addEventListener('click', () => {
+        hideEmby = !hideEmby;
+        hideEmbyToggle.setAttribute('aria-pressed', String(hideEmby));
+        persistCurrentFilters();
+        state.applyFilter();
+      });
+    } else {
+      hideEmbyToggle.hidden = true;
+    }
+  }
+
+  if (stageFilterPills.length > 0) {
+    for (const pill of stageFilterPills) {
+      const val = pill.dataset.stageFilter || '';
+      pill.setAttribute('aria-pressed', String(val === selectedStage));
+      pill.addEventListener('click', () => {
+        selectedStage = val;
+        for (const p of stageFilterPills) {
+          p.setAttribute('aria-pressed', String((p.dataset.stageFilter || '') === selectedStage));
+        }
+        persistCurrentFilters();
+        state.applyFilter();
+      });
+    }
+  }
+
+  function applyMovieSort() {
+    if (!singleGrid || !movieSortSelect) return;
+    const ordered = Array.from(cards);
+    ordered.sort((a, b) => {
+      if (movieSort === 'rating') {
+        const ra = Number(a.dataset.rating || 0);
+        const rb = Number(b.dataset.rating || 0);
+        if (rb !== ra) return rb - ra;
+      }
+      const aUp = a.dataset.releaseStage === 'upcoming';
+      const bUp = b.dataset.releaseStage === 'upcoming';
+      if (aUp !== bUp) return aUp ? 1 : -1;
+      const da = a.dataset.releaseDay || '';
+      const db = b.dataset.releaseDay || '';
+      if (da !== db) return aUp ? da.localeCompare(db) : db.localeCompare(da);
+      return (a.dataset.title || '').localeCompare(b.dataset.title || '', 'zh-CN');
+    });
+    for (const el of ordered) {
+      singleGrid.append(el);
+    }
+  }
+
+  if (movieSortSelect) {
+    movieSortSelect.value = movieSort === 'rating' ? 'rating' : 'date';
+    if (movieSort === 'rating') applyMovieSort();
+    movieSortSelect.addEventListener('change', () => {
+      movieSort = movieSortSelect.value === 'rating' ? 'rating' : 'date';
+      persistCurrentFilters();
+      applyMovieSort();
+    });
+  }
+
+  if (fullSeasonToggle) {
+    const fullCount = cards.filter((c) => c.dataset.fullSeason === '1').length;
+    if (fullCount > 0 || onlyFullSeason) {
+      fullSeasonToggle.textContent = `全季放出 (${fullCount})`;
+      fullSeasonToggle.setAttribute('aria-pressed', String(onlyFullSeason));
+      fullSeasonToggle.hidden = false;
+      fullSeasonToggle.addEventListener('click', () => {
+        onlyFullSeason = !onlyFullSeason;
+        fullSeasonToggle.setAttribute('aria-pressed', String(onlyFullSeason));
+        persistCurrentFilters();
+        state.applyFilter();
+      });
+    }
+  }
+
+  if (mpFilterPills.length > 0) {
+    const validValues = new Set(mpFilterPills.map((p) => p.dataset.mpFilter || ''));
+    if (!validValues.has(selectedMPFilter)) selectedMPFilter = '';
+    for (const pill of mpFilterPills) {
+      pill.setAttribute('aria-pressed', String((pill.dataset.mpFilter || '') === selectedMPFilter));
+      pill.addEventListener('click', () => {
+        selectedMPFilter = pill.dataset.mpFilter || '';
+        for (const p of mpFilterPills) {
+          p.setAttribute('aria-pressed', String((p.dataset.mpFilter || '') === selectedMPFilter));
+        }
+        persistCurrentFilters();
+        state.applyFilter();
+      });
+    }
+  }
+
+  state.applyFilter = () => {
+    const q = (searchInput?.value || '').trim().toLowerCase();
+    const filtered = Boolean(selectedRegion || selectedPlatform || selectedMPFilter || selectedStage || hideEmby || onlyPremiere || onlyReturning || onlyFollowed || onlyHighRated || onlyFullSeason || q);
+    if (resetBtn) resetBtn.hidden = !filtered;
+
+    let shown = 0;
+    let totalActive = 0;
+    for (const card of cards) {
+      if (card.dataset.removed === '1') {
+        card.hidden = true;
+        continue;
+      }
+      totalActive++;
+      const matchRegion = !selectedRegion || (card.dataset.region || '') === selectedRegion;
+      const matchPlatform = !selectedPlatform || (card.dataset.platforms || '').split('/').map((s) => s.trim()).includes(selectedPlatform);
+      const matchStage = !selectedStage || (card.dataset.releaseStage || '') === selectedStage;
+      const matchHideEmby = !hideEmby || card.dataset.embyInLibrary !== '1';
+      const matchPremiere = !onlyPremiere || card.dataset.premiere === '1';
+      const matchReturning = !onlyReturning || card.dataset.returning === '1';
+      const matchFollowed = !onlyFollowed || card.dataset.followed === '1';
+      const matchHighRated = !onlyHighRated || Number(card.dataset.rating || 0) >= highRatedMin;
+      const matchFullSeason = !onlyFullSeason || card.dataset.fullSeason === '1';
+      let matchMP = true;
+      if (selectedMPFilter === 'aired-lack') {
+        matchMP = Number(card.dataset.mpAiredLack || 0) > 0 || (isEmbyConfigured() && Number(card.dataset.embyAiredLack || 0) > 0);
+      }
+      else if (selectedMPFilter === 'drama') matchMP = card.dataset.kind === 'drama';
+      else if (selectedMPFilter === 'movie') matchMP = card.dataset.kind === 'movie';
+      else if (selectedMPFilter === 'best') matchMP = card.dataset.mpBest === '1';
+      const hay = `${card.dataset.title || ''} ${card.dataset.region || ''} ${card.dataset.platforms || ''} ${card.dataset.genres || ''}`.toLowerCase();
+      const matchQuery = !q || hay.includes(q);
+      const visible = matchRegion && matchPlatform && matchStage && matchHideEmby && matchPremiere && matchReturning && matchFollowed && matchHighRated && matchFullSeason && matchMP && matchQuery;
+      card.hidden = !visible;
+      if (visible) shown++;
+    }
+
+    if (dateGroups.length > 0) {
+      for (const group of dateGroups) {
+        const groupCards = Array.from(group.querySelectorAll('.card'));
+        const visibleInGroup = groupCards.filter((c) => !c.hidden).length;
+        group.hidden = visibleInGroup === 0;
+        const badge = group.querySelector('[data-group-count]');
+        if (badge) badge.textContent = `${visibleInGroup} 部`;
+      }
+      for (const sec of premiereSections) {
+        const anyVisible = Array.from(sec.querySelectorAll('[data-date-group]')).some((g) => !g.hidden);
+        sec.hidden = !anyVisible;
+      }
+    }
+
+    if (filterEmpty) filterEmpty.hidden = shown > 0;
+    if (countBadge) {
+      const origTotal = Number(countBadge.dataset.total || cards.length);
+      countBadge.classList.toggle('is-filtered', filtered);
+      if (filtered || totalActive !== origTotal) {
+        countBadge.textContent = filtered ? `已筛选 · 显示 ${shown} / ${totalActive} 部` : `${totalActive} 部`;
+      } else {
+        countBadge.textContent = defaultCountText;
+      }
+    }
+  };
+
+  searchInput?.addEventListener('input', state.applyFilter);
+  resetBtn?.addEventListener('click', () => {
+    selectedRegion = '';
+    selectedPlatform = '';
+    selectedMPFilter = '';
+    selectedStage = '';
+    hideEmby = false;
+    movieSort = 'date';
+    for (const p of mpFilterPills) {
+      p.setAttribute('aria-pressed', String((p.dataset.mpFilter || '') === ''));
+    }
+    for (const p of stageFilterPills) {
+      p.setAttribute('aria-pressed', String((p.dataset.stageFilter || '') === ''));
+    }
+    onlyPremiere = false;
+    onlyReturning = false;
+    onlyFollowed = false;
+    onlyHighRated = false;
+    onlyFullSeason = false;
+    if (searchInput) searchInput.value = '';
+    if (movieSortSelect) {
+      movieSortSelect.value = 'date';
+      applyMovieSort();
+    }
+    hideEmbyToggle?.setAttribute('aria-pressed', 'false');
+    premiereToggle?.setAttribute('aria-pressed', 'false');
+    returningToggle?.setAttribute('aria-pressed', 'false');
+    followToggle?.setAttribute('aria-pressed', 'false');
+    highRatedToggle?.setAttribute('aria-pressed', 'false');
+    fullSeasonToggle?.setAttribute('aria-pressed', 'false');
+    persistCurrentFilters();
+    renderRegions();
+    renderPlatforms();
+    state.applyFilter();
+  });
+
+  if (selectedRegion || selectedPlatform || selectedStage || hideEmby || onlyPremiere || onlyReturning || onlyFollowed || onlyHighRated || onlyFullSeason) {
+    state.applyFilter();
+  }
+}
+
+// Smooth SPA-like Navigation (Zero-Flicker Main Swap + View Transitions)
+let navController = null;
+const navProgress = document.getElementById('nav-progress');
+let navProgressTimer = null;
+
+function startNavProgress() {
+  if (!navProgress) return;
+  clearTimeout(navProgressTimer);
+  navProgress.classList.remove('is-done');
+  void navProgress.offsetWidth;
+  navProgress.classList.add('is-loading');
+}
+
+function finishNavProgress() {
+  if (!navProgress) return;
+  navProgress.classList.remove('is-loading');
+  navProgress.classList.add('is-done');
+  clearTimeout(navProgressTimer);
+  navProgressTimer = setTimeout(() => {
+    navProgress.classList.remove('is-done');
+  }, 360);
+}
+
+export async function navigateTo(href, push = true) {
+  let targetURL;
+  try {
+    targetURL = new URL(href, location.href);
+  } catch {
+    location.href = href;
+    return;
+  }
+  if (targetURL.origin !== location.origin) {
+    location.href = href;
+    return;
+  }
+
+  const prevPathAndTab = location.search;
+  navController?.abort();
+  const controller = navController = new AbortController();
+  startNavProgress();
+
+  try {
+    const resp = await fetch(targetURL.href, {
+      signal: controller.signal,
+      headers: {'X-Requested-With': 'fetch'},
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const contentType = resp.headers.get('content-type') || '';
+    if (!contentType.includes('text/html')) {
+      location.href = targetURL.href;
+      return;
+    }
+    const html = await resp.text();
+    if (controller.signal.aborted) return;
+
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const nextMain = doc.querySelector('main.page-main');
+    const currMain = document.querySelector('main.page-main');
+    if (!nextMain || !currMain) {
+      location.href = targetURL.href;
+      return;
+    }
+
+    const nextTitle = doc.title;
+    const nextTabHrefs = new Set(
+      Array.from(doc.querySelectorAll('.tabs a[aria-current]')).map((a) => a.getAttribute('href'))
+    );
+    const nextScope = nextMain.dataset.pageScope;
+    const nextAlert = doc.querySelector('[data-svc-alert-retry]');
+
+    const commitSwap = () => {
+      closeAllModals();
+      currMain.replaceWith(nextMain);
+      if (nextTitle) document.title = nextTitle;
+      for (const a of document.querySelectorAll('.tabs a, .mobile-tabbar a')) {
+        if (nextTabHrefs.has(a.getAttribute('href'))) {
+          a.setAttribute('aria-current', 'page');
+        } else {
+          a.removeAttribute('aria-current');
+        }
+      }
+      const currAlert = document.querySelector('[data-svc-alert-retry]');
+      const mastRight = document.querySelector('.mast-right');
+      if (nextAlert && mastRight) {
+        if (currAlert) currAlert.replaceWith(nextAlert);
+        else mastRight.prepend(nextAlert);
+      } else if (currAlert) {
+        currAlert.remove();
+      }
+      window.initPosters?.(nextMain);
+      initPage();
+    };
+
+    if (push && targetURL.href !== location.href) {
+      history.pushState({}, '', targetURL.href);
+    }
+
+    if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(commitSwap);
+    } else {
+      commitSwap();
+    }
+    finishNavProgress();
+    if (nextScope) window.setRefreshScope?.(nextScope);
+    if (targetURL.search !== prevPathAndTab && window.scrollY > 120) {
+      window.scrollTo({top: 0, behavior: 'instant'});
+    }
+  } catch (err) {
+    finishNavProgress();
+    if (err && err.name === 'AbortError') return;
+    location.href = targetURL.href;
+  }
+}
+
+window.juhouNavigate = navigateTo;
+
+document.addEventListener('click', async (e) => {
+  const alertBtn = e.target.closest('[data-svc-alert-retry]');
+  if (alertBtn) {
+    e.preventDefault();
+    if (alertBtn.classList.contains('is-retrying')) return;
+    alertBtn.classList.add('is-retrying');
+    showToast('正在重试同步 MP / Emby…');
+    try {
+      const jobs = [];
+      const main = document.querySelector('main.page-main');
+      if (main?.dataset.mpConfigured === '1') {
+        jobs.push(fetch('/api/mp/sync', {method: 'POST', headers: {'X-Juhou-Action': '1'}}).catch(() => {}));
+      }
+      if (main?.dataset.embyConfigured === '1') {
+        jobs.push(fetch('/api/emby/sync', {method: 'POST', headers: {'X-Juhou-Action': '1'}}).catch(() => {}));
+      }
+      await Promise.all(jobs);
+      showToast('同步请求已完成');
+      await navigateTo(location.href, false);
+    } finally {
+      alertBtn.classList.remove('is-retrying');
+    }
+    return;
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+  const link = e.target.closest('.brand, .tabs a, .mobile-tabbar a, .seg-tabs a, .compact-week a, .today-link, .empty--rich a');
+  if (!link) return;
+  if (link.target && link.target !== '_self') return;
+  const href = link.getAttribute('href');
+  if (!href || href.startsWith('#')) return;
+  e.preventDefault();
+  void navigateTo(link.href, true);
+});
+
+window.addEventListener('popstate', () => {
+  void navigateTo(location.href, false);
+});
+
+
+if (dialog || mpDialog) {
+  document.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    if (e.target.closest('.film-reference, .premiere-times a, .film-platforms a, .film-screenings a')) return;
+    const link = e.target.closest('.card-link');
+    if (!link) return;
+    const card = link.closest('.card');
+    if (!card) return;
+    e.preventDefault();
+    const work = workFromCard(card);
+    if (work.mpSubscribed) {
+      void actions.openMPModalWithWork(work, card);
+    } else {
+      actions.openModalWithWork(work, card);
+    }
+  });
+}
+
+// Back-to-top floating button
+const backToTopBtn = document.getElementById('back-to-top');
+if (backToTopBtn) {
+  let topTicking = false;
+  const syncBackToTop = () => {
+    topTicking = false;
+    backToTopBtn.hidden = window.scrollY < 420;
+  };
+  window.addEventListener('scroll', () => {
+    if (!topTicking) {
+      topTicking = true;
+      requestAnimationFrame(syncBackToTop);
+    }
+  }, {passive: true});
+  backToTopBtn.addEventListener('click', () => {
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  });
+  syncBackToTop();
+}
+
+// Mobile horizontal swipe between days
+let touchStartX = 0;
+let touchStartY = 0;
+let touchEligible = false;
+
+document.addEventListener('touchstart', (e) => {
+  if (hasOpenModal() || e.touches.length !== 1) {
+    touchEligible = false;
+    return;
+  }
+  if (e.target.closest('.facet-pills, dialog, input, button')) {
+    touchEligible = false;
+    return;
+  }
+  touchStartX = e.touches[0].clientX;
+  touchStartY = e.touches[0].clientY;
+  touchEligible = true;
+}, {passive: true});
+
+document.addEventListener('touchend', (e) => {
+  if (!touchEligible || !e.changedTouches.length) return;
+  touchEligible = false;
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  const dy = e.changedTouches[0].clientY - touchStartY;
+  if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+  const strip = Array.from(document.querySelectorAll('.calendar-strip a'));
+  const idx = strip.findIndex((a) => a.getAttribute('aria-current') === 'date');
+  if (idx < 0) return;
+  const dir = dx < 0 ? 1 : -1;
+  const next = strip[idx + dir];
+  if (next) {
+    void navigateTo(next.href, true);
+  } else {
+    const edge = document.querySelector(dir > 0 ? '[data-next-week]' : '[data-prev-week]');
+    if (edge) void navigateTo(edge.href, true);
+  }
+}, {passive: true});
+

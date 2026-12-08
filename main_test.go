@@ -437,3 +437,63 @@ func TestFollowingViewSearchAndManifestAndOptionalTasks(t *testing.T) {
 		t.Fatalf("unexpected manifest output: %d %s", mw.Code, mw.Body.String())
 	}
 }
+
+func TestPWAServiceWorkerAndJSModules(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	clock := func() time.Time { return time.Date(2026, 4, 15, 10, 0, 0, 0, time.FixedZone("CST", 8*3600)) }
+	h := handler(db, clock, refreshTasks{})
+
+	// 1. Service Worker route & version injection
+	sw := httptest.NewRecorder()
+	h.ServeHTTP(sw, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	if sw.Code != http.StatusOK {
+		t.Fatalf("/sw.js returned %d", sw.Code)
+	}
+	if ct := sw.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+		t.Fatalf("/sw.js unexpected content-type: %q", ct)
+	}
+	if cc := sw.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Fatalf("/sw.js unexpected cache-control: %q", cc)
+	}
+	if scope := sw.Header().Get("Service-Worker-Allowed"); scope != "/" {
+		t.Fatalf("/sw.js unexpected Service-Worker-Allowed: %q", scope)
+	}
+	if strings.Contains(sw.Body.String(), "__JUHOU_SW_VERSION__") {
+		t.Fatal("/sw.js did not inject bundle version hash")
+	}
+	if !isPublicAuthPath("/sw.js") {
+		t.Fatal("/sw.js should be public in auth allowlist")
+	}
+
+	// 2. ES modules under /js/
+	jsReq := httptest.NewRecorder()
+	h.ServeHTTP(jsReq, httptest.NewRequest(http.MethodGet, "/js/utils.js?v=test", nil))
+	if jsReq.Code != http.StatusOK || !strings.Contains(jsReq.Body.String(), "export function showToast") {
+		t.Fatalf("/js/utils.js unexpected response: code=%d", jsReq.Code)
+	}
+	if cc := jsReq.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Fatalf("/js/utils.js?v=test expected immutable cache header, got %q", cc)
+	}
+
+	// Non-JS paths under /js/ should 404
+	badReq := httptest.NewRecorder()
+	h.ServeHTTP(badReq, httptest.NewRequest(http.MethodGet, "/js/", nil))
+	if badReq.Code != http.StatusNotFound {
+		t.Fatalf("/js/ directory listing should return 404, got %d", badReq.Code)
+	}
+
+	// 3. Home HTML renders importmap and type="module" app.js
+	homeReq := httptest.NewRecorder()
+	h.ServeHTTP(homeReq, httptest.NewRequest(http.MethodGet, "/", nil))
+	homeBody := homeReq.Body.String()
+	for _, want := range []string{`<script type="importmap">`, `"/js/pwa.js": "/js/pwa.js?v=`, `<script type="module" src="/app.js?v=`} {
+		if !strings.Contains(homeBody, want) {
+			t.Errorf("home HTML missing %q", want)
+		}
+	}
+}

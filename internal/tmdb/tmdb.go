@@ -56,16 +56,18 @@ type cached struct {
 }
 
 type MultiResult struct {
-	ID            int64
-	MediaType     string
-	Title         string
-	OriginalTitle string
-	ReleaseDate   string
-	PosterPath    string
-	Overview      string
-	VoteAverage   float64
-	Popularity    float64
-	OriginCountry []string
+	ID                 int64
+	MediaType          string
+	Title              string
+	OriginalTitle      string
+	ReleaseDate        string
+	PosterPath         string
+	Overview           string
+	VoteAverage        float64
+	Popularity         float64
+	OriginCountry      []string
+	KnownForDepartment string
+	KnownFor           []string
 }
 
 type cachedMulti struct {
@@ -250,19 +252,26 @@ func (c *Client) SearchMulti(ctx context.Context, query string) ([]MultiResult, 
 
 	var payload struct {
 		Results []struct {
-			ID            int64    `json:"id"`
-			MediaType     string   `json:"media_type"`
-			Title         string   `json:"title"`
-			Name          string   `json:"name"`
-			OriginalTitle string   `json:"original_title"`
-			OriginalName  string   `json:"original_name"`
-			ReleaseDate   string   `json:"release_date"`
-			FirstAirDate  string   `json:"first_air_date"`
-			PosterPath    string   `json:"poster_path"`
-			Overview      string   `json:"overview"`
-			VoteAverage   float64  `json:"vote_average"`
-			Popularity    float64  `json:"popularity"`
-			OriginCountry []string `json:"origin_country"`
+			ID                 int64    `json:"id"`
+			MediaType          string   `json:"media_type"`
+			Title              string   `json:"title"`
+			Name               string   `json:"name"`
+			OriginalTitle      string   `json:"original_title"`
+			OriginalName       string   `json:"original_name"`
+			ReleaseDate        string   `json:"release_date"`
+			FirstAirDate       string   `json:"first_air_date"`
+			PosterPath         string   `json:"poster_path"`
+			ProfilePath        string   `json:"profile_path"`
+			Overview           string   `json:"overview"`
+			VoteAverage        float64  `json:"vote_average"`
+			Popularity         float64  `json:"popularity"`
+			OriginCountry      []string `json:"origin_country"`
+			KnownForDepartment string   `json:"known_for_department"`
+			KnownFor           []struct {
+				Title        string `json:"title"`
+				Name         string `json:"name"`
+				OriginalName string `json:"original_name"`
+			} `json:"known_for"`
 		} `json:"results"`
 	}
 	params := url.Values{"query": {q}, "language": {"zh-CN"}, "include_adult": {"false"}, "page": {"1"}}
@@ -271,7 +280,7 @@ func (c *Client) SearchMulti(ctx context.Context, query string) ([]MultiResult, 
 	}
 	out := make([]MultiResult, 0, len(payload.Results))
 	for _, row := range payload.Results {
-		if row.ID < 1 || (row.MediaType != "movie" && row.MediaType != "tv") {
+		if row.ID < 1 || (row.MediaType != "movie" && row.MediaType != "tv" && row.MediaType != "person") {
 			continue
 		}
 		title := strings.TrimSpace(row.Title)
@@ -292,17 +301,41 @@ func (c *Client) SearchMulti(ctx context.Context, query string) ([]MultiResult, 
 		if rel == "" {
 			rel = strings.TrimSpace(row.FirstAirDate)
 		}
+		posterPath := strings.TrimSpace(row.PosterPath)
+		if row.MediaType == "person" && posterPath == "" {
+			posterPath = strings.TrimSpace(row.ProfilePath)
+		}
+		var knownFor []string
+		if row.MediaType == "person" {
+			for _, kf := range row.KnownFor {
+				kt := strings.TrimSpace(kf.Title)
+				if kt == "" {
+					kt = strings.TrimSpace(kf.Name)
+				}
+				if kt == "" {
+					kt = strings.TrimSpace(kf.OriginalName)
+				}
+				if kt != "" {
+					knownFor = append(knownFor, kt)
+					if len(knownFor) >= 3 {
+						break
+					}
+				}
+			}
+		}
 		out = append(out, MultiResult{
-			ID:            row.ID,
-			MediaType:     row.MediaType,
-			Title:         title,
-			OriginalTitle: orig,
-			ReleaseDate:   rel,
-			PosterPath:    strings.TrimSpace(row.PosterPath),
-			Overview:      strings.TrimSpace(row.Overview),
-			VoteAverage:   row.VoteAverage,
-			Popularity:    row.Popularity,
-			OriginCountry: row.OriginCountry,
+			ID:                 row.ID,
+			MediaType:          row.MediaType,
+			Title:              title,
+			OriginalTitle:      orig,
+			ReleaseDate:        rel,
+			PosterPath:         posterPath,
+			Overview:           strings.TrimSpace(row.Overview),
+			VoteAverage:        row.VoteAverage,
+			Popularity:         row.Popularity,
+			OriginCountry:      row.OriginCountry,
+			KnownForDepartment: strings.TrimSpace(row.KnownForDepartment),
+			KnownFor:           knownFor,
 		})
 		if len(out) >= 12 {
 			break

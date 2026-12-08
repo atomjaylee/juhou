@@ -298,8 +298,17 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 		}
 		var matches []candidate
 		seen := map[string]bool{}
-		seenTMDB := map[string]int{} // "movie:123" or "drama:123" -> index in matches
+		seenTMDB := map[string]int{} // "movie:123", "drama:123", or "person:123" -> index in matches
 		seenTitle := map[string]bool{}
+		type localPersonHit struct {
+			id     int64
+			name   string
+			avatar string
+			works  []string
+			seenW  map[string]bool
+			score  int
+		}
+		localPeople := map[int64]*localPersonHit{}
 
 		recordMatch := func(cand candidate) {
 			idx := len(matches)
@@ -330,6 +339,47 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 				return
 			}
 			seen[c.WorkKey] = true
+			if q != "" && pq.directID == 0 {
+				for _, m := range c.detailCast() {
+					if m.PersonID < 1 || strings.TrimSpace(m.Name) == "" {
+						continue
+					}
+					nameLower := strings.ToLower(strings.TrimSpace(m.Name))
+					pScore := 0
+					switch {
+					case nameLower == q:
+						pScore = 110
+					case strings.HasPrefix(nameLower, q):
+						pScore = 92
+					case strings.Contains(nameLower, q):
+						pScore = 64
+					default:
+						continue
+					}
+					entry := localPeople[m.PersonID]
+					if entry == nil {
+						entry = &localPersonHit{
+							id:     m.PersonID,
+							name:   strings.TrimSpace(m.Name),
+							avatar: m.Avatar,
+							seenW:  map[string]bool{},
+							score:  pScore,
+						}
+						localPeople[m.PersonID] = entry
+					} else {
+						if pScore > entry.score {
+							entry.score = pScore
+						}
+						if entry.avatar == "" && m.Avatar != "" {
+							entry.avatar = m.Avatar
+						}
+					}
+					if c.Title != "" && !entry.seenW[c.Title] && len(entry.works) < 3 {
+						entry.seenW[c.Title] = true
+						entry.works = append(entry.works, c.Title)
+					}
+				}
+			}
 			sr := cardToSearchResult(c, bucket, prefs)
 			score := 0
 			if pq.directID > 0 {
@@ -511,6 +561,28 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 			}
 		}
 
+		// Record local cast member matches from current schedule/catalog.
+		for _, p := range localPeople {
+			info := ""
+			if len(p.works) > 0 {
+				info = "近期参演：" + strings.Join(p.works, "、")
+			}
+			sr := searchResult{
+				Key:       fmt.Sprintf("person:%d", p.id),
+				Source:    "schedule",
+				Kind:      "person",
+				TMDBID:    p.id,
+				Title:     p.name,
+				Thumb:     p.avatar,
+				Poster:    p.avatar,
+				Region:    "演员",
+				Info:      info,
+				TMDB:      fmt.Sprintf("https://www.themoviedb.org/person/%d", p.id),
+				NextLabel: "演员",
+			}
+			recordMatch(candidate{res: sr, score: p.score, popularity: float64(len(p.works))})
+		}
+
 		// Optional TMDB online multi-search or direct ID lookup.
 		tmdbEnabled := tmdbClient != nil && tmdbClient.HasToken()
 		if wantTMDB && tmdbEnabled && (pq.directID > 0 || len([]rune(rawQ)) >= 2) {
@@ -533,6 +605,62 @@ func searchHandler(db *sql.DB, now func() time.Time, mp *mpManager, em *embyMana
 			cancel()
 			if terr == nil {
 				for _, hit := range tmdbHits {
+					if hit.MediaType == "person" {
+						profile := ""
+						if hit.PosterPath != "" {
+							profile = "https://image.tmdb.org/t/p/w342" + hit.PosterPath
+						}
+						dept := "演员"
+						switch hit.KnownForDepartment {
+						case "Directing":
+							dept = "导演"
+						case "Writing":
+							dept = "编剧"
+						case "Production":
+							dept = "制片"
+						case "", "Acting":
+							dept = "演员"
+						default:
+							dept = "影人"
+						}
+						info := ""
+						if len(hit.KnownFor) > 0 {
+							info = "代表作：" + strings.Join(hit.KnownFor, "、")
+						}
+						tmdbKey := "person:" + strconv.FormatInt(hit.ID, 10)
+						if existIdx, ok := seenTMDB[tmdbKey]; ok {
+							ex := &matches[existIdx].res
+							if ex.Thumb == "" && profile != "" {
+								ex.Thumb = posterProxyURL(profile, true)
+								ex.Poster = posterProxyURL(profile, false)
+							}
+							if info != "" && ex.Info == "" {
+								ex.Info = info
+							}
+							continue
+						}
+						sr := searchResult{
+							Key:       fmt.Sprintf("tmdb:person:%d", hit.ID),
+							Source:    "tmdb",
+							Kind:      "person",
+							TMDBID:    hit.ID,
+							Title:     hit.Title,
+							Thumb:     posterProxyURL(profile, true),
+							Poster:    posterProxyURL(profile, false),
+							Region:    dept,
+							Info:      info,
+							TMDB:      fmt.Sprintf("https://www.themoviedb.org/person/%d", hit.ID),
+							NextLabel: dept,
+						}
+						score := 44
+						if strings.EqualFold(hit.Title, rawQ) || strings.EqualFold(hit.OriginalTitle, rawQ) {
+							score = 72
+						} else if strings.HasPrefix(strings.ToLower(hit.Title), q) || strings.HasPrefix(strings.ToLower(hit.OriginalTitle), q) {
+							score = 58
+						}
+						recordMatch(candidate{res: sr, score: score, popularity: hit.Popularity})
+						continue
+					}
 					isMovie := hit.MediaType == "movie"
 					kind := "drama"
 					if isMovie {

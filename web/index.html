@@ -20,9 +20,30 @@
   <link rel="stylesheet" href="{{asset "/style.css"}}">
   <link rel="stylesheet" href="{{asset "/showtime.css"}}">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="{{asset "/favicon.ico"}}">
+  <script type="importmap">
+  {
+    "imports": {
+      "/js/state.js": "{{asset "/js/state.js"}}",
+      "/js/utils.js": "{{asset "/js/utils.js"}}",
+      "/js/schedule.js": "{{asset "/js/schedule.js"}}",
+      "/js/mp-sites.js": "{{asset "/js/mp-sites.js"}}",
+      "/js/mp-ep-search.js": "{{asset "/js/mp-ep-search.js"}}",
+      "/js/mp-presub.js": "{{asset "/js/mp-presub.js"}}",
+      "/js/mp-workbench.js": "{{asset "/js/mp-workbench.js"}}",
+      "/js/detail-modal.js": "{{asset "/js/detail-modal.js"}}",
+      "/js/settings.js": "{{asset "/js/settings.js"}}",
+      "/js/cmd-palette.js": "{{asset "/js/cmd-palette.js"}}",
+      "/js/page.js": "{{asset "/js/page.js"}}",
+      "/js/lists.js": "{{asset "/js/lists.js"}}",
+      "/js/emby-banners.js": "{{asset "/js/emby-banners.js"}}",
+      "/js/emby-ribbons.js": "{{asset "/js/emby-ribbons.js"}}",
+      "/js/pwa.js": "{{asset "/js/pwa.js"}}"
+    }
+  }
+  </script>
   <script defer src="{{asset "/posters.js"}}"></script>
   <script defer src="{{asset "/refresh.js"}}"></script>
-  <script defer src="{{asset "/app.js"}}"></script>
+  <script type="module" src="{{asset "/app.js"}}"></script>
 </head>
 <body class="showtime">
   <div class="nav-progress" id="nav-progress" aria-hidden="true"></div>
@@ -64,7 +85,7 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="theater-title">院线热映</h1><span class="day-count" data-total="{{len .Showing}}">{{len .Showing}} 部 · 北京今日排片</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater" aria-current="page">院线热映</a></nav>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater" aria-current="page">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
         </div>
         {{if .Showing}}
         <div class="page-head-right">
@@ -79,15 +100,70 @@
       <p class="film-calendar-note">正在国内院线公映的热门影片，通常暂无高清资源；点击卡片可提前加入 MoviePilot 订阅，出高清后自动下载。</p>
       {{if .Showing}}<ul class="grid film-grid" data-filterable-grid>{{range .Showing}}{{template "film-card" .}}{{end}}</ul><p class="empty filter-empty" hidden>没有匹配筛选条件的影片。</p>{{else}}<p class="empty">暂未核实到今日公映场次。</p>{{end}}
     </section>
+    {{else if .MovieLists}}
+    <section class="film-list lists-page" data-lists-page aria-labelledby="movie-lists-title">
+      <div class="page-head">
+        <div class="page-head-left">
+          <div class="section-heading"><h1 id="movie-lists-title">榜单与系列</h1><span class="day-count" id="lists-count-badge">片库收藏进度</span></div>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists" aria-current="page">榜单与系列</a></nav>
+        </div>
+        {{if .EmbyConfigured}}
+        <div class="page-head-right">
+          <button class="btn btn--sm" type="button" data-open-ribbon-studio>原盘横标</button>
+          <button class="btn btn--sm" type="button" data-open-banner-studio>封面工坊</button>
+          <button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>
+        </div>
+        {{end}}
+      </div>
+      <div class="lists-hero" id="lists-hero">
+        <div class="lists-hero-main">
+          <div class="lists-mode-tabs" role="tablist" aria-label="榜单与系列切换">
+            <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="collections" aria-selected="true">系列电影</button>
+            <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="douban" aria-selected="false">豆瓣 Top 250</button>
+            <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="tmdb_top" aria-selected="false">TMDB 高分榜</button>
+          </div>
+          <p class="lists-hero-desc" id="lists-hero-desc">经典系列电影合集，支持全库搜索并实时核对 Emby 片库收集进度。</p>
+        </div>
+        <div class="lists-progress-meter" id="lists-progress-meter" hidden>
+          <div class="lists-ring" aria-hidden="true">
+            <svg viewBox="0 0 44 44">
+              <circle class="lists-ring-track" cx="22" cy="22" r="18"></circle>
+              <circle class="lists-ring-fill" id="lists-ring-fill" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1"></circle>
+            </svg>
+            <span class="lists-ring-pct" id="lists-ring-pct">0%</span>
+          </div>
+          <div class="lists-meter-text">
+            <strong id="lists-meter-title">Emby 已收 0 / 0</strong>
+            <span id="lists-meter-sub">片库收集进度</span>
+          </div>
+        </div>
+      </div>
+      <div class="lists-toolbar" id="lists-toolbar">
+        <div class="facet-pills lists-status-pills" role="group" aria-label="入库状态筛选">
+          <button class="facet-pill" type="button" data-lists-filter="all" aria-pressed="true">全部</button>
+          <button class="facet-pill" type="button" data-lists-filter="library" aria-pressed="false" hidden>我的片库</button>
+          <button class="facet-pill" type="button" data-lists-filter="missing" aria-pressed="false">只看未收齐</button>
+          <button class="facet-pill" type="button" data-lists-filter="inlib" aria-pressed="false">已入库</button>
+          <button class="facet-pill" type="button" data-lists-filter="sub" aria-pressed="false">订阅中</button>
+        </div>
+        <label class="search-input lists-search-box">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="lists-search-input" placeholder="搜任意系列（如 黄飞鸿、驯龙高手、漫威）…" autocomplete="off">
+        </label>
+      </div>
+      <div class="lists-stage" id="lists-stage" aria-live="polite"></div>
+    </section>
     {{else if .MovieRadar}}
     <section class="film-list" aria-labelledby="movie-radar-title">
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="movie-radar-title">高清上新</h1><span class="day-count" data-total="{{len .MovieRadarCards}}">{{len .MovieRadarCards}} 部 · 近 30 天</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies" aria-current="page">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a></nav>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies" aria-current="page">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
         </div>
         {{if .EmbyConfigured}}
         <div class="page-head-right">
+          <button class="btn btn--sm" type="button" data-open-ribbon-studio>原盘横标</button>
+          <button class="btn btn--sm" type="button" data-open-banner-studio>封面工坊</button>
           <button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>
         </div>
         {{end}}
@@ -129,10 +205,12 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="movie-trending-title">本周热门</h1><span class="day-count" data-total="{{len .MovieRadarCards}}">{{len .MovieRadarCards}} 部 · TMDB 周榜</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending" aria-current="page">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a></nav>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending" aria-current="page">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
         </div>
         {{if .EmbyConfigured}}
         <div class="page-head-right">
+          <button class="btn btn--sm" type="button" data-open-ribbon-studio>原盘横标</button>
+          <button class="btn btn--sm" type="button" data-open-banner-studio>封面工坊</button>
           <button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>
         </div>
         {{end}}
@@ -182,7 +260,7 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="scheduled-title">{{$calendar.Selected.Label}} · 流媒体档期</h1><span class="day-count" data-total="{{len $calendar.Selected.Cards}}">{{len $calendar.Selected.Cards}} 部已记录</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a></nav>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
         </div>
         <div class="page-head-right">
           {{template "week-picker" $calendar}}
@@ -387,7 +465,7 @@
             <div class="mp-form-actions">
               <button class="btn btn--sm" type="button" id="emby-test-btn" aria-label="测试 Emby 连接">测试</button>
               <button class="btn btn--primary btn--sm" type="submit" id="emby-save-btn" title="保存并同步">保存</button>
-              {{if .EmbyConfigured}}<button class="mp-disconnect-btn" type="button" id="emby-disconnect-btn" aria-label="断开 Emby 连接">断开</button>{{end}}
+              {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-open-ribbon-studio>原盘海报横标</button><button class="btn btn--sm" type="button" data-open-banner-studio>媒体库封面工坊</button><button class="mp-disconnect-btn" type="button" id="emby-disconnect-btn" aria-label="断开 Emby 连接">断开</button>{{end}}
             </div>
             <p class="mp-setup-feedback" id="emby-setup-feedback" hidden></p>
           </form>
@@ -557,6 +635,7 @@
           <ul class="dialog-cast" id="modal-cast" aria-label="主演名单" tabindex="0" hidden></ul>
         </header>
         <div class="dialog-content" id="modal-content">
+          <button class="modal-collection-banner" type="button" id="modal-collection-banner" hidden></button>
           <p class="dialog-overview" id="modal-overview" hidden></p>
           <div class="dialog-schedule" id="modal-schedule" hidden></div>
           <div class="dialog-extra" id="modal-extra" hidden></div>
@@ -590,6 +669,216 @@
       </div>
     </div>
     <button class="actor-modal-close" type="button" id="actor-modal-close" aria-label="关闭演员详情" autofocus>{{template "close-icon"}}</button>
+  </dialog>
+  <dialog class="collection-dialog" id="collection-modal" aria-labelledby="col-modal-title">
+    <div class="collection-dialog-sheet">
+      <header class="col-hero" id="col-hero">
+        <div class="col-hero-backdrop" id="col-hero-backdrop" aria-hidden="true"></div>
+        <div class="col-hero-inner">
+          <div class="col-hero-poster" id="col-hero-poster"></div>
+          <div class="col-hero-info">
+            <div class="col-hero-title-row">
+              <h2 id="col-modal-title" tabindex="-1">系列详情</h2>
+              <span class="col-hero-years" id="col-hero-years" hidden></span>
+            </div>
+            <p class="col-hero-overview" id="col-hero-overview" hidden></p>
+            <div class="col-hero-stats" id="col-hero-stats"></div>
+          </div>
+        </div>
+        <button class="actor-modal-close col-modal-close" type="button" id="col-modal-close" aria-label="关闭系列详情">{{template "close-icon"}}</button>
+      </header>
+      <div class="col-toolbar" id="col-toolbar">
+        <div class="col-toolbar-left">
+          <label class="col-missing-switch" id="col-missing-switch" hidden>
+            <input type="checkbox" role="switch" id="col-missing-only">
+            <span>只看未入库</span>
+          </label>
+          <select class="movie-sort-select col-sort-select" id="col-sort-select" aria-label="系列排序">
+            <option value="date_asc">上映时间 · 从早到晚</option>
+            <option value="date_desc">上映时间 · 从晚到早</option>
+            <option value="rating_desc">评分 · 从高到低</option>
+          </select>
+        </div>
+        <div class="col-toolbar-right">
+          <button class="btn btn--primary btn--sm" type="button" id="col-sub-missing-btn" hidden>一键订阅缺失</button>
+        </div>
+      </div>
+      <div class="col-body" id="col-body">
+        <div class="col-parts-grid" id="col-parts-grid"></div>
+        <p class="empty" id="col-empty" hidden>当前筛选下没有影片。</p>
+      </div>
+    </div>
+    <div class="toast dialog-toast" id="col-modal-toast" role="status" aria-live="polite" hidden></div>
+  </dialog>
+  <dialog class="banner-studio-dialog" id="banner-studio-modal" aria-labelledby="bs-modal-title">
+    <div class="bs-sheet">
+      <header class="bs-header">
+        <div class="bs-header-top">
+          <div class="bs-title-group">
+            <h2 id="bs-modal-title" tabindex="-1">Emby 媒体库封面工坊</h2>
+            <span class="bs-subtitle">1920×1080 高清实时生成 · 一键直传 Emby</span>
+          </div>
+          <button class="mp-modal-close bs-close" type="button" id="bs-close" aria-label="关闭封面工坊">{{template "close-icon"}}</button>
+        </div>
+        <div class="bs-lib-tabs" id="bs-lib-tabs" role="tablist" aria-label="选择 Emby 媒体库"></div>
+      </header>
+      <div class="bs-body">
+        <div class="bs-preview-col">
+          <div class="bs-canvas-stage">
+            <canvas class="bs-canvas" id="bs-canvas" width="1920" height="1080"></canvas>
+            <img class="bs-current-compare" id="bs-current-compare" alt="当前 Emby 封面" hidden>
+            <span class="bs-compare-badge" id="bs-compare-badge" hidden>当前 Emby 封面</span>
+          </div>
+          <div class="bs-preview-actions">
+            <div class="bs-preview-actions-left">
+              <button class="btn btn--sm" type="button" id="bs-shuffle-btn">随机换海报</button>
+              <button class="btn btn--sm" type="button" id="bs-compare-btn" hidden>按住对比原图</button>
+              <button class="btn btn--sm" type="button" id="bs-download-btn">下载 PNG</button>
+            </div>
+            <div class="bs-preview-actions-right">
+              <button class="btn btn--sm" type="button" id="bs-restore-btn" hidden>还原原封面</button>
+              <button class="btn btn--primary btn--sm" type="button" id="bs-apply-btn">应用到 Emby</button>
+            </div>
+          </div>
+        </div>
+        <div class="bs-controls-col">
+          <section class="bs-section">
+            <h3 class="bs-sec-title">标题字体 <small>内置像素 / 得意黑 + 精选海报体</small></h3>
+            <div class="bs-font-grid" id="bs-font-grid" role="radiogroup" aria-label="选择标题字体"></div>
+          </section>
+          <section class="bs-section">
+            <h3 class="bs-sec-title">磨砂色调</h3>
+            <div class="bs-palette-row" id="bs-palette-row" role="radiogroup" aria-label="选择磨砂色调"></div>
+          </section>
+          <section class="bs-section">
+            <h3 class="bs-sec-title">标题文案</h3>
+            <div class="bs-fields">
+              <label class="mp-field">
+                <span>主标题</span>
+                <input type="text" id="bs-title-input" maxlength="20" placeholder="如：港台电影">
+              </label>
+              <label class="mp-field">
+                <span>英文副标</span>
+                <input type="text" id="bs-sub-input" maxlength="28" placeholder="如：MOVIES">
+              </label>
+            </div>
+          </section>
+          <section class="bs-section">
+            <h3 class="bs-sec-title">构图微调</h3>
+            <div class="bs-sliders">
+              <label class="bs-slider-row">
+                <span>海报左右位置</span>
+                <input type="range" id="bs-pos-x" min="0" max="100" value="58">
+              </label>
+              <label class="bs-slider-row">
+                <span>海报上下位置</span>
+                <input type="range" id="bs-pos-y" min="0" max="100" value="22">
+              </label>
+              <label class="bs-slider-row">
+                <span>磨砂压暗浓度</span>
+                <input type="range" id="bs-tint" min="10" max="70" value="28">
+              </label>
+              <label class="bs-slider-row">
+                <span>主标题字号</span>
+                <input type="range" id="bs-font-scale" min="75" max="125" value="100">
+              </label>
+            </div>
+          </section>
+          <section class="bs-section">
+            <div class="bs-sec-head">
+              <h3 class="bs-sec-title">选择海报 <small id="bs-poster-count">单选 1 张</small></h3>
+              <button class="mp-inline-edit-btn" type="button" id="bs-reload-posters">换一批</button>
+            </div>
+            <div class="bs-poster-picker" id="bs-poster-picker"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div class="toast dialog-toast" id="bs-toast" role="status" aria-live="polite" hidden></div>
+  </dialog>
+  <dialog class="ribbon-studio-dialog" id="ribbon-studio-modal" aria-labelledby="rs-modal-title">
+    <div class="rs-sheet">
+      <header class="rs-header">
+        <div class="rs-header-top">
+          <div class="bs-title-group">
+            <h2 id="rs-modal-title" tabindex="-1">原盘海报横标</h2>
+            <span class="bs-subtitle">自动识别 4K ULTRA HD / Blu-ray Disc 顶部横标 · 备份原图可随时还原</span>
+          </div>
+          <button class="mp-modal-close bs-close" type="button" id="rs-close" aria-label="关闭原盘横标">{{template "close-icon"}}</button>
+        </div>
+        <div class="rs-toolbar" id="rs-toolbar">
+          <div class="rs-toolbar-left">
+            <span class="rs-lib-pill" id="rs-lib-pill">原盘</span>
+            <div class="rs-filter-tabs" id="rs-filter-tabs" role="tablist" aria-label="筛选打标状态">
+              <button class="rs-filter-tab" type="button" data-rs-filter="all" aria-selected="true">全部</button>
+              <button class="rs-filter-tab" type="button" data-rs-filter="untagged" aria-selected="false" id="rs-tab-untagged">未打标</button>
+              <button class="rs-filter-tab" type="button" data-rs-filter="tagged" aria-selected="false">已打标</button>
+            </div>
+            <span class="rs-stats" id="rs-stats"></span>
+          </div>
+          <div class="rs-toolbar-right">
+            <button class="btn btn--sm" type="button" id="rs-scan-all-btn">全库扫描补全</button>
+            <button class="btn btn--primary btn--sm" type="button" id="rs-apply-page-btn">打标本页未打标</button>
+          </div>
+        </div>
+        <div class="rs-job-bar" id="rs-job-bar" hidden>
+          <div class="rs-job-head">
+            <span id="rs-job-text">正在扫描…</span>
+            <span id="rs-job-pct">0%</span>
+          </div>
+          <div class="rs-job-track"><div class="rs-job-fill" id="rs-job-fill" style="width:0%"></div></div>
+        </div>
+      </header>
+      <div class="rs-body" id="rs-body">
+        <div class="rs-preview-view" id="rs-preview-view" hidden>
+          <div class="rs-preview-head">
+            <div class="rs-preview-meta">
+              <div class="rs-preview-title-row">
+                <h3 id="rs-preview-title"></h3>
+                <span class="rs-preview-status" id="rs-preview-status"></span>
+              </div>
+              <p id="rs-preview-file"></p>
+            </div>
+            <div class="rs-preview-nav">
+              <button class="btn btn--sm" type="button" id="rs-preview-prev" title="上一部 (←)">‹ 上一部</button>
+              <button class="btn btn--sm" type="button" id="rs-preview-next" title="下一部 (→)">下一部 ›</button>
+              <button class="btn btn--sm" type="button" id="rs-preview-back">返回列表</button>
+            </div>
+          </div>
+          <div class="rs-preview-stage">
+            <figure class="rs-preview-figure">
+              <figcaption>当前 Emby 海报</figcaption>
+              <div class="rs-preview-frame"><img id="rs-preview-orig" alt="当前海报"></div>
+            </figure>
+            <span class="rs-preview-arrow" aria-hidden="true">→</span>
+            <figure class="rs-preview-figure">
+              <figcaption>打标后效果预览</figcaption>
+              <div class="rs-preview-frame rs-preview-frame--after"><canvas id="rs-preview-canvas" width="600" height="900"></canvas></div>
+            </figure>
+          </div>
+          <div class="rs-preview-foot">
+            <div class="rs-preview-kinds" role="radiogroup" aria-label="选择横标样式">
+              <button class="rs-preview-kind-btn" type="button" data-rs-preview-kind="4k" aria-pressed="true"><span class="rs-dot rs-dot--4k" aria-hidden="true"></span>4K ULTRA HD</button>
+              <button class="rs-preview-kind-btn" type="button" data-rs-preview-kind="bluray" aria-pressed="false"><span class="rs-dot rs-dot--bluray" aria-hidden="true"></span>Blu-ray Disc</button>
+            </div>
+            <div class="rs-preview-actions">
+              <span class="rs-preview-feedback" id="rs-preview-feedback" role="status" aria-live="polite" hidden></span>
+              <button class="btn btn--sm" type="button" id="rs-preview-restore" hidden>还原原海报</button>
+              <button class="btn btn--primary btn--sm" type="button" id="rs-preview-confirm">确认上传到 Emby</button>
+            </div>
+          </div>
+        </div>
+        <div class="rs-grid" id="rs-grid"></div>
+      </div>
+      <footer class="rs-footer" id="rs-footer">
+        <span class="rs-page-info" id="rs-page-info">第 1 页</span>
+        <div class="rs-pager">
+          <button class="btn btn--sm" type="button" id="rs-prev-btn" disabled>上一页</button>
+          <button class="btn btn--sm" type="button" id="rs-next-btn" disabled>下一页</button>
+        </div>
+      </footer>
+    </div>
+    <div class="toast dialog-toast" id="rs-toast" role="status" aria-live="polite" hidden></div>
   </dialog>
   <dialog class="mp-dialog" id="mp-detail-modal" aria-labelledby="mp-modal-title">
     <div class="mp-dialog-sheet">
@@ -737,13 +1026,14 @@
   <dialog class="cmd-dialog" id="cmd-modal" aria-label="全局搜索">
     <div class="cmd-head">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" id="cmd-input" placeholder="搜片名、片名+年份，或粘贴 TMDB 链接…" autocomplete="off">
+      <input type="search" id="cmd-input" placeholder="搜片名、演员、片名+年份，或粘贴 TMDB 链接…" autocomplete="off">
       <kbd aria-hidden="true">Esc</kbd>
     </div>
     <div class="cmd-filter-bar" id="cmd-filter-bar" role="group" aria-label="筛选搜索范围">
       <button class="cmd-filter-pill" type="button" data-cmd-scope="all" aria-pressed="true">全部</button>
       <button class="cmd-filter-pill" type="button" data-cmd-scope="movie" aria-pressed="false">电影</button>
       <button class="cmd-filter-pill" type="button" data-cmd-scope="drama" aria-pressed="false">剧集</button>
+      <button class="cmd-filter-pill" type="button" data-cmd-scope="person" aria-pressed="false">演员</button>
       <button class="cmd-filter-pill" type="button" data-cmd-scope="emby" aria-pressed="false" title="Emby 已入库">已入库</button>
     </div>
     <div class="cmd-history-bar" id="cmd-history" hidden></div>
@@ -991,4 +1281,4 @@
   {{end}}
 </li>
 {{end}}
-{{define "close-icon"}}<svg viewBox="0 0 16 16" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.75 3.75l8.5 8.5M12.25 3.75l-8.5 8.5"/></svg>{{end}}
+{{define "close-icon"}}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>{{end}}

@@ -308,6 +308,8 @@ func TestTitleFallbackDetailStatusAndUpdate(t *testing.T) {
 
 	subState := "R"
 	subRes := "4K"
+	subSites := `[1]`
+	var gotPutBody string
 	mpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/v1/subscribe/" && r.Method == http.MethodGet:
@@ -321,10 +323,24 @@ func TestTitleFallbackDetailStatusAndUpdate(t *testing.T) {
 				"lack_episode": 19,
 				"state": "` + subState + `",
 				"resolution": "` + subRes + `",
+				"sites": ` + subSites + `,
 				"note": [1, 3]
 			}]`))
 		case r.URL.Path == "/api/v1/subscribe/" && r.Method == http.MethodPut:
-			subRes = "1080p"
+			b, _ := io.ReadAll(r.Body)
+			gotPutBody = string(b)
+			var payload struct {
+				Resolution *string `json:"resolution"`
+				Sites      *[]int  `json:"sites"`
+			}
+			_ = json.Unmarshal(b, &payload)
+			if payload.Resolution != nil {
+				subRes = *payload.Resolution
+			}
+			if payload.Sites != nil {
+				encoded, _ := json.Marshal(*payload.Sites)
+				subSites = string(encoded)
+			}
 			_, _ = w.Write([]byte(`{"success":true,"message":"已保存规则"}`))
 		case r.URL.Path == "/api/v1/subscribe/status/1" && r.Method == http.MethodPut:
 			subState = r.URL.Query().Get("state")
@@ -387,13 +403,25 @@ func TestTitleFallbackDetailStatusAndUpdate(t *testing.T) {
 		t.Fatalf("status toggle failed: %d %s", wStatus.Code, wStatus.Body.String())
 	}
 
-	// Update rule
-	reqUpd := httptest.NewRequest(http.MethodPost, "/api/mp/subscribe/update", strings.NewReader(`{"id":1,"resolution":"1080p"}`))
+	// Update rule (with sites)
+	reqUpd := httptest.NewRequest(http.MethodPost, "/api/mp/subscribe/update", strings.NewReader(`{"id":1,"resolution":"1080p","sites":[1,3]}`))
 	reqUpd.Header.Set("X-Juhou-Action", "1")
 	wUpd := httptest.NewRecorder()
 	h.ServeHTTP(wUpd, reqUpd)
-	if wUpd.Code != 200 || !strings.Contains(wUpd.Body.String(), `"resolution":"1080p"`) {
+	if wUpd.Code != 200 || !strings.Contains(wUpd.Body.String(), `"resolution":"1080p"`) || !strings.Contains(wUpd.Body.String(), `"sites":["1","3"]`) {
 		t.Fatalf("update failed: %d %s", wUpd.Code, wUpd.Body.String())
+	}
+	if !strings.Contains(gotPutBody, `"sites":[1,3]`) {
+		t.Fatalf("expected PUT body to include sites [1,3], got %s", gotPutBody)
+	}
+
+	// Clear sites back to system default
+	reqClearSites := httptest.NewRequest(http.MethodPost, "/api/mp/subscribe/update", strings.NewReader(`{"id":1,"sites":[]}`))
+	reqClearSites.Header.Set("X-Juhou-Action", "1")
+	wClearSites := httptest.NewRecorder()
+	h.ServeHTTP(wClearSites, reqClearSites)
+	if wClearSites.Code != 200 || !strings.Contains(gotPutBody, `"sites":[]`) {
+		t.Fatalf("clear sites failed: code=%d putBody=%s resp=%s", wClearSites.Code, gotPutBody, wClearSites.Body.String())
 	}
 }
 

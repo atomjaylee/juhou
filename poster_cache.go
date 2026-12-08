@@ -26,6 +26,7 @@ const (
 
 var allowedPosterDomains = []string{
 	"image.tmdb.org",
+	"doubanio.com",
 	"iqiyipic.com",
 	"ykimg.com",
 	"gtimg.com",
@@ -291,6 +292,10 @@ func (p *posterCache) fetchSingleflight(r *http.Request, key, target string) ([]
 		return nil, "", err
 	}
 	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8")
+	if strings.HasSuffix(strings.ToLower(req.URL.Hostname()), "doubanio.com") {
+		req.Header.Set("Referer", "https://movie.douban.com/")
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+	}
 	resp, err := p.client.Do(req)
 	if err != nil {
 		flight.err = err
