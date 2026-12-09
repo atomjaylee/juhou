@@ -35,6 +35,8 @@ const modalIds = [
   'actor-modal',
   'collection-modal',
   'banner-studio-modal',
+  'ribbon-studio-modal',
+  'mp-audit-modal',
   'detail-modal',
   'mp-detail-modal',
   'cmd-modal',

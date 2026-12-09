@@ -13,6 +13,8 @@ const bsDialog = document.getElementById('banner-studio-modal');
 const bsToast = document.getElementById('bs-toast');
 const rsDialog = document.getElementById('ribbon-studio-modal');
 const rsToast = document.getElementById('rs-toast');
+const maDialog = document.getElementById('mp-audit-modal');
+const maToast = document.getElementById('ma-toast');
 
 const confirmDialog = document.getElementById('confirm-modal');
 const confirmTitle = document.getElementById('confirm-title');
@@ -30,6 +32,8 @@ export function showToast(text) {
     ? mpPreSubToast
     : mpEpSearchDialog?.open
       ? mpEpSearchToast
+      : maDialog?.open
+        ? maToast
       : rsDialog?.open
         ? rsToast
         : bsDialog?.open

@@ -16,6 +16,7 @@ import {openCmdPalette, openLinkedWork} from './js/cmd-palette.js';
 import {initListsPage, openCollectionModal, loadMovieCollectionBanner} from './js/lists.js';
 import './js/emby-banners.js';
 import './js/emby-ribbons.js';
+import './js/mp-audit.js';
 import {registerPWA} from './js/pwa.js';
 
 Object.assign(actions, {

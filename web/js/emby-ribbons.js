@@ -10,6 +10,7 @@ const rsTabUntagged = document.getElementById('rs-tab-untagged');
 const rsStats = document.getElementById('rs-stats');
 const rsScanAllBtn = document.getElementById('rs-scan-all-btn');
 const rsApplyPageBtn = document.getElementById('rs-apply-page-btn');
+const rsAutoStampInput = document.getElementById('rs-auto-stamp');
 const rsJobBar = document.getElementById('rs-job-bar');
 const rsJobText = document.getElementById('rs-job-text');
 const rsJobPct = document.getElementById('rs-job-pct');
@@ -216,9 +217,10 @@ function renderGrid() {
     return;
   }
 
-  for (const item of list) {
+  list.forEach((item, idx) => {
     const card = document.createElement('article');
     card.className = 'rs-card rs-card-clickable';
+    card.style.setProperty('--i', String(Math.min(idx, 14)));
 
     const wrap = document.createElement('div');
     wrap.className = 'rs-poster-wrap';
@@ -283,19 +285,44 @@ function renderGrid() {
     actions.append(seg, previewBtn);
     card.append(wrap, title, actions);
     rsGrid.append(card);
+  });
+}
+
+function renderSkeletonGrid(count = 12) {
+  if (!rsGrid) return;
+  rsGrid.replaceChildren();
+  rsGrid.setAttribute('aria-busy', 'true');
+  for (let i = 0; i < count; i++) {
+    const card = document.createElement('div');
+    card.className = 'rs-card rs-skel-card';
+    card.style.setProperty('--skel-i', String(i));
+    card.setAttribute('aria-hidden', 'true');
+
+    const poster = document.createElement('div');
+    poster.className = 'rs-skel-box rs-skel-poster';
+    const title = document.createElement('div');
+    title.className = 'rs-skel-box rs-skel-title';
+    const actions = document.createElement('div');
+    actions.className = 'rs-actions';
+    const seg = document.createElement('div');
+    seg.className = 'rs-skel-box rs-skel-seg';
+    const btn = document.createElement('div');
+    btn.className = 'rs-skel-box rs-skel-btn';
+    actions.append(seg, btn);
+
+    card.append(poster, title, actions);
+    rsGrid.append(card);
   }
 }
 
 async function loadPage(start = 0) {
   closePreview();
   pageStart = Math.max(0, start);
-  if (rsGrid) {
-    rsGrid.replaceChildren();
-    const hint = document.createElement('p');
-    hint.className = 'mp-sites-hint';
-    hint.textContent = '正在扫描「原盘」海报横标状态…';
-    rsGrid.append(hint);
-  }
+  if (rsStats) rsStats.textContent = '正在扫描横标状态…';
+  if (rsApplyPageBtn) rsApplyPageBtn.disabled = true;
+  if (rsPrevBtn) rsPrevBtn.disabled = true;
+  if (rsNextBtn) rsNextBtn.disabled = true;
+  renderSkeletonGrid(12);
   try {
     const qs = new URLSearchParams({start: String(pageStart), limit: String(PAGE_SIZE)});
     const resp = await fetch(`/api/emby/ribbons/items?${qs.toString()}`, {cache: 'no-store'});
@@ -304,10 +331,12 @@ async function loadPage(start = 0) {
     if (rsLibPill && data.library_name) rsLibPill.textContent = data.library_name;
     totalItems = data.total || 0;
     pageItems = data.items || [];
+    rsGrid?.removeAttribute('aria-busy');
     updateStatsAndPager();
     renderGrid();
   } catch (err) {
     pageItems = [];
+    rsGrid?.removeAttribute('aria-busy');
     if (rsGrid) {
       rsGrid.replaceChildren();
       const hint = document.createElement('p');
@@ -369,11 +398,25 @@ async function pollJobStatus() {
   }
 }
 
+async function loadAutoRibbonConfig() {
+  if (!rsAutoStampInput) return;
+  try {
+    const resp = await fetch('/api/emby/ribbons/config', {cache: 'no-store'});
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.ok !== false) {
+      rsAutoStampInput.checked = Boolean(data.auto_stamp);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export async function openRibbonStudio() {
   if (!rsDialog || !rsDialog.showModal) return;
   closePreview();
   rsDialog.showModal();
   document.getElementById('rs-modal-title')?.focus({preventScroll: true});
+  void loadAutoRibbonConfig();
   void pollJobStatus();
   await loadPage(0);
 }
@@ -559,6 +602,20 @@ if (rsDialog) {
     updateStatsAndPager();
     renderGrid();
     showToast(summary);
+  });
+
+  rsAutoStampInput?.addEventListener('change', async () => {
+    const next = Boolean(rsAutoStampInput.checked);
+    rsAutoStampInput.disabled = true;
+    try {
+      const res = await callMPAPI('/api/emby/ribbons/config', {auto_stamp: next});
+      showToast(res.message || (next ? '已开启新片自动打标' : '已关闭新片自动打标'));
+    } catch (err) {
+      rsAutoStampInput.checked = !next;
+      showToast(err.message || '保存自动打标设置失败');
+    } finally {
+      rsAutoStampInput.disabled = false;
+    }
   });
 
   rsScanAllBtn?.addEventListener('click', async () => {

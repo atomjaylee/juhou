@@ -72,6 +72,28 @@ type embyManager struct {
 	lastFullSync     time.Time
 	lastErr          string
 	status           string
+	onSync           func(context.Context)
+}
+
+func (m *embyManager) SetOnSync(fn func(context.Context)) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.onSync = fn
+	m.mu.Unlock()
+}
+
+func (m *embyManager) fireOnSync() {
+	if m == nil {
+		return
+	}
+	m.mu.RLock()
+	fn := m.onSync
+	m.mu.RUnlock()
+	if fn != nil {
+		go fn(context.Background())
+	}
 }
 
 func newEmbyManager(db *sql.DB, now func() time.Time) *embyManager {
@@ -581,6 +603,7 @@ func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Sub
 	m.lastErr = ""
 	m.status = "ok"
 	m.mu.Unlock()
+	m.fireOnSync()
 	return nil
 }
 
@@ -776,6 +799,7 @@ func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subsc
 	m.lastErr = ""
 	m.status = "ok"
 	m.mu.Unlock()
+	m.fireOnSync()
 	return nil
 }
 

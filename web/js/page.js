@@ -91,6 +91,9 @@ export function initPage() {
   const cards = singleGrid
     ? Array.from(singleGrid.querySelectorAll(':scope > .card'))
     : Array.from(multiContainer.querySelectorAll('.card'));
+  cards.forEach((card, idx) => {
+    card.style.setProperty('--i', String(Math.min(idx, 16)));
+  });
   const dateGroups = multiContainer ? Array.from(multiContainer.querySelectorAll('[data-date-group]')) : [];
   const premiereSections = multiContainer ? Array.from(multiContainer.querySelectorAll('[data-premiere-section]')) : [];
 
@@ -272,28 +275,10 @@ export function initPage() {
     platformWrap.append(makePill(clearFacetLabel, null, selectedPlatform === '', () => {
       selectPlatform('');
     }));
-    const maxInlinePlatforms = dramaFilters ? sortedPlatforms.length : 9;
-    const visibleList = platformsExpanded ? sortedPlatforms : sortedPlatforms.slice(0, maxInlinePlatforms);
-    if (!platformsExpanded && selectedPlatform && !visibleList.some(([p]) => p === selectedPlatform)) {
-      const match = sortedPlatforms.find(([p]) => p === selectedPlatform);
-      if (match) visibleList.push(match);
-    }
-    for (const [label, count] of visibleList) {
+    for (const [label, count] of sortedPlatforms) {
       platformWrap.append(makePill(label, count, selectedPlatform === label, () => {
         selectPlatform(selectedPlatform === label ? '' : label);
       }));
-    }
-    const hiddenCount = sortedPlatforms.length - maxInlinePlatforms;
-    if (hiddenCount > 0) {
-      const moreBtn = document.createElement('button');
-      moreBtn.type = 'button';
-      moreBtn.className = 'facet-pill facet-more';
-      moreBtn.textContent = platformsExpanded ? '收起 ▴' : `展开 +${hiddenCount} ▾`;
-      moreBtn.addEventListener('click', () => {
-        platformsExpanded = !platformsExpanded;
-        renderPlatforms();
-      });
-      platformWrap.append(moreBtn);
     }
   }
 
@@ -644,9 +629,11 @@ export async function navigateTo(href, push = true) {
     );
     const nextScope = nextMain.dataset.pageScope;
     const nextAlert = doc.querySelector('[data-svc-alert-retry]');
+    const nextToolsMenu = doc.querySelector('[data-tools-menu]');
 
     const commitSwap = () => {
       closeAllModals();
+      closeToolsMenu();
       currMain.replaceWith(nextMain);
       if (nextTitle) document.title = nextTitle;
       for (const a of document.querySelectorAll('.tabs a, .mobile-tabbar a')) {
@@ -663,6 +650,17 @@ export async function navigateTo(href, push = true) {
         else mastRight.prepend(nextAlert);
       } else if (currAlert) {
         currAlert.remove();
+      }
+      const currToolsMenu = document.querySelector('[data-tools-menu]');
+      if (nextToolsMenu && mastRight) {
+        if (currToolsMenu) currToolsMenu.replaceWith(nextToolsMenu);
+        else {
+          const cmdTrigger = mastRight.querySelector('.cmd-trigger');
+          if (cmdTrigger) cmdTrigger.after(nextToolsMenu);
+          else mastRight.prepend(nextToolsMenu);
+        }
+      } else if (currToolsMenu) {
+        currToolsMenu.remove();
       }
       window.initPosters?.(nextMain);
       initPage();
@@ -690,6 +688,42 @@ export async function navigateTo(href, push = true) {
 }
 
 window.juhouNavigate = navigateTo;
+
+function closeToolsMenu() {
+  const menu = document.querySelector('[data-tools-menu]');
+  if (!menu) return;
+  const trigger = menu.querySelector('[data-tools-trigger]');
+  const popover = menu.querySelector('#tools-popover');
+  if (popover) popover.hidden = true;
+  if (trigger) trigger.setAttribute('aria-expanded', 'false');
+}
+
+document.addEventListener('click', (e) => {
+  const trigger = e.target.closest('[data-tools-trigger]');
+  if (trigger) {
+    e.stopPropagation();
+    const menu = trigger.closest('[data-tools-menu]');
+    const popover = menu?.querySelector('#tools-popover');
+    if (!popover) return;
+    const willOpen = popover.hidden;
+    popover.hidden = !willOpen;
+    trigger.setAttribute('aria-expanded', String(willOpen));
+    return;
+  }
+  const toolItem = e.target.closest('.tools-item');
+  if (toolItem) {
+    closeToolsMenu();
+    return;
+  }
+  const menu = document.querySelector('[data-tools-menu]');
+  if (menu && !menu.contains(e.target)) {
+    closeToolsMenu();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeToolsMenu();
+});
 
 document.addEventListener('click', async (e) => {
   const alertBtn = e.target.closest('[data-svc-alert-retry]');
@@ -809,3 +843,28 @@ document.addEventListener('touchend', (e) => {
   }
 }, {passive: true});
 
+
+// Lazily attach poster-matched ambient glow layer on hover (zero initial DOM/GPU cost)
+if (typeof document !== 'undefined') {
+  const GLOW_HOST_SELECTOR = '.card, .chart-card, .col-part-card, .rs-card-clickable';
+  document.addEventListener('pointerover', (e) => {
+    const host = e.target?.closest?.(GLOW_HOST_SELECTOR);
+    if (!host) return;
+    const img = host.querySelector('.card-picture > img, .chart-poster-wrap > img, .col-part-poster > img, .rs-poster-wrap > img');
+    const src = img?.currentSrc || img?.getAttribute('src');
+    if (!src) return;
+    let glow = host.querySelector(':scope > .poster-ambient-glow');
+    if (!glow) {
+      glow = document.createElement('span');
+      glow.className = 'poster-ambient-glow';
+      glow.setAttribute('aria-hidden', 'true');
+      glow.style.backgroundImage = `url("${src.replace(/"/g, '\\"')}")`;
+      host.prepend(glow);
+      requestAnimationFrame(() => glow.classList.add('is-ready'));
+    } else if (glow.dataset.src !== src) {
+      glow.style.backgroundImage = `url("${src.replace(/"/g, '\\"')}")`;
+      glow.classList.add('is-ready');
+    }
+    glow.dataset.src = src;
+  });
+}

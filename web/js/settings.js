@@ -46,8 +46,9 @@ document.addEventListener('click', async (e) => {
   const embyRecentBtn = e.target.closest('[data-emby-recent-sync]');
   if (embyRecentBtn) {
     embyRecentBtn.disabled = true;
-    const orig = embyRecentBtn.textContent;
-    embyRecentBtn.textContent = '核对中…';
+    const labelEl = embyRecentBtn.querySelector('strong') || embyRecentBtn;
+    const orig = labelEl.textContent;
+    labelEl.textContent = '核对中…';
     try {
       const res = await postMPJSON('/api/emby/sync', {});
       if (!res.ok) throw new Error(res.data.error || 'Emby 核对失败');
@@ -55,7 +56,7 @@ document.addEventListener('click', async (e) => {
       await actions.navigateTo(location.href, false);
     } catch (err) {
       embyRecentBtn.disabled = false;
-      embyRecentBtn.textContent = orig;
+      labelEl.textContent = orig;
       showToast(err.message || '核对失败');
     }
     return;
@@ -64,8 +65,9 @@ document.addEventListener('click', async (e) => {
   const syncBtn = e.target.closest('[data-mp-sync-btn]');
   if (syncBtn) {
     syncBtn.disabled = true;
-    const orig = syncBtn.textContent;
-    syncBtn.textContent = '同步中…';
+    const labelEl = syncBtn.querySelector('strong') || syncBtn;
+    const orig = labelEl.textContent;
+    labelEl.textContent = '同步中…';
     try {
       const mpRes = await postMPJSON('/api/mp/sync', {});
       if (!mpRes.ok) throw new Error(mpRes.data.error || 'MoviePilot 同步失败');
@@ -82,7 +84,7 @@ document.addEventListener('click', async (e) => {
       await actions.navigateTo(location.href, false);
     } catch (err) {
       syncBtn.disabled = false;
-      syncBtn.textContent = orig;
+      labelEl.textContent = orig;
       showToast(err.message || '同步失败');
     }
     return;

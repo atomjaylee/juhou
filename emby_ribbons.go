@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"path"
 	"strconv"
@@ -27,6 +28,17 @@ type ribbonBatchJobState struct {
 	Error     string `json:"error,omitempty"`
 	DoneAt    int64  `json:"done_at,omitempty"`
 }
+
+type ribbonAutoState struct {
+	Enabled     bool   `json:"auto_stamp"`
+	Running     bool   `json:"running"`
+	LastRunAt   int64  `json:"last_run_at,omitempty"`
+	LastApplied int    `json:"last_applied"`
+	LastScanned int    `json:"last_scanned"`
+	LastError   string `json:"last_error,omitempty"`
+}
+
+const ribbonAutoSettingKey = "emby_ribbon_auto"
 
 func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 	if db != nil {
@@ -343,9 +355,172 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 		})
 	})))
 
-	// 3. Background whole-library scan & stamp job
+	// 3. Background whole-library scan & stamp job + auto-stamp on Emby sync
 	var jobMu sync.Mutex
 	var jobState ribbonBatchJobState
+	var autoMu sync.Mutex
+	var autoState ribbonAutoState
+
+	loadAutoEnabled := func() bool {
+		if db == nil {
+			return false
+		}
+		var v string
+		if err := db.QueryRow(`SELECT value FROM app_setting WHERE key = ?`, ribbonAutoSettingKey).Scan(&v); err != nil {
+			return false
+		}
+		return strings.TrimSpace(v) == "1"
+	}
+
+	saveAutoEnabled := func(enabled bool) error {
+		if db == nil {
+			return fmt.Errorf("数据库未就绪")
+		}
+		val := "0"
+		if enabled {
+			val = "1"
+		}
+		nowStr := time.Now().UTC().Format(time.RFC3339)
+		_, err := db.Exec(`INSERT INTO app_setting (key, value, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, ribbonAutoSettingKey, val, nowStr)
+		return err
+	}
+
+	runAutoStamp := func(parentCtx context.Context, recentLimit int) {
+		if em == nil || !loadAutoEnabled() {
+			return
+		}
+		jobMu.Lock()
+		batchBusy := jobState.Running
+		jobMu.Unlock()
+		if batchBusy {
+			return
+		}
+		autoMu.Lock()
+		if autoState.Running {
+			autoMu.Unlock()
+			return
+		}
+		autoState.Enabled = true
+		autoState.Running = true
+		autoState.LastError = ""
+		autoMu.Unlock()
+
+		defer func() {
+			autoMu.Lock()
+			autoState.Running = false
+			autoState.LastRunAt = time.Now().Unix()
+			autoMu.Unlock()
+		}()
+
+		ctx, cancel := context.WithTimeout(parentCtx, 3*time.Minute)
+		defer cancel()
+		client, _, err := em.clientFromConfig(ctx, nil)
+		if err != nil {
+			autoMu.Lock()
+			autoState.LastError = err.Error()
+			autoMu.Unlock()
+			return
+		}
+		libID, _, err := resolveDiscLibrary(ctx, client)
+		if err != nil {
+			autoMu.Lock()
+			autoState.LastError = err.Error()
+			autoMu.Unlock()
+			return
+		}
+		if recentLimit <= 0 || recentLimit > 100 {
+			recentLimit = 50
+		}
+		items, _, err := client.ListLibraryMovies(ctx, libID, 0, recentLimit)
+		if err != nil {
+			autoMu.Lock()
+			autoState.LastError = err.Error()
+			autoMu.Unlock()
+			return
+		}
+
+		scanned, applied := 0, 0
+		for _, it := range items {
+			if it.PrimaryImageTag == "" {
+				continue
+			}
+			scanned++
+			if hasBackup(it.ID) {
+				continue
+			}
+			thumb, _, err := client.FetchItemImageSized(ctx, it.ID, 240)
+			if err == nil && emby.DetectExistingRibbonFromBytes(thumb) != "" {
+				continue
+			}
+			status, _ := stampOne(ctx, client, it.ID, it.SuggestedRibbon, false)
+			if status == "applied" {
+				applied++
+			}
+		}
+
+		autoMu.Lock()
+		autoState.LastScanned = scanned
+		autoState.LastApplied = applied
+		autoMu.Unlock()
+		if applied > 0 {
+			log.Printf("emby auto-ribbon: stamped %d new disc movie(s) (scanned %d)", applied, scanned)
+		}
+	}
+
+	if em != nil {
+		em.SetOnSync(func(ctx context.Context) {
+			runAutoStamp(ctx, 50)
+		})
+	}
+
+	mux.HandleFunc("GET /api/emby/ribbons/config", func(w http.ResponseWriter, r *http.Request) {
+		autoMu.Lock()
+		snap := autoState
+		autoMu.Unlock()
+		snap.Enabled = loadAutoEnabled()
+		writeJSONResponse(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"auto_stamp":   snap.Enabled,
+			"running":      snap.Running,
+			"last_run_at":  snap.LastRunAt,
+			"last_applied": snap.LastApplied,
+			"last_scanned": snap.LastScanned,
+			"last_error":   snap.LastError,
+		})
+	})
+
+	mux.Handle("POST /api/emby/ribbons/config", csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !requireAction(w, r) {
+			return
+		}
+		var req struct {
+			AutoStamp bool `json:"auto_stamp"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "无效的请求格式"})
+			return
+		}
+		if err := saveAutoEnabled(req.AutoStamp); err != nil {
+			writeJSONResponse(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		autoMu.Lock()
+		autoState.Enabled = req.AutoStamp
+		autoMu.Unlock()
+		if req.AutoStamp {
+			go runAutoStamp(context.Background(), 50)
+		}
+		msg := "已关闭新片自动打标"
+		if req.AutoStamp {
+			msg = "已开启新片自动打标，正在后台检查最近入库原盘"
+		}
+		writeJSONResponse(w, http.StatusOK, map[string]any{
+			"ok":         true,
+			"auto_stamp": req.AutoStamp,
+			"message":    msg,
+		})
+	})))
 
 	mux.HandleFunc("GET /api/emby/ribbons/job", func(w http.ResponseWriter, r *http.Request) {
 		jobMu.Lock()

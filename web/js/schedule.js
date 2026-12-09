@@ -38,6 +38,24 @@ export function syncCardBadges(card, {followed, watchedEp, airedMax, mpSubscribe
 
   const pic = card.querySelector('.card-picture');
   if (!pic) return;
+
+  const embyInLib = card.dataset.embyInLibrary === '1';
+  let inlibBadge = pic.querySelector('.inlib-badge');
+  if (embyInLib) {
+    if (!inlibBadge) {
+      inlibBadge = document.createElement('span');
+      inlibBadge.className = 'inlib-badge';
+      inlibBadge.setAttribute('aria-label', 'Emby 已入库');
+      inlibBadge.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4 6.5 11.6 12.8 4.8"/></svg>';
+      pic.append(inlibBadge);
+    }
+    const res = card.dataset.embyRes || '';
+    const zh = card.dataset.embyZh === '1';
+    inlibBadge.title = `Emby 已入库${res ? ` · ${res}` : ''}${zh ? ' · 中字' : ''}`;
+  } else if (inlibBadge) {
+    inlibBadge.remove();
+  }
+
   let badges = pic.querySelector('.card-badges');
   if (!badges && (currFollowed || currWatched > 0 || currMPSub)) {
     badges = document.createElement('span');
@@ -46,7 +64,7 @@ export function syncCardBadges(card, {followed, watchedEp, airedMax, mpSubscribe
   }
   if (!badges) return;
 
-  for (const old of badges.querySelectorAll('.mp-band')) old.remove();
+  for (const old of badges.querySelectorAll('.mp-band, .film-pill.is-sub, .film-pill.is-wash, .film-pill.is-library, .film-pill.is-follow')) old.remove();
 
   if (currMPSub) {
     const existingFollow = badges.querySelector('.follow-band');
@@ -63,22 +81,28 @@ export function syncCardBadges(card, {followed, watchedEp, airedMax, mpSubscribe
     const lack = Number(card.dataset.mpLack || 0);
     const isMovie = card.dataset.kind === 'movie';
     const embyOn = isEmbyConfigured();
-    const embyInLib = card.dataset.embyInLibrary === '1';
     const curr = embyOn ? Number(card.dataset.embyEp || 0) : Number(card.dataset.mpDownloaded || 0);
     const effLack = embyOn
       ? Math.max(Number(card.dataset.embyAiredLack || 0), Number(card.dataset.mpAiredLack || 0))
       : Number(card.dataset.mpAiredLack || 0);
 
-    const band = document.createElement('span');
     if (isMovie) {
-      if (embyOn) {
-        band.className = 'mp-band ' + (embyInLib ? 'mp-band--ok' : 'mp-band--sub');
-        band.textContent = embyInLib ? 'Emby 已入库' : '订阅中';
-      } else {
-        band.className = 'mp-band ' + (lack === 0 ? 'mp-band--ok' : 'mp-band--sub');
-        band.textContent = lack === 0 ? 'MP 已入库' : '订阅中';
+      if (card.dataset.mpBest === '1') {
+        const pill = document.createElement('span');
+        pill.className = 'film-pill is-wash';
+        pill.innerHTML = '<i></i>洗版中';
+        badges.prepend(pill);
+      } else if (!embyInLib && (embyOn || lack > 0)) {
+        const pill = document.createElement('span');
+        pill.className = 'film-pill is-sub';
+        pill.innerHTML = '<i></i>已订阅';
+        badges.prepend(pill);
       }
-    } else if (effLack > 0) {
+      return;
+    }
+
+    const band = document.createElement('span');
+    if (effLack > 0) {
       band.className = 'mp-band mp-band--alert';
       band.textContent = `缺 ${effLack} 集`;
     } else if (total > 1) {

@@ -37,6 +37,7 @@
       "/js/lists.js": "{{asset "/js/lists.js"}}",
       "/js/emby-banners.js": "{{asset "/js/emby-banners.js"}}",
       "/js/emby-ribbons.js": "{{asset "/js/emby-ribbons.js"}}",
+      "/js/mp-audit.js": "{{asset "/js/mp-audit.js"}}",
       "/js/pwa.js": "{{asset "/js/pwa.js"}}"
     }
   }
@@ -71,6 +72,32 @@
           <span>搜片名 / 片库 / 搜网盘…</span>
           <kbd>⌘K</kbd>
         </button>
+        {{if .EmbyConfigured}}
+        <div class="tools-menu" data-tools-menu>
+          <button class="tools-trigger" type="button" data-tools-trigger aria-expanded="false" aria-controls="tools-popover" aria-haspopup="menu" title="Emby 视觉工具">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span>工具</span>
+            <svg class="tools-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="tools-popover" id="tools-popover" role="menu" hidden>
+            <div class="tools-group">
+              <div class="tools-group-label">Emby 视觉工具</div>
+              <button class="tools-item" type="button" role="menuitem" data-open-ribbon-studio>
+                <span class="tools-item-main">
+                  <strong>原盘海报横标</strong>
+                  <small>4K / Blu-ray 顶部横标批量打标</small>
+                </span>
+              </button>
+              <button class="tools-item" type="button" role="menuitem" data-open-banner-studio>
+                <span class="tools-item-main">
+                  <strong>媒体库封面工坊</strong>
+                  <small>生成 16:9 媒体库横幅并直传 Emby</small>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+        {{end}}
         <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换深色/浅色主题" title="切换深色/浅色主题">
           <svg class="icon-moon" viewBox="0 0 24 24" width="14.5" height="14.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           <svg class="icon-sun" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
@@ -85,19 +112,29 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="theater-title">院线热映</h1><span class="day-count" data-total="{{len .Showing}}">{{len .Showing}} 部 · 北京今日排片</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater" aria-current="page">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
         </div>
-        {{if .Showing}}
         <div class="page-head-right">
-          {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button><button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" title="隐藏已入库">隐藏入库</button>{{end}}
-          <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 6.5+</button>
-          <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
-          {{template "search-box" "搜索院线片名…"}}
-          <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater" aria-current="page">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
+          {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>{{end}}
         </div>
-        {{end}}
       </div>
-      <p class="film-calendar-note">正在国内院线公映的热门影片，通常暂无高清资源；点击卡片可提前加入 MoviePilot 订阅，出高清后自动下载。</p>
+      {{if .Showing}}
+      <div class="facet-panel filter-bar" data-facet-panel>
+        <div class="filter-bar__primary">
+          <div class="filter-bar__lead">
+            <div class="filter-bar__toggles" role="group" aria-label="快捷筛选">
+              {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" title="隐藏已入库">隐藏入库</button>{{end}}
+              <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 6.5+</button>
+              <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+            </div>
+          </div>
+          <div class="filter-bar__controls">
+            {{template "search-box" "搜索院线片名…"}}
+            <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
+          </div>
+        </div>
+      </div>
+      {{end}}
       {{if .Showing}}<ul class="grid film-grid" data-filterable-grid>{{range .Showing}}{{template "film-card" .}}{{end}}</ul><p class="empty filter-empty" hidden>没有匹配筛选条件的影片。</p>{{else}}<p class="empty">暂未核实到今日公映场次。</p>{{end}}
     </section>
     {{else if .MovieLists}}
@@ -105,51 +142,49 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="movie-lists-title">榜单与系列</h1><span class="day-count" id="lists-count-badge">片库收藏进度</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists" aria-current="page">榜单与系列</a></nav>
         </div>
-        {{if .EmbyConfigured}}
         <div class="page-head-right">
-          <button class="btn btn--sm" type="button" data-open-ribbon-studio>原盘横标</button>
-          <button class="btn btn--sm" type="button" data-open-banner-studio>封面工坊</button>
-          <button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>
-        </div>
-        {{end}}
-      </div>
-      <div class="lists-hero" id="lists-hero">
-        <div class="lists-hero-main">
-          <div class="lists-mode-tabs" role="tablist" aria-label="榜单与系列切换">
-            <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="collections" aria-selected="true">系列电影</button>
-            <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="douban" aria-selected="false">豆瓣 Top 250</button>
-            <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="tmdb_top" aria-selected="false">TMDB 高分榜</button>
-          </div>
-          <p class="lists-hero-desc" id="lists-hero-desc">经典系列电影合集，支持全库搜索并实时核对 Emby 片库收集进度。</p>
-        </div>
-        <div class="lists-progress-meter" id="lists-progress-meter" hidden>
-          <div class="lists-ring" aria-hidden="true">
-            <svg viewBox="0 0 44 44">
-              <circle class="lists-ring-track" cx="22" cy="22" r="18"></circle>
-              <circle class="lists-ring-fill" id="lists-ring-fill" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1"></circle>
-            </svg>
-            <span class="lists-ring-pct" id="lists-ring-pct">0%</span>
-          </div>
-          <div class="lists-meter-text">
-            <strong id="lists-meter-title">Emby 已收 0 / 0</strong>
-            <span id="lists-meter-sub">片库收集进度</span>
-          </div>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists" aria-current="page">榜单与系列</a></nav>
+          {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>{{end}}
         </div>
       </div>
-      <div class="lists-toolbar" id="lists-toolbar">
-        <div class="facet-pills lists-status-pills" role="group" aria-label="入库状态筛选">
-          <button class="facet-pill" type="button" data-lists-filter="all" aria-pressed="true">全部</button>
-          <button class="facet-pill" type="button" data-lists-filter="library" aria-pressed="false" hidden>我的片库</button>
-          <button class="facet-pill" type="button" data-lists-filter="missing" aria-pressed="false">只看未收齐</button>
-          <button class="facet-pill" type="button" data-lists-filter="inlib" aria-pressed="false">已入库</button>
-          <button class="facet-pill" type="button" data-lists-filter="sub" aria-pressed="false">订阅中</button>
+      <div class="facet-panel filter-bar lists-filter-bar" id="lists-hero">
+        <div class="filter-bar__primary lists-filter-top">
+          <div class="lists-hero-main">
+            <div class="lists-mode-tabs" role="tablist" aria-label="榜单与系列切换">
+              <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="collections" aria-selected="true">系列电影</button>
+              <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="douban" aria-selected="false">豆瓣 Top 250</button>
+              <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="tmdb_top" aria-selected="false">TMDB 高分榜</button>
+            </div>
+            <p class="lists-hero-desc" id="lists-hero-desc">经典系列电影合集，支持全库搜索并实时核对 Emby 片库收集进度。</p>
+          </div>
+          <div class="lists-progress-meter" id="lists-progress-meter" hidden>
+            <div class="lists-ring" aria-hidden="true">
+              <svg viewBox="0 0 44 44">
+                <circle class="lists-ring-track" cx="22" cy="22" r="18"></circle>
+                <circle class="lists-ring-fill" id="lists-ring-fill" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1"></circle>
+              </svg>
+              <span class="lists-ring-pct" id="lists-ring-pct">0%</span>
+            </div>
+            <div class="lists-meter-text">
+              <strong id="lists-meter-title">Emby 已收 0 / 0</strong>
+              <span id="lists-meter-sub">片库收集进度</span>
+            </div>
+          </div>
         </div>
-        <label class="search-input lists-search-box">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input type="search" id="lists-search-input" placeholder="搜任意系列（如 黄飞鸿、驯龙高手、漫威）…" autocomplete="off">
-        </label>
+        <div class="filter-bar__sub lists-toolbar" id="lists-toolbar">
+          <div class="facet-pills lists-status-pills" role="group" aria-label="入库状态筛选">
+            <button class="facet-pill" type="button" data-lists-filter="all" aria-pressed="true">全部</button>
+            <button class="facet-pill" type="button" data-lists-filter="library" aria-pressed="false" hidden>我的片库</button>
+            <button class="facet-pill" type="button" data-lists-filter="missing" aria-pressed="false">只看未收齐</button>
+            <button class="facet-pill" type="button" data-lists-filter="inlib" aria-pressed="false">已入库</button>
+            <button class="facet-pill" type="button" data-lists-filter="sub" aria-pressed="false">订阅中</button>
+          </div>
+          <label class="search-input lists-search-box">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="lists-search-input" placeholder="搜任意系列（如 黄飞鸿、驯龙高手、漫威）…" autocomplete="off">
+          </label>
+        </div>
       </div>
       <div class="lists-stage" id="lists-stage" aria-live="polite"></div>
     </section>
@@ -158,35 +193,28 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="movie-radar-title">高清上新</h1><span class="day-count" data-total="{{len .MovieRadarCards}}">{{len .MovieRadarCards}} 部 · 近 30 天</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies" aria-current="page">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
         </div>
-        {{if .EmbyConfigured}}
         <div class="page-head-right">
-          <button class="btn btn--sm" type="button" data-open-ribbon-studio>原盘横标</button>
-          <button class="btn btn--sm" type="button" data-open-banner-studio>封面工坊</button>
-          <button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies" aria-current="page">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
+          {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>{{end}}
         </div>
-        {{end}}
       </div>
       {{if .MovieRadarCards}}
-      <div class="facet-panel" data-facet-panel>
-        <div class="facet-row facet-row--top">
-          <div class="facet-group" data-facet-region-row hidden>
-            <span class="facet-label">地区</span>
-            <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
-          </div>
-          <div class="facet-group" data-movie-stage-row>
-            <span class="facet-label">发行</span>
-            <div class="facet-pills" data-movie-stage-pills role="group" aria-label="按发行阶段筛选">
+      <div class="facet-panel filter-bar" data-facet-panel>
+        <div class="filter-bar__primary">
+          <div class="filter-bar__lead">
+            <div class="facet-pills filter-bar__seg-pills" data-movie-stage-pills role="group" aria-label="按发行阶段筛选">
               <button class="facet-pill" type="button" data-stage-filter="" aria-pressed="true">全部</button>
               <button class="facet-pill" type="button" data-stage-filter="hd" aria-pressed="false">高清已出</button>
               <button class="facet-pill" type="button" data-stage-filter="upcoming" aria-pressed="false">即将上线</button>
             </div>
+            <div class="filter-bar__toggles" role="group" aria-label="快捷筛选">
+              {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" title="隐藏已入库">隐藏入库</button>{{end}}
+              <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 6.5+</button>
+              <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+            </div>
           </div>
-          <div class="facet-utilities">
-            {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" title="隐藏已入库">隐藏入库</button>{{end}}
-            <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 6.5+</button>
-            <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+          <div class="filter-bar__controls">
             <select class="movie-sort-select" data-movie-sort aria-label="排序方式">
               <option value="date">最新上线</option>
               <option value="rating">评分最高</option>
@@ -195,9 +223,15 @@
             <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
           </div>
         </div>
+        <div class="filter-bar__facets">
+          <div class="facet-row" data-facet-region-row hidden>
+            <span class="facet-label">地区</span>
+            <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
+          </div>
+        </div>
       </div>
       {{end}}
-      <p class="film-calendar-note">聚合近 30 天国内外流媒体与数字发行电影，按最新上线排序。{{if eq .DigitalStatus "disabled"}}未配置 TMDB，请在「设置」页填入令牌以解锁国内外数字发行电影。{{else if eq .DigitalStatus "stale"}}大陆数字发行暂未更新，显示上次记录。{{end}}{{if eq .OverseasDigitalStatus "stale"}}海外数字发行暂未更新。{{end}}</p>
+      {{if or (eq .DigitalStatus "disabled") (eq .DigitalStatus "stale") (eq .OverseasDigitalStatus "stale")}}<p class="film-calendar-note">{{if eq .DigitalStatus "disabled"}}未配置 TMDB，请在「设置」页填入令牌以解锁国内外数字发行电影。{{else if eq .DigitalStatus "stale"}}大陆数字发行暂未更新，显示上次记录。{{end}}{{if eq .OverseasDigitalStatus "stale"}}海外数字发行暂未更新。{{end}}</p>{{end}}
       {{if .MovieRadarCards}}<ul class="grid film-grid" data-filterable-grid>{{range .MovieRadarCards}}{{template "film-card" .}}{{end}}</ul><p class="empty filter-empty" hidden>没有匹配筛选条件的影片。</p>{{else}}<p class="empty">近 30 天暂无已记录的高清流媒体电影。</p>{{end}}
     </section>
     {{else if .MovieTrending}}
@@ -205,34 +239,36 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="movie-trending-title">本周热门</h1><span class="day-count" data-total="{{len .MovieRadarCards}}">{{len .MovieRadarCards}} 部 · TMDB 周榜</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending" aria-current="page">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
         </div>
-        {{if .EmbyConfigured}}
         <div class="page-head-right">
-          <button class="btn btn--sm" type="button" data-open-ribbon-studio>原盘横标</button>
-          <button class="btn btn--sm" type="button" data-open-banner-studio>封面工坊</button>
-          <button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending" aria-current="page">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
+          {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>{{end}}
         </div>
-        {{end}}
       </div>
       {{if .MovieRadarCards}}
-      <div class="facet-panel" data-facet-panel>
-        <div class="facet-row facet-row--top">
-          <div class="facet-group" data-facet-region-row hidden>
-            <span class="facet-label">地区</span>
-            <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
+      <div class="facet-panel filter-bar" data-facet-panel>
+        <div class="filter-bar__primary">
+          <div class="filter-bar__lead">
+            <div class="filter-bar__toggles" role="group" aria-label="快捷筛选">
+              {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" title="隐藏已入库">隐藏入库</button>{{end}}
+              <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 6.5+</button>
+              <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+            </div>
           </div>
-          <div class="facet-utilities">
-            {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" title="隐藏已入库">隐藏入库</button>{{end}}
-            <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 6.5+</button>
-            <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+          <div class="filter-bar__controls">
             {{template "search-box" "搜索热门电影…"}}
             <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
           </div>
         </div>
+        <div class="filter-bar__facets">
+          <div class="facet-row" data-facet-region-row hidden>
+            <span class="facet-label">地区</span>
+            <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
+          </div>
+        </div>
       </div>
       {{end}}
-      <p class="film-calendar-note">TMDB 全球本周热门电影榜，适合扫查漏收的高分好片。{{if eq .OverseasDigitalStatus "disabled"}}未配置 TMDB，请在「设置」页填入令牌。{{end}}</p>
+      {{if eq .OverseasDigitalStatus "disabled"}}<p class="film-calendar-note">未配置 TMDB，请在「设置」页填入令牌以同步本周热门电影。</p>{{end}}
       {{if .MovieRadarCards}}<ul class="grid film-grid" data-filterable-grid>{{range .MovieRadarCards}}{{template "film-card" .}}{{end}}</ul><p class="empty filter-empty" hidden>没有匹配筛选条件的影片。</p>{{else}}<p class="empty">正在同步 TMDB 本周热门电影，请稍候刷新。</p>{{end}}
     </section>
     {{else if .Calendar}}
@@ -267,16 +303,22 @@
         </div>
       </div>
       {{if $calendar.Selected.Cards}}
-      <div class="facet-panel" data-facet-panel>
-        <div class="facet-row facet-row--top">
-          <div class="facet-group" data-facet-platform-row hidden>
-            <span class="facet-label">平台</span>
-            <div class="facet-pills" data-facet-platform role="group" aria-label="按平台筛选"></div>
+      <div class="facet-panel filter-bar" data-facet-panel>
+        <div class="filter-bar__primary">
+          <div class="filter-bar__lead">
+            <div class="filter-bar__toggles" role="group" aria-label="快捷筛选">
+              <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+            </div>
           </div>
-          <div class="facet-utilities">
-            <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+          <div class="filter-bar__controls">
             {{template "search-box" "搜索电影名…"}}
             <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
+          </div>
+        </div>
+        <div class="filter-bar__facets">
+          <div class="facet-row" data-facet-platform-row hidden>
+            <span class="facet-label">平台</span>
+            <div class="facet-pills" data-facet-platform role="group" aria-label="按平台筛选"></div>
           </div>
         </div>
       </div>
@@ -368,9 +410,11 @@
           </div>
           {{if .ConfigPath}}<p class="settings-path-note">配置文件：<code>{{.ConfigPath}}</code> · 保存后即时热生效，无需重启容器。</p>{{end}}
         </div>
+        {{if or .MPConfigured .EmbyConfigured}}
         <div class="page-head-right">
           {{template "service-sync-button" .}}
         </div>
+        {{end}}
       </div>
 
       <div class="settings-stack">
@@ -465,7 +509,7 @@
             <div class="mp-form-actions">
               <button class="btn btn--sm" type="button" id="emby-test-btn" aria-label="测试 Emby 连接">测试</button>
               <button class="btn btn--primary btn--sm" type="submit" id="emby-save-btn" title="保存并同步">保存</button>
-              {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-open-ribbon-studio>原盘海报横标</button><button class="btn btn--sm" type="button" data-open-banner-studio>媒体库封面工坊</button><button class="mp-disconnect-btn" type="button" id="emby-disconnect-btn" aria-label="断开 Emby 连接">断开</button>{{end}}
+              {{if .EmbyConfigured}}<button class="mp-disconnect-btn" type="button" id="emby-disconnect-btn" aria-label="断开 Emby 连接">断开</button>{{end}}
             </div>
             <p class="mp-setup-feedback" id="emby-setup-feedback" hidden></p>
           </form>
@@ -505,28 +549,31 @@
             {{if .EmbyConfigured}}<span class="mp-status-pill is-{{.EmbyStatus}}" data-emby-status-pill>Emby{{if .EmbyServerName}} · {{.EmbyServerName}}{{end}}{{if eq .EmbyStatus "error"}} 异常{{end}}</span>{{end}}
           </div>
         </div>
+        {{if or .MPConfigured .EmbyConfigured}}
         <div class="page-head-right">
+          {{if .MPConfigured}}<button class="btn btn--sm" type="button" data-open-mp-audit>异常巡检</button>{{end}}
           {{template "service-sync-button" .}}
-          <a class="btn btn--sm" href="/?view=settings" aria-label="连接设置">设置</a>
-          {{if .FollowingTotal}}
-          {{template "search-box" "筛选作品…"}}
-          <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
-          {{end}}
         </div>
+        {{end}}
       </div>
 
-      {{if and (or .MPConfigured .EmbyConfigured) .FollowingTotal}}
-      <div class="facet-panel" data-facet-panel>
-        <div class="facet-row facet-row--top">
-          <div class="facet-group">
-            <span class="facet-label">巡检筛选</span>
-            <div class="facet-pills" data-mp-filter-pills role="group" aria-label="按订阅巡检状态筛选">
+      {{if .FollowingTotal}}
+      <div class="facet-panel filter-bar" data-facet-panel>
+        <div class="filter-bar__primary">
+          <div class="filter-bar__lead">
+            {{if or .MPConfigured .EmbyConfigured}}
+            <div class="facet-pills filter-bar__seg-pills" data-mp-filter-pills role="group" aria-label="按订阅巡检状态筛选">
               <button class="facet-pill" type="button" data-mp-filter="" aria-pressed="true">全部<small>{{.FollowingTotal}}</small></button>
               <button class="facet-pill" type="button" data-mp-filter="aired-lack" aria-pressed="false">缺集{{if .FollowingMissing}}<small>{{len .FollowingMissing}}</small>{{end}}</button>
               <button class="facet-pill" type="button" data-mp-filter="drama" aria-pressed="false">剧集</button>
               <button class="facet-pill" type="button" data-mp-filter="movie" aria-pressed="false">电影</button>
               {{if .MPConfigured}}<button class="facet-pill" type="button" data-mp-filter="best" aria-pressed="false">洗版中</button>{{end}}
             </div>
+            {{end}}
+          </div>
+          <div class="filter-bar__controls">
+            {{template "search-box" "筛选作品…"}}
+            <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
           </div>
         </div>
       </div>
@@ -817,6 +864,11 @@
             <span class="rs-stats" id="rs-stats"></span>
           </div>
           <div class="rs-toolbar-right">
+            <label class="rs-auto-toggle" title="Emby 每次同步发现新入库原盘时，自动备份原图并补打 4K / Blu-ray 横标">
+              <input type="checkbox" id="rs-auto-stamp" role="switch">
+              <span class="rs-auto-track" aria-hidden="true"><span class="rs-auto-thumb"></span></span>
+              <span class="rs-auto-label">新片自动打标</span>
+            </label>
             <button class="btn btn--sm" type="button" id="rs-scan-all-btn">全库扫描补全</button>
             <button class="btn btn--primary btn--sm" type="button" id="rs-apply-page-btn">打标本页未打标</button>
           </div>
@@ -879,6 +931,38 @@
       </footer>
     </div>
     <div class="toast dialog-toast" id="rs-toast" role="status" aria-live="polite" hidden></div>
+  </dialog>
+  <dialog class="ribbon-studio-dialog mp-audit-dialog" id="mp-audit-modal" aria-labelledby="ma-modal-title">
+    <div class="rs-sheet">
+      <header class="rs-header">
+        <div class="rs-header-top">
+          <div class="bs-title-group">
+            <h2 id="ma-modal-title" tabindex="-1">缺集 &amp; MP 假已下巡检</h2>
+            <span class="bs-subtitle">交叉比对 TMDB 已播排期、Emby 实际在库集数与 MoviePilot 转移历史，自动揪出假已下与遗漏新季</span>
+          </div>
+          <button class="mp-modal-close bs-close" type="button" id="ma-close" aria-label="关闭异常巡检">{{template "close-icon"}}</button>
+        </div>
+        <div class="rs-toolbar">
+          <div class="rs-toolbar-left">
+            <div class="rs-filter-tabs" id="ma-filter-tabs" role="tablist" aria-label="筛选异常类型">
+              <button class="rs-filter-tab" type="button" data-ma-filter="all" aria-selected="true">全部 <small></small></button>
+              <button class="rs-filter-tab" type="button" data-ma-filter="mp_mismatch" aria-selected="false">MP 假已下 <small></small></button>
+              <button class="rs-filter-tab" type="button" data-ma-filter="aired_missing" aria-selected="false">已播缺集 <small></small></button>
+              <button class="rs-filter-tab" type="button" data-ma-filter="new_season" aria-selected="false">新季未订 <small></small></button>
+            </div>
+            <span class="rs-stats" id="ma-stats"></span>
+          </div>
+          <div class="rs-toolbar-right">
+            <button class="btn btn--sm" type="button" id="ma-refresh-btn">重新巡检</button>
+            <button class="btn btn--primary btn--sm" type="button" id="ma-fix-all-btn" hidden>一键修复全部假已下</button>
+          </div>
+        </div>
+      </header>
+      <div class="rs-body ma-body-wrap">
+        <div class="ma-list" id="ma-list"></div>
+      </div>
+    </div>
+    <div class="toast dialog-toast" id="ma-toast" role="status" aria-live="polite" hidden></div>
   </dialog>
   <dialog class="mp-dialog" id="mp-detail-modal" aria-labelledby="mp-modal-title">
     <div class="mp-dialog-sheet">
@@ -1082,29 +1166,33 @@
 </html>
 {{define "drama-filters"}}
 {{$hasCards := or .UpcomingPremieres .RecentPremieres (and .Calendar .Calendar.Selected.Cards)}}
-<div class="facet-panel drama-filters" data-facet-panel>
-  <div class="drama-filter-toolbar">
-    <nav class="seg-tabs" aria-label="剧集范围">
-      <a href="{{.DramaScopeDomesticURL}}" {{if eq .DramaScope "domestic"}}aria-current="page"{{end}}>国产剧</a>
-      <a href="{{.DramaScopeOverseasURL}}" {{if eq .DramaScope "overseas"}}aria-current="page"{{end}}>国外剧</a>
-    </nav>
+<div class="facet-panel filter-bar drama-filters" data-facet-panel>
+  <div class="filter-bar__primary">
+    <div class="filter-bar__lead">
+      <nav class="seg-tabs" aria-label="剧集范围">
+        <a href="{{.DramaScopeDomesticURL}}" {{if eq .DramaScope "domestic"}}aria-current="page"{{end}}>国产剧</a>
+        <a href="{{.DramaScopeOverseasURL}}" {{if eq .DramaScope "overseas"}}aria-current="page"{{end}}>国外剧</a>
+      </nav>
+      {{if $hasCards}}
+      <div class="filter-bar__toggles" role="group" aria-label="快捷筛选">
+        {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" hidden title="隐藏已入库">隐藏入库</button>{{end}}
+        <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
+        <button class="filter-toggle" type="button" data-premiere-toggle aria-pressed="false" hidden>新剧</button>
+        {{if .Premieres}}<button class="filter-toggle" type="button" data-returning-toggle aria-pressed="false" hidden>回归</button>{{end}}
+        <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 7.5+</button>
+        <button class="filter-toggle" type="button" data-full-season-toggle aria-pressed="false" hidden>全季放出</button>
+      </div>
+      {{end}}
+    </div>
     {{if $hasCards}}
-    <div class="drama-filter-search">
+    <div class="filter-bar__controls">
       {{template "search-box" "搜片名…"}}
       <button class="filter-reset" type="button" data-filter-reset hidden>重置</button>
-    </div>
-    <div class="drama-filter-shortcuts" role="group" aria-label="快捷筛选">
-      {{if .EmbyConfigured}}<button class="filter-toggle" type="button" data-hide-emby-toggle aria-pressed="false" hidden title="隐藏已入库">隐藏入库</button>{{end}}
-      <button class="filter-toggle" type="button" data-follow-toggle aria-pressed="false" hidden>★ 在追</button>
-      <button class="filter-toggle" type="button" data-premiere-toggle aria-pressed="false" hidden>新剧</button>
-      {{if .Premieres}}<button class="filter-toggle" type="button" data-returning-toggle aria-pressed="false" hidden>回归</button>{{end}}
-      <button class="filter-toggle" type="button" data-high-rated-toggle aria-pressed="false" hidden>★ 7.5+</button>
-      <button class="filter-toggle" type="button" data-full-season-toggle aria-pressed="false" hidden>全季放出</button>
     </div>
     {{end}}
   </div>
   {{if $hasCards}}
-  <div class="drama-filter-facets">
+  <div class="filter-bar__facets">
     <div class="facet-row" data-facet-region-row hidden>
       <span class="facet-label">地区</span>
       <div class="facet-pills" data-facet-region role="group" aria-label="按地区筛选"></div>
@@ -1150,6 +1238,7 @@
 </div>
 {{end}}
 {{define "new-band"}}<span class="new-band" title="{{.}}" aria-label="{{.}}">新剧</span>{{end}}
+{{define "inlib-badge"}}<span class="inlib-badge" title="Emby 已入库{{if .EmbyResolution}} · {{.EmbyResolution}}{{end}}{{if .EmbyHasZhSub}} · 中字{{end}}" aria-label="Emby 已入库"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4 6.5 11.6 12.8 4.8"/></svg></span>{{end}}
 {{define "drama-logos"}}<span class="logos">{{range .Platforms}}{{if .Logo}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="15" height="15">{{end}}{{end}}</span>{{end}}
 {{define "drama-card"}}
 <li class="card drama-card"{{if and .UpdateState (not .Returning)}} data-premiere="1"{{end}}{{if .Returning}} data-returning="1"{{end}}{{if .Followed}} data-followed="1"{{end}}{{if eq .ReleaseNote "全季放出"}} data-full-season="1"{{end}}{{if .MPSubscribed}} data-mp-subscribed="1"{{end}}{{if .MPBestVersion}} data-mp-best="1"{{end}}{{if .EmbyInLibrary}} data-emby-in-library="1"{{end}}
@@ -1200,14 +1289,13 @@
         {{if .MPSubscribed}}
           <span class="mp-band mp-band--{{.MPBadgeTone}}">{{.MPBadgeText}}</span>
           {{if .MPBestVersion}}<span class="mp-band mp-band--wash">洗版</span>{{end}}
-        {{else if .EmbyInLibrary}}
-          <span class="mp-band mp-band--ok">Emby 已入库</span>
-        {{else}}
+        {{else if not .EmbyInLibrary}}
           {{if .Followed}}<span class="follow-band">★ 在追</span>{{end}}
           {{if .UnwatchedCount}}<span class="unwatched-band">待看 {{.UnwatchedCount}} 集</span>{{end}}
         {{end}}
         {{if .NextAirLabel}}<span class="countdown-band">{{.NextAirLabel}}</span>{{else if .Returning}}<span class="return-band" title="{{.UpdateState}}" aria-label="{{.UpdateState}}">第 {{.Season}} 季</span>{{else if .UpdateState}}{{template "new-band" .UpdateState}}{{end}}
       </span>
+      {{if .EmbyInLibrary}}{{template "inlib-badge" .}}{{end}}
     </span>
     <div class="card-meta"><h3 title="{{.Title}}">{{.Title}}</h3>{{if not .Overseas}}{{template "drama-logos" .}}{{end}}</div>
     {{if .EpisodeRange}}<div class="card-episodes"><span>第 {{.Season}} 季{{if .ReleaseNote}} · {{.ReleaseNote}}{{end}}</span><b>{{.EpisodeRange}} 集</b></div>{{else if and .MPSubscribed .EmbyConfigured (ne .EmbyEpCount .MPDownloadedEp)}}<div class="card-episodes"><span>第 {{.Season}} 季</span><b>MP {{.MPDownloadedEp}} · Emby {{.EmbyEpCount}}</b></div>{{else if .MPSubscribed}}<div class="card-episodes"><span>第 {{.Season}} 季{{if .EmbyConfigured}} · Emby 同步{{else if .MPDownloadedEp}} · MP 已下载{{end}}</span><b>{{.ProgressCurrentEp}} 集</b></div>{{else if and .EmbyConfigured .EmbyInLibrary .EmbyEpCount}}<div class="card-episodes"><span>第 {{.Season}} 季 · Emby 入库</span><b>{{.EmbyEpCount}} 集</b></div>{{end}}
@@ -1258,27 +1346,27 @@
     {{if .Page}}<a class="card-link card-picture{{if .Poster}} is-loading{{end}}" href="{{if .VerifiedPage}}{{.VerifiedPage}}{{else}}{{.Page}}{{end}}" target="_blank" rel="noopener" aria-label="{{if .ShowInfo}}查看《{{.Title}}》场次{{else if .VerifiedPage}}打开《{{.Title}}》爱奇艺正片{{else if .Digital}}查看《{{.Title}}》数字发行记录{{else}}查看《{{.Title}}》平台档期{{end}}">{{else}}<div class="card-link card-picture{{if .Poster}} is-loading{{end}}">{{end}}
       <span class="placeholder" aria-hidden="true">{{.Title}}</span>{{if .Poster}}<img src="{{thumb .Poster}}" {{if and .Fallback (ne .Poster .Fallback)}}data-fallback="{{img .Fallback}}"{{end}} alt="" loading="lazy" decoding="async" width="420" height="630">{{end}}
       <span class="card-badges">
-        {{if .EmbyInLibrary}}<span class="film-pill is-library"><i></i>已入库</span>
-        {{else if and .MPSubscribed .MPBestVersion}}<span class="film-pill is-wash"><i></i>洗版中</span>
-        {{else if .MPSubscribed}}<span class="film-pill is-sub"><i></i>已订阅</span>
-        {{else if .Followed}}<span class="film-pill is-follow"><i></i>在追</span>
-        {{else if eq .ReleaseStage "hd"}}<span class="film-pill is-hd"><i></i>高清</span>
-        {{else if eq .ReleaseStage "theater"}}<span class="film-pill is-theater"><i></i>院线</span>
-        {{else if .NextAirLabel}}<span class="film-pill is-upcoming"><i></i>{{.NextAirLabel}}</span>{{end}}
+        {{if and .MPSubscribed .MPBestVersion}}<span class="film-pill is-wash"><i></i>洗版中</span>
+        {{else if and .MPSubscribed (not .EmbyInLibrary)}}<span class="film-pill is-sub"><i></i>已订阅</span>
+        {{else if and .Followed (not .EmbyInLibrary)}}<span class="film-pill is-follow"><i></i>在追</span>
+        {{else if and .NextAirLabel (not .EmbyInLibrary)}}<span class="film-pill is-upcoming"><i></i>{{.NextAirLabel}}</span>{{end}}
       </span>
+      {{if .EmbyInLibrary}}{{template "inlib-badge" .}}{{end}}
     {{if .Page}}</a>{{else}}</div>{{end}}
     {{if .PanSearchHref}}<a class="film-reference" href="{{.PanSearchHref}}" target="_blank" rel="noopener" data-pan-title="{{.Title}}" aria-label="搜网盘《{{.Title}}》">搜盘</a>{{end}}
   </div>
-  <div class="card-meta"><h3 title="{{.Title}}">{{.Title}}</h3>{{if and .Platforms (ne .Region "US") (ne .Region "OVERSEAS") (ne .ReleaseStage "theater")}}{{template "drama-logos" .}}{{end}}</div>
-  {{if eq .Region "US"}}<p class="card-sub film-platform-line">{{template "film-market-line" .}}</p>{{end}}
-  {{if .ShowInfo}}<p class="film-screenings">{{.ShowInfo}}</p>{{with .Date}}<p class="film-release">公映 · {{.}}</p>{{end}}
-  {{else if eq .Region "OVERSEAS"}}
-    <p class="film-screenings film-platform-line">{{template "film-market-line" .}}</p>
-    <p class="film-release">{{if .Date}}{{.Date}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}{{else if .RatingText}}★ {{.RatingText}}{{if .GenresText}} · {{.GenresText}}{{end}}{{else if .GenresText}}{{.GenresText}}{{else}}海外数字发行{{end}}</p>
-  {{else}}
-    {{if .VerifiedPage}}<p class="film-screenings"><a href="{{.VerifiedPage}}" target="_blank" rel="noopener">{{if .VerificationFailed}}上次核实：{{end}}爱奇艺正片 · {{.FilmAccess}} ↗</a></p>{{else if .Digital}}<p class="film-release">{{if .Date}}{{.Date}} · {{end}}数字发行{{if .RatingText}} · ★ {{.RatingText}}{{end}}</p>{{else if .Date}}<p class="film-release">{{.Date}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}</p>{{end}}
-    {{if .Rescheduled}}<ul class="film-platforms" aria-label="改档记录">{{range .Rescheduled}}<li><img class="logo" src="{{.Logo}}" alt="{{.Name}}" width="15" height="15"><span>已改期至 {{.Date}}</span></li>{{end}}</ul>{{end}}
-  {{end}}
+  <div class="card-meta">
+    <h3 title="{{.Title}}">{{.Title}}</h3>
+    {{if .RatingText}}<span class="film-rating">★ {{.RatingText}}</span>{{end}}
+  </div>
+  <p class="card-sub film-sub">
+    {{with .MoviePlatformLogos}}<span class="logos">{{range .}}<img class="mini-logo" src="{{.Logo}}" alt="{{.Name}}" title="{{.Name}}" width="13" height="13">{{end}}</span>{{end}}
+    {{if .ShowInfo}}<span>{{.ShowInfo}}{{if .Date}} · {{.Date}}{{end}}</span>
+    {{else if .Date}}<span>{{.Date}}{{if .RegionLabel}} · {{.RegionLabel}}{{end}}</span>
+    {{else if .RegionLabel}}<span>{{.RegionLabel}}{{if .GenresText}} · {{.GenresText}}{{end}}</span>
+    {{else if .GenresText}}<span>{{.GenresText}}</span>
+    {{else if .FilmAccessLabel}}<span>{{.FilmAccessLabel}}</span>{{end}}
+  </p>
 </li>
 {{end}}
 {{define "close-icon"}}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>{{end}}

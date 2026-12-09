@@ -612,6 +612,7 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	mux.Handle("GET /prefs", prefsHandler(db, now))
 	mux.Handle("POST /prefs", prefsHandler(db, now))
 	registerMoviePilotRoutes(mux, mp, em)
+	registerMPAuditRoutes(mux, db, now, mp, em)
 	registerEmbyRoutes(mux, em, mp)
 	registerEmbyBannerRoutes(mux, db, em)
 	registerEmbyRibbonRoutes(mux, db, em)
