@@ -6,12 +6,28 @@ const {runInNewContext} = require('node:vm');
 
 const script = readFileSync(join(__dirname, '../web/js/re0-emby.user.js'), 'utf8');
 
-async function loadDetail(config, respond) {
+async function loadDetail(config, respond, page = 'detail') {
   const requests = [];
   const badge = {style: {}, setAttribute() {}};
-  const heading = {textContent: '整容日记', after(element) { assert.equal(element, badge); }};
+  let placement;
+  const heading = {textContent: '整容日记', after(element) { assert.equal(element, badge); placement = 'title'; }};
+  const poster = {tagName: 'DIV', style: {}, append(element) { assert.equal(element, badge); placement = 'poster'; }};
+  const card = {
+    href: 'https://re0.me/tmdb/movie/286995',
+    querySelector(selector) {
+      if (selector.includes('MediaCard_poster__')) return poster;
+      return selector.startsWith('h3') ? heading : null;
+    },
+  };
+  const hero = {
+    querySelector(selector) {
+      if (selector.includes('Poster_poster__')) return poster;
+      return selector === 'h1' ? heading : null;
+    },
+  };
   runInNewContext(script, {
     URL, URLSearchParams, setTimeout, clearTimeout,
+    getComputedStyle: () => ({position: 'static'}),
     GM_getValue(key) {
       assert.equal(key, 'emby');
       return config;
@@ -22,19 +38,26 @@ async function loadDetail(config, respond) {
       queueMicrotask(() => respond(options, requests.length));
       return {abort() {}};
     },
-    IntersectionObserver: class {},
+    IntersectionObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(target) { queueMicrotask(() => this.callback([{target, isIntersecting: true}])); }
+      unobserve() {}
+    },
     MutationObserver: class { observe() {} },
     document: {
       body: {},
       createElement: () => badge,
-      querySelectorAll: () => [],
-      querySelector: (selector) => selector === 'main h1' ? heading : null,
+      querySelectorAll: () => page === 'list' ? [card] : [],
+      querySelector(selector) {
+        if (page === 'poster-detail' && selector.includes('MediaInfo_hero__')) return hero;
+        return page !== 'list' && selector === 'main h1' ? heading : null;
+      },
     },
-    location: new URL('https://re0.me/tmdb/movie/286995'),
+    location: new URL(page === 'list' ? 'https://re0.me/movie' : 'https://re0.me/tmdb/movie/286995'),
     window: {addEventListener() {}},
   });
   await new Promise(setImmediate);
-  return {requests, badge};
+  return {requests, badge, placement, poster};
 }
 
 test('queries the configured Emby API directly using the work ID', async () => {
@@ -73,4 +96,15 @@ test('leaves unconfigured users at the Emby setup prompt without sending a reque
   const {requests, badge} = await loadDetail(null, () => assert.fail('unexpected request'));
   assert.equal(requests.length, 0);
   assert.equal(badge.textContent, 'Emby 待配置');
+});
+
+test('overlays the Emby result on poster frames in the list and detail view', async () => {
+  for (const page of ['list', 'poster-detail']) {
+    const {badge, placement, poster} = await loadDetail({url: 'https://media.example.test', key: 'test-key'},
+      (req) => req.onload({status: 200, response: {Items: [{Type: 'Movie', ProviderIds: {Tmdb: '286995'}}]}}), page);
+    assert.equal(placement, 'poster', page);
+    assert.match(badge.style.cssText, /position:absolute/);
+    assert.equal(poster.style.position, 'relative');
+    assert.equal(badge.textContent, 'Emby 已入库');
+  }
 });

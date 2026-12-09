@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         剧候 · 影巢 Emby 查库
 // @namespace    https://github.com/atomjaylee/juhou
-// @version      2.1.0
+// @version      2.1.1
 // @description  直接调用 Emby API，在影巢显示影视入库状态
 // @match        https://re0.me/*
 // @match        https://www.re0.me/*
@@ -22,6 +22,7 @@
   const config = {url: normalizeEmbyURL(saved.url || ''), key: saved.key || ''};
   const badgeClass = 'juhou-re0-emby-status';
   const cardSelector = 'a[class*="MediaCard_card__"], a[href^="/movie/"], a[href^="/tv/"], a[href^="/tmdb/"]';
+  const posterSelector = '[class*="MediaCard_poster__"], [class*="Poster_poster__"]';
   const mediaMarkerSelector = '[data-hdhive-emby-card]';
   const checks = new Map();
   const badges = new WeakMap();
@@ -136,12 +137,22 @@
     };
   }
 
-  function showBadge(target, media) {
-    if (!target) return;
-    const previous = badges.get(target);
+  function findPoster(scope) {
+    const poster = scope?.querySelector(posterSelector);
+    return poster?.tagName === 'IMG' || poster?.tagName === 'PICTURE' ? poster.parentElement : poster;
+  }
+
+  function showBadge(target, media, poster) {
+    const anchor = poster || target;
+    if (!anchor) return;
+    if (poster && target !== poster) {
+      badges.get(target)?.badge.remove();
+      badges.delete(target);
+    }
+    const previous = badges.get(anchor);
     if (!media) {
       previous?.badge.remove();
-      badges.delete(target);
+      badges.delete(anchor);
       return;
     }
     const key = JSON.stringify(media);
@@ -153,8 +164,15 @@
     badge.setAttribute('role', 'status');
     badge.style.cssText = 'display:inline-block;margin-inline-start:.5em;padding:.12em .45em;border-radius:.35em;' +
       'font:600 12px/1.5 system-ui;vertical-align:middle;white-space:nowrap;color:#fff';
-    target.after(badge);
-    badges.set(target, {key, badge});
+    if (poster) {
+      if (getComputedStyle(poster).position === 'static') poster.style.position = 'relative';
+      badge.style.cssText += ';position:absolute;right:6px;bottom:6px;z-index:5;margin:0;' +
+        'box-sizing:border-box;max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 4px #0008';
+      poster.append(badge);
+    } else {
+      target.after(badge);
+    }
+    badges.set(anchor, {key, badge});
     const setStatus = (label, color, hint = '') => {
       badge.textContent = `Emby ${label}`;
       badge.style.backgroundColor = color;
@@ -191,19 +209,20 @@
           return;
         }
         const year = card.querySelector('[class*="MediaCard_meta__"]')?.textContent;
-        showBadge(title, mediaInfo(href.pathname, title.textContent, year, card.querySelector(mediaMarkerSelector)));
+        showBadge(title, mediaInfo(href.pathname, title.textContent, year, card.querySelector(mediaMarkerSelector)), findPoster(card));
       });
     }
 
     const hero = document.querySelector('[class*="MediaInfo_hero__"]');
     const heading = hero?.querySelector('h1') || document.querySelector('main h1');
+    const poster = findPoster(hero);
     const marker = hero?.querySelector(`${mediaMarkerSelector}, [data-title][data-year]`);
     const tmdbLink = hero?.querySelector('a[href^="https://www.themoviedb.org/"], a[href^="https://themoviedb.org/"]');
     const title = heading?.textContent;
     const year = title?.match(/\((\d{4})\)\s*$/)?.[1];
     const media = mediaInfo(location.pathname, title?.replace(/\s*\(\d{4}\)\s*$/, ''), year, marker,
       tmdbLink ? new URL(tmdbLink.href).pathname : undefined);
-    showBadge(heading, media);
+    showBadge(heading || poster, media, poster);
   }
 
   GM_registerMenuCommand('剧候：配置 Emby 查库', configure);
