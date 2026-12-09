@@ -18,6 +18,21 @@ import (
 	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
+func TestRE0UserscriptInstallURL(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := handler(db, time.Now, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/js/re0-emby.user.js", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "javascript") ||
+		!strings.HasPrefix(w.Body.String(), "// ==UserScript==\n") {
+		t.Fatalf("userscript install URL returned %d (%s)", w.Code, w.Header().Get("Content-Type"))
+	}
+}
+
 func TestMovieCastRouteProvidesCachedPortraitURLs(t *testing.T) {
 	db, err := openDB(":memory:")
 	if err != nil {
