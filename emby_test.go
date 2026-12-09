@@ -11,8 +11,65 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/emby"
 	"github.com/atomjaylee/juhou/internal/moviepilot"
 )
+
+func TestEmbyLookupUsesConfiguredLibraryAndSession(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	cfg := &configStore{cfg: appConfig{
+		Auth: authFileConfig{Password: "lookup-test-password"},
+		Emby: embyFileConfig{URL: "https://emby.example.test", APIKey: "private-emby-key"},
+	}}
+	em := newEmbyManager(db, time.Now)
+	em.SetConfigStore(cfg)
+	h := handlerWithSettings(db, time.Now, nil, nil, "", nil, em, &settingsService{config: cfg})
+
+	lookup := func(query string, authenticated, action bool, status int, expected string) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/api/emby/lookup?"+query, nil)
+		if authenticated {
+			r.AddCookie(&http.Cookie{Name: authCookieName, Value: authSessionToken(cfg.cfg.Auth.Password)})
+		}
+		if action {
+			r.Header.Set("X-Juhou-Action", "1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		body := w.Body.String()
+		if w.Code != status || !strings.Contains(body, expected) || strings.Contains(body, "private-emby-key") ||
+			strings.Contains(body, "emby.example.test") || w.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Fatalf("lookup %q returned %d: %s", query, w.Code, body)
+		}
+	}
+
+	lookup("type=movie&tmdb_id=286995", false, true, http.StatusUnauthorized, "请先登录")
+	lookup("type=movie&tmdb_id=286995", true, false, http.StatusForbidden, "action header required")
+	lookup("type=movie&tmdb_id=286995", true, true, http.StatusServiceUnavailable, "pending")
+
+	em.items = []emby.MediaItem{
+		{ID: "emby-1", Type: "Movie", TMDBID: 286995, Name: "整容日記", Year: 2014},
+		{ID: "emby-2", Type: "Series", Name: "同名作品", Year: 2003},
+		{ID: "emby-3", Type: "Series", Name: "同名作品", Year: 2026},
+	}
+	em.index = buildEmbyIndexFromParts(em.items, nil)
+	em.lastSync = time.Now()
+	em.status = "ok"
+
+	lookup("type=movie&tmdb_id=286995", true, true, http.StatusOK, `"found":true`)
+	lookup("type=tv&tmdb_id=286995", true, true, http.StatusOK, `"found":false`)
+	lookup("type=tv&title=同名作品&year=2026", true, true, http.StatusOK, `"found":true`)
+	lookup("type=tv&title=同名作品&year=2025", true, true, http.StatusOK, `"found":false`)
+	lookup("type=movie&tmdb_id=12345&title=整容日記&year=2014", true, true, http.StatusOK, `"found":false`)
+	lookup("type=collection&tmdb_id=286995", true, true, http.StatusBadRequest, "invalid")
+	em.status = "error"
+	lookup("type=movie&tmdb_id=286995", true, true, http.StatusServiceUnavailable, "sync_failed")
+}
 
 func TestEmbyConfigMaskingAndThreeWayReconciliation(t *testing.T) {
 	db, err := openDB(filepath.Join(t.TempDir(), "emby.db"))
