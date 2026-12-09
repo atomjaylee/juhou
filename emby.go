@@ -9,7 +9,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -934,15 +933,9 @@ type embyTitleKey struct {
 	isMovie bool
 }
 
-type embyTitleYearKey struct {
-	embyTitleKey
-	year int
-}
-
 type embyIndex struct {
 	byTMDB           map[embyItemKey]emby.MediaItem
 	byTitle          map[embyTitleKey]emby.MediaItem
-	byTitleYear      map[embyTitleYearKey][]int64
 	episodesBySeries map[string][]emby.EpisodeInfo
 }
 
@@ -950,7 +943,6 @@ func buildEmbyIndexFromParts(items []emby.MediaItem, episodesBySeries map[string
 	idx := &embyIndex{
 		byTMDB:           make(map[embyItemKey]emby.MediaItem, len(items)),
 		byTitle:          make(map[embyTitleKey]emby.MediaItem, len(items)),
-		byTitleYear:      make(map[embyTitleYearKey][]int64, len(items)),
 		episodesBySeries: episodesBySeries,
 	}
 	for _, it := range items {
@@ -965,10 +957,6 @@ func buildEmbyIndexFromParts(items []emby.MediaItem, episodesBySeries map[string
 			tk := embyTitleKey{title: norm, isMovie: isMovie}
 			if _, exists := idx.byTitle[tk]; !exists {
 				idx.byTitle[tk] = it
-			}
-			if it.Year > 0 {
-				yk := embyTitleYearKey{embyTitleKey: tk, year: it.Year}
-				idx.byTitleYear[yk] = append(idx.byTitleYear[yk], it.TMDBID)
 			}
 		}
 	}
@@ -996,44 +984,6 @@ func (idx embyIndex) match(tmdbID int64, title string, isMovie bool) (emby.Media
 		}
 	}
 	return emby.MediaItem{}, nil, false
-}
-
-func (idx embyIndex) contains(tmdbID int64, title string, year int, isMovie bool) bool {
-	if _, ok := idx.byTMDB[embyItemKey{tmdbID: tmdbID, isMovie: isMovie}]; ok {
-		return true
-	}
-	key := embyTitleYearKey{embyTitleKey: embyTitleKey{title: normalizeMPTitle(title), isMovie: isMovie}, year: year}
-	for _, id := range idx.byTitleYear[key] {
-		if tmdbID == 0 || id == 0 || id == tmdbID {
-			return true
-		}
-	}
-	return false
-}
-
-func (m *embyManager) serveLookup(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	kind, title := q.Get("type"), strings.TrimSpace(q.Get("title"))
-	rawID := q.Get("tmdb_id")
-	tmdbID, idErr := strconv.ParseInt(rawID, 10, 64)
-	year, _ := strconv.Atoi(q.Get("year"))
-	if (kind != "movie" && kind != "tv") || len(title) > 512 ||
-		(rawID != "" && (idErr != nil || tmdbID <= 0)) || (tmdbID == 0 && (title == "" || year <= 0)) {
-		writeJSONResponse(w, http.StatusBadRequest, map[string]string{"status": "invalid", "error": "缺少有效的影视编号或片名和年份"})
-		return
-	}
-	state := m.State(r.Context())
-	switch {
-	case !state.Configured:
-		writeJSONResponse(w, http.StatusServiceUnavailable, map[string]string{"status": "unconfigured", "error": "请在剧候设置中连接 Emby"})
-	case state.Status == "error":
-		writeJSONResponse(w, http.StatusServiceUnavailable, map[string]string{"status": "sync_failed", "error": "请在剧候设置中查看 Emby 同步异常"})
-	case state.LastSync.IsZero():
-		writeJSONResponse(w, http.StatusServiceUnavailable, map[string]string{"status": "pending", "error": "剧候还没完成首次 Emby 同步"})
-	default:
-		idx := buildEmbyIndex(state)
-		writeJSONResponse(w, http.StatusOK, map[string]bool{"found": idx.contains(tmdbID, title, year, kind == "movie")})
-	}
 }
 
 type embyConfigPublicPayload struct {
@@ -1087,12 +1037,6 @@ func registerEmbyRoutes(mux *http.ServeMux, em *embyManager, mp *mpManager) {
 		}
 		return mp.State(ctx).Subs
 	}
-
-	mux.HandleFunc("GET /api/emby/lookup", func(w http.ResponseWriter, r *http.Request) {
-		if requireAction(w, r) {
-			em.serveLookup(w, r)
-		}
-	})
 
 	mux.HandleFunc("GET /api/emby/config", func(w http.ResponseWriter, r *http.Request) {
 		if em == nil {

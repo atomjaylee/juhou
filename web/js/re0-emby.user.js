@@ -1,17 +1,15 @@
 // ==UserScript==
 // @name         剧候 · 影巢 Emby 查库
 // @namespace    https://github.com/atomjaylee/juhou
-// @version      2.0.0
-// @description  用剧候已连接的 Emby 媒体库标记影巢影视入库状态
+// @version      2.1.0
+// @description  直接调用 Emby API，在影巢显示影视入库状态
 // @match        https://re0.me/*
 // @match        https://www.re0.me/*
 // @run-at       document-idle
 // @noframes
 // @sandbox      DOM
-// @grant        GM_info
 // @grant        GM_getValue
 // @grant        GM_setValue
-// @grant        GM_deleteValue
 // @grant        GM_registerMenuCommand
 // @grant        GM_xmlhttpRequest
 // @connect      *
@@ -20,10 +18,8 @@
 (() => {
   'use strict';
 
-  const scriptURL = GM_info.script.downloadURL || GM_info.script.fileURL || '';
-  const installedFrom = normalizeJuhouURL(scriptURL.replace(/\/js\/re0-emby\.user\.js(?:\?.*)?$/, '/'));
-  const juhouURL = GM_getValue('juhouURL', '') || installedFrom;
-  if (GM_getValue('emby', null) !== null) GM_deleteValue('emby');
+  const saved = GM_getValue('emby', {}) ?? {};
+  const config = {url: normalizeEmbyURL(saved.url || ''), key: saved.key || ''};
   const badgeClass = 'juhou-re0-emby-status';
   const cardSelector = 'a[class*="MediaCard_card__"], a[href^="/movie/"], a[href^="/tv/"], a[href^="/tmdb/"]';
   const mediaMarkerSelector = '[data-hdhive-emby-card]';
@@ -31,60 +27,100 @@
   const badges = new WeakMap();
   const seenCards = new WeakSet();
 
-  function normalizeJuhouURL(address) {
+  function normalizeEmbyURL(address) {
     try {
       const url = new URL(address.trim());
-      if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password &&
-          !/(^|\.)re0\.me\.?$/i.test(url.hostname) && url.pathname === '/') return url.origin;
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+          /(^|\.)re0\.me\.?$/i.test(url.hostname)) return '';
+      url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/web(?:\/index\.html)?$/i, '');
+      url.search = '';
+      url.hash = '';
+      return url.href.replace(/\/$/, '');
     } catch {
-      // 粘贴源码安装时可能没有脚本下载地址。
+      return '';
     }
-    return '';
   }
 
   function configure() {
-    const address = window.prompt('请输入平时打开剧候的网址。Emby 连接配置从剧候读取。', juhouURL);
+    const address = window.prompt('Emby 服务器地址（可以粘贴浏览器里的 Emby 网页地址）', config.url);
     if (address === null) return;
-    const url = normalizeJuhouURL(address);
+    const url = normalizeEmbyURL(address);
     if (!url) {
-      window.alert('请输入剧候的 http:// 或 https:// 首页地址。');
+      window.alert('请输入可直接访问的 Emby 地址。');
       return;
     }
-    GM_setValue('juhouURL', url);
+    const reuseKey = url === config.url && config.key;
+    const entry = window.prompt(reuseKey ? 'Emby API 密钥（留空沿用已保存的密钥）' : 'Emby API 密钥（在 Emby 管理后台创建）');
+    if (entry === null) return;
+    const key = entry.trim() || reuseKey;
+    if (!key) return;
+    GM_setValue('emby', {url, key});
     window.location.reload();
+  }
+
+  function lookupError(label, hint) {
+    return Object.assign(new Error(hint), {label});
   }
 
   function request(url) {
     return new Promise((resolve, reject) => {
-      // Tampermonkey 在禁止跳转时使用 fetch，需在脚本里处理超时。
-      const timeout = setTimeout(() => {
-        reject(new Error('剧候查库请求超时'));
-        req.abort();
-      }, 8000);
+      let timeout;
       const failed = () => {
         clearTimeout(timeout);
-        reject(new Error('连不上剧候，请检查剧候地址和油猴的访问授权'));
+        reject(lookupError('连不上', '请用浏览器打开 Emby，填写跳转后的地址，并确认油猴已获准访问该地址'));
       };
       const req = GM_xmlhttpRequest({
-        method: 'GET', url, redirect: 'error', responseType: 'json',
-        headers: {'Accept': 'application/json', 'X-Juhou-Action': '1'},
+        method: 'GET', url, anonymous: true, redirect: 'error', responseType: 'json',
+        headers: {'Accept': 'application/json', 'X-Emby-Token': config.key},
         onload: response => {
           clearTimeout(timeout);
           resolve(response);
         },
         onerror: failed, onabort: failed,
       });
+      // Tampermonkey 的匿名请求使用 fetch，需在脚本里处理超时。
+      timeout = setTimeout(() => {
+        reject(lookupError('请求超时', 'Emby 没有在 8 秒内响应'));
+        req.abort();
+      }, 8000);
     });
   }
 
+  async function searchItems(type, filters) {
+    const params = new URLSearchParams({
+      Recursive: 'true', IncludeItemTypes: type, Fields: 'ProviderIds,OriginalTitle',
+      EnableImages: 'false', EnableUserData: 'false', GroupItemsIntoCollections: 'false', Limit: '30', ...filters,
+    });
+    const base = /\/emby$/i.test(new URL(config.url).pathname) ? config.url : `${config.url}/emby`;
+    let response = await request(`${base}/Items?${params}`);
+    if (base !== config.url && (response.status === 404 || (response.status === 200 && !Array.isArray(response.response?.Items)))) {
+      response = await request(`${config.url}/Items?${params}`);
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw lookupError('鉴权失败', `Emby 拒绝访问（${response.status}），请检查 API 密钥和访问权限`);
+    }
+    if (response.status === 404) throw lookupError('接口未找到', '请检查 Emby 服务器地址和反向代理路径');
+    if (response.status !== 200) throw lookupError('服务异常', `Emby 返回 HTTP ${response.status}`);
+    const data = response.response;
+    if (!Array.isArray(data?.Items)) throw lookupError('响应异常', 'Emby 接口没有返回媒体列表，请检查地址是否指向 Emby');
+    return data.Items.filter(item => item?.Type === type);
+  }
+
+  const normalizeTitle = title => String(title || '').normalize('NFKC').trim().toLowerCase();
+  const tmdbID = item => Object.entries(item.ProviderIds || {})
+    .find(([provider]) => provider.toLowerCase() === 'tmdb')?.[1];
+
   async function inLibrary({type, id, title, year}) {
-    const params = new URLSearchParams({type: type === 'Movie' ? 'movie' : 'tv', tmdb_id: id, title, year});
-    const {status, response} = await request(`${juhouURL}/api/emby/lookup?${params}`);
-    if (status === 401) return 'login_required';
-    if (status === 404) return 'update_required';
-    if (status === 503) return response?.status;
-    if (status !== 200 || typeof response?.found !== 'boolean') throw new Error(`剧候没有返回有效的查库结果（${status}）`);
-    return response.found ? 'found' : 'missing';
+    if (id) {
+      const items = await searchItems(type, {AnyProviderIdEquals: `tmdb.${id}`});
+      if (items.some(item => String(tmdbID(item)) === id)) return true;
+    }
+    if (!title || !year) return false;
+    const items = await searchItems(type, {SearchTerm: title, Years: year});
+    const normalized = normalizeTitle(title);
+    return items.some(item => String(item.ProductionYear) === year &&
+      [item.Name, item.OriginalTitle].some(name => normalizeTitle(name) === normalized) &&
+      (!id || !tmdbID(item) || String(tmdbID(item)) === id));
   }
 
   function mediaInfo(path, title, year, marker, tmdbPath) {
@@ -125,8 +161,8 @@
       badge.title = hint;
     };
 
-    if (!juhouURL) {
-      setStatus('待连接剧候', '#52525b', '从剧候的 Emby 设置安装脚本，或在油猴菜单填写剧候地址');
+    if (!config.url || !config.key) {
+      setStatus('待配置', '#52525b', '油猴菜单 → 剧候：配置 Emby 查库');
       return;
     }
     if (!media.id && !(media.title && media.year)) {
@@ -137,22 +173,14 @@
     if (!checks.has(key)) {
       checks.set(key, inLibrary(media));
     }
-    checks.get(key).then(status => {
-      const statuses = {
-        found: ['已入库', '#166534', media.type === 'Series' ? '已找到这部剧，季集完整度需在 Emby 查看' : ''],
-        missing: ['未查到', '#52525b', '剧候已同步的媒体库中未找到这部作品'],
-        login_required: ['请登录剧候', '#9a3412', '在同一个 Chrome 浏览器里登录剧候，再刷新影巢'],
-        update_required: ['请更新剧候', '#9a3412', '当前剧候还没有影巢查库功能'],
-        unconfigured: ['剧候未连接', '#9a3412', '请在剧候设置中连接 Emby'],
-        pending: ['剧候待同步', '#52525b', '请等待剧候首次同步 Emby 媒体库'],
-        sync_failed: ['剧候同步失败', '#9a3412', '请在剧候设置中查看 Emby 同步异常'],
-      };
-      setStatus(...(Object.hasOwn(statuses, status) ? statuses[status] : ['查询失败', '#9a3412']));
-    }, error => setStatus('查询失败', '#9a3412', error.message));
+    checks.get(key).then(found => {
+      setStatus(found ? '已入库' : '未查到', found ? '#166534' : '#52525b',
+        found && media.type === 'Series' ? '已找到这部剧，季集完整度需在 Emby 查看' : '');
+    }, error => setStatus(error.label || '查询失败', '#9a3412', error.message));
   }
 
   function scan() {
-    if (juhouURL) {
+    if (config.url && config.key) {
       document.querySelectorAll(cardSelector).forEach(card => {
         const href = new URL(card.href);
         if (href.origin !== location.origin) return;
@@ -178,7 +206,7 @@
     showBadge(heading, media);
   }
 
-  GM_registerMenuCommand('剧候：设置剧候地址', configure);
+  GM_registerMenuCommand('剧候：配置 Emby 查库', configure);
   GM_registerMenuCommand('剧候：重新查库', () => window.location.reload());
   const visibleCards = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
