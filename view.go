@@ -731,6 +731,8 @@ func applyPanSearchURL(v *pageView, tpl string) {
 		for i := range cards {
 			if cards[i].Movie {
 				cards[i].PanSearchHref = formatPanSearchURL(tpl, cards[i].Title, cards[i].Year, cards[i].TMDBID)
+			} else {
+				cards[i].PanSearchHref = buildSearchPanHref(false, cards[i].TMDBID, cards[i].Title)
 			}
 		}
 	}
@@ -741,8 +743,17 @@ func applyPanSearchURL(v *pageView, tpl string) {
 	fill(v.FollowingUpcoming)
 	fill(v.FollowingRecent)
 	fill(v.FollowingOther)
+	if v.Calendar != nil {
+		fill(v.Calendar.Selected.Cards)
+	}
 	if v.MovieCalendar != nil {
 		fill(v.MovieCalendar.Selected.Cards)
+	}
+	for i := range v.UpcomingPremieres {
+		fill(v.UpcomingPremieres[i].Cards)
+	}
+	for i := range v.RecentPremieres {
+		fill(v.RecentPremieres[i].Cards)
 	}
 }
 

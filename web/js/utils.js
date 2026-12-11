@@ -165,10 +165,10 @@ export function buildEmbyPlayURL(itemId) {
 
 export function buildTVPanURL(tmdbId, title) {
   if (tmdbId > 0) {
-    return `https://re0.tv/tmdb/${encodeURIComponent(String(tmdbId))}`;
+    return `https://re0.me/tmdb/tv/${encodeURIComponent(String(tmdbId))}`;
   }
   const cleanTitle = (title || '').trim();
-  return cleanTitle ? `https://re0.tv/search?q=${encodeURIComponent(cleanTitle)}` : '';
+  return cleanTitle ? `https://re0.me/search?keyword=${encodeURIComponent(cleanTitle)}` : '';
 }
 
 export async function callMPAPI(url, body) {

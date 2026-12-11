@@ -1281,8 +1281,8 @@
   data-poster="{{img .Poster}}"
   data-backdrop="{{img .Backdrop}}"
   data-source="{{.EpisodeSource}}">
-  <a class="card-link" href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{.Title}}{{if .EpisodeRange}}，第 {{.Season}} 季，第 {{.EpisodeRange}} 集{{end}}{{if .Overseas}}，{{.RegionLabel}}{{if .NetworkLabel}} · {{.NetworkLabel}}{{end}}{{end}}，查看详情">
-    <span class="card-picture{{if .Poster}} is-loading{{end}}">
+  <div class="card-picture-wrap">
+    <a class="card-link card-picture{{if .Poster}} is-loading{{end}}" href="{{.Page}}" target="_blank" rel="noopener" aria-label="{{.Title}}{{if .EpisodeRange}}，第 {{.Season}} 季，第 {{.EpisodeRange}} 集{{end}}{{if .Overseas}}，{{.RegionLabel}}{{if .NetworkLabel}} · {{.NetworkLabel}}{{end}}{{end}}，查看详情">
       <span class="placeholder" aria-hidden="true">{{.Title}}</span>
       {{if .Poster}}<img src="{{thumb .Poster}}" {{if .Fallback}}data-fallback="{{img .Fallback}}"{{end}} alt="" loading="lazy" decoding="async" width="420" height="630">{{end}}
       <span class="card-badges">
@@ -1296,7 +1296,10 @@
         {{if .NextAirLabel}}<span class="countdown-band">{{.NextAirLabel}}</span>{{else if .Returning}}<span class="return-band" title="{{.UpdateState}}" aria-label="{{.UpdateState}}">第 {{.Season}} 季</span>{{else if .UpdateState}}{{template "new-band" .UpdateState}}{{end}}
       </span>
       {{if .EmbyInLibrary}}{{template "inlib-badge" .}}{{end}}
-    </span>
+    </a>
+    {{if .PanSearchHref}}<a class="film-reference" href="{{.PanSearchHref}}" target="_blank" rel="noopener" data-pan-title="{{.Title}}" aria-label="搜网盘《{{.Title}}》">搜盘</a>{{end}}
+  </div>
+  <a class="card-link" href="{{.Page}}" target="_blank" rel="noopener">
     <div class="card-meta"><h3 title="{{.Title}}">{{.Title}}</h3>{{if not .Overseas}}{{template "drama-logos" .}}{{end}}</div>
     {{if .EpisodeRange}}<div class="card-episodes"><span>第 {{.Season}} 季{{if .ReleaseNote}} · {{.ReleaseNote}}{{end}}</span><b>{{.EpisodeRange}} 集</b></div>{{else if and .MPSubscribed .EmbyConfigured (ne .EmbyEpCount .MPDownloadedEp)}}<div class="card-episodes"><span>第 {{.Season}} 季</span><b>MP {{.MPDownloadedEp}} · Emby {{.EmbyEpCount}}</b></div>{{else if .MPSubscribed}}<div class="card-episodes"><span>第 {{.Season}} 季{{if .EmbyConfigured}} · Emby 同步{{else if .MPDownloadedEp}} · MP 已下载{{end}}</span><b>{{.ProgressCurrentEp}} 集</b></div>{{else if and .EmbyConfigured .EmbyInLibrary .EmbyEpCount}}<div class="card-episodes"><span>第 {{.Season}} 季 · Emby 入库</span><b>{{.EmbyEpCount}} 集</b></div>{{end}}
     {{if .Overseas}}<p class="card-sub market-label">{{if eq .NetworkLabel "Netflix"}}<img class="mini-logo" src="/logos/netflix.png" alt="Netflix" width="13" height="13">{{end}}<span>{{.RegionLabel}}{{if .NetworkLabel}} · {{.NetworkLabel}}{{end}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}</span></p>{{else}}<p class="card-sub">{{if .EpisodeSource}}{{.EpisodeSource}} · 补充记录{{else}}国产剧{{if .Platforms}} · {{range $i, $p := .Platforms}}{{if $i}} / {{end}}{{$p.Name}}{{end}}{{end}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}{{end}}</p>{{end}}
