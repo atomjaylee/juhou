@@ -19,15 +19,6 @@ import (
 var reSafeEmbyID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 
 func registerEmbyBannerRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
-	if db != nil {
-		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS emby_banner_backup (
-			library_id TEXT PRIMARY KEY,
-			content_type TEXT NOT NULL,
-			data BLOB NOT NULL,
-			updated_at INTEGER NOT NULL
-		)`)
-	}
-
 	hasBackup := func(libraryID string) bool {
 		if db == nil || libraryID == "" {
 			return false

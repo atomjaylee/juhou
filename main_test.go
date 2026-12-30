@@ -15,6 +15,7 @@ import (
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
+	"github.com/atomjaylee/juhou/internal/store"
 	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
@@ -514,17 +515,21 @@ func TestPWAServiceWorkerAndJSModules(t *testing.T) {
 }
 
 func TestRetiredMovieLists(t *testing.T) {
-	db, err := openDB(":memory:")
+	path := filepath.Join(t.TempDir(), "retired.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = legacy.Exec("CREATE TABLE lists_kv_cache(key TEXT)")
+	legacy.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDB(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err = db.Exec("CREATE TABLE lists_kv_cache(key TEXT)"); err != nil {
-		t.Fatal(err)
-	}
-	if err = setupDB(db); err != nil {
-		t.Fatal(err)
-	}
 	h := handler(db, time.Now, nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/?tab=movies&section=lists", nil))
@@ -592,3 +597,5 @@ func TestSnapshotLoadCannotRepopulateInvalidatedCache(t *testing.T) {
 		t.Fatalf("stale cache after refresh: %+v %v", got, err)
 	}
 }
+
+func openDB(path string) (*sql.DB, error) { return store.Open(path) }

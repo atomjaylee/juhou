@@ -42,16 +42,6 @@ type ribbonAutoState struct {
 const ribbonAutoSettingKey = "emby_ribbon_auto"
 
 func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
-	if db != nil {
-		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS emby_ribbon_backup (
-			item_id TEXT PRIMARY KEY,
-			content_type TEXT NOT NULL,
-			data BLOB NOT NULL,
-			ribbon_kind TEXT NOT NULL DEFAULT '',
-			updated_at INTEGER NOT NULL
-		)`)
-	}
-
 	requireAction := func(w http.ResponseWriter, r *http.Request) bool {
 		if r.Header.Get("X-Juhou-Action") != "1" {
 			writeJSONResponse(w, http.StatusForbidden, map[string]any{"ok": false, "error": "缺少操作校验头"})

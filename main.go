@@ -17,7 +17,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -31,8 +30,8 @@ import (
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/jobs"
 	"github.com/atomjaylee/juhou/internal/rules"
+	"github.com/atomjaylee/juhou/internal/store"
 	"github.com/atomjaylee/juhou/internal/tmdb"
-	_ "modernc.org/sqlite"
 )
 
 //go:embed web
@@ -103,112 +102,6 @@ func makeHomeFuncs(webDir string) template.FuncMap {
 
 var homeFuncs = makeHomeFuncs("")
 var home = template.Must(template.New("index.html").Funcs(homeFuncs).ParseFS(assets, "web/index.html"))
-
-func openDB(path string) (*sql.DB, error) {
-	dsn := path
-	if path != ":memory:" {
-		absolute, err := filepath.Abs(path)
-		if err != nil {
-			return nil, err
-		}
-		u := url.URL{Scheme: "file", Path: absolute, RawQuery: "_pragma=busy_timeout%285000%29"}
-		dsn = u.String()
-	}
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	if path != ":memory:" {
-		var mode string
-		if err := db.QueryRow(`PRAGMA journal_mode=WAL`).Scan(&mode); err != nil || !strings.EqualFold(mode, "wal") {
-			db.Close()
-			return nil, fmt.Errorf("enable SQLite WAL (mode %q): %v", mode, err)
-		}
-		_, _ = db.Exec(`PRAGMA synchronous=NORMAL`)
-		db.SetMaxOpenConns(4)
-	}
-	if err := setupDB(db); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
-}
-
-func setupDB(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS source_snapshot (
-		id TEXT PRIMARY KEY NOT NULL, last_success TEXT,
-		payload TEXT NOT NULL DEFAULT '[]', failed INTEGER NOT NULL DEFAULT 0
-	)`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS user_pref (
-		work_key TEXT PRIMARY KEY NOT NULL,
-		state TEXT NOT NULL,
-		title TEXT NOT NULL DEFAULT '',
-		watched_ep INTEGER NOT NULL DEFAULT 0,
-		updated_at TEXT NOT NULL
-	)`); err != nil {
-		return err
-	}
-	hasWatchedEp, err := hasColumn(tx, "user_pref", "watched_ep")
-	if err != nil {
-		return err
-	}
-	if !hasWatchedEp {
-		if _, err := tx.Exec(`ALTER TABLE user_pref ADD COLUMN watched_ep INTEGER NOT NULL DEFAULT 0`); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS app_setting (
-		key TEXT PRIMARY KEY NOT NULL,
-		value TEXT NOT NULL,
-		updated_at TEXT NOT NULL
-	)`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DROP TABLE IF EXISTS lists_kv_cache`); err != nil {
-		return err
-	}
-	var legacy bool
-	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'iqiyi_snapshot')`).Scan(&legacy); err != nil {
-		return err
-	}
-	if legacy {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO source_snapshot (id, last_success, payload, failed)
-			SELECT 'iqiyi', last_success, payload, failed FROM iqiyi_snapshot WHERE id = 1`); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-func hasColumn(tx *sql.Tx, table, column string) (bool, error) {
-	rows, err := tx.Query(`PRAGMA table_info(` + table + `)`)
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var cid int
-		var name, colType string
-		var notNull int
-		var dflt sql.NullString
-		var pk int
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
-			return false, err
-		}
-		if name == column {
-			return true, nil
-		}
-	}
-	return false, rows.Err()
-}
 
 func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler {
 	return handlerWithPosters(db, now, tasks, newPosterCache("", nil))
@@ -706,7 +599,7 @@ func main() {
 	if host != "localhost" && !net.ParseIP(host).IsLoopback() {
 		log.Printf("WARNING: %s is not loopback; enable password protection or keep Docker port publishing bound to 127.0.0.1.", *addr)
 	}
-	db, err := openDB(*path)
+	db, err := store.Open(*path)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -716,6 +609,11 @@ func main() {
 	initialToken, _ := cfgStore.EffectiveTMDBToken()
 	artwork := tmdb.Client{Token: initialToken, HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	background := jobs.New(ctx)
+	if *path != ":memory:" {
+		background.Go("database backup", func(ctx context.Context) {
+			jobs.Periodic(ctx, "database backup", time.Hour, func(bool) error { return store.DailyBackup(ctx, db, *path, time.Now()) })
+		})
+	}
 	tasks := startFeeds(ctx, background, db, &artwork)
 
 	mp := newMPManager(db, time.Now)
