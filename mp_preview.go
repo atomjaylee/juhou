@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -14,20 +15,25 @@ import (
 	"github.com/atomjaylee/juhou/internal/moviepilot"
 )
 
+// A title search normally answers in 1-3 seconds, including a second page.
+const mpTitleSearchTimeout = 20 * time.Second
+
 type mpPreviewRequest struct {
 	TMDBID int64  `json:"tmdbid"`
 	Movie  bool   `json:"movie"`
 	Season int    `json:"season"`
 	Sites  []int  `json:"sites"`
 	Title  string `json:"title"`
+	Year   int    `json:"year"`
 	Exact  bool   `json:"exact"`
 }
 
 type mpPreviewBatch struct {
-	SiteID     int                           `json:"site_id"`
-	Results    []moviepilot.TorrentSearchHit `json:"results,omitempty"`
-	Failed     bool                          `json:"failed,omitempty"`
-	QuickEmpty bool                          `json:"quick_empty,omitempty"`
+	SiteID   int                           `json:"site_id"`
+	Results  []moviepilot.TorrentSearchHit `json:"results,omitempty"`
+	Failed   bool                          `json:"failed,omitempty"`
+	TimedOut bool                          `json:"timed_out,omitempty"`
+	Partial  bool                          `json:"partial,omitempty"`
 }
 
 func (m *mpManager) previewSearch(w http.ResponseWriter, r *http.Request) {
@@ -92,13 +98,23 @@ func (m *mpManager) previewSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	close(queue)
 	results := make(chan mpPreviewBatch, len(sites))
-	const parallelSites = 2
+	query := moviepilot.TitleQuery{
+		Title: strings.TrimSpace(request.Title), Movie: request.Movie, Season: request.Season, Year: request.Year,
+	}
+	exact := request.Exact || query.Title == ""
+	// A title search is one quick request per site. An exact search keeps
+	// MoviePilot busy for much longer, so it runs on fewer sites at a time.
+	parallelSites := maxEpisodeSearchSites
+	if exact {
+		parallelSites = 2
+	}
 	// Reserve time for later sites even if the first sites are slow to respond.
 	waves := (len(sites) + parallelSites - 1) / parallelSites
 	siteTimeout := mpTorrentSearchTimeout / time.Duration(waves)
+	if !exact {
+		siteTimeout = mpTitleSearchTimeout
+	}
 	mediaID := strconv.FormatInt(request.TMDBID, 10)
-	title := strings.TrimSpace(request.Title)
-	quickSearch := len(sites) == 1 && !request.Movie && !request.Exact && title != ""
 	for range min(parallelSites, len(sites)) {
 		workers.Go(func() {
 			for site := range queue {
@@ -111,17 +127,18 @@ func (m *mpManager) previewSearch(w http.ResponseWriter, r *http.Request) {
 					}
 					siteCtx, stop := context.WithTimeout(ctx, siteTimeout)
 					defer stop()
-					if quickSearch {
-						probeCtx, stopProbe := context.WithTimeout(siteCtx, 2*time.Second)
-						empty := client.TitleSearchEmpty(probeCtx, title, site)
-						stopProbe()
-						if empty {
-							batch = mpPreviewBatch{SiteID: site, QuickEmpty: true}
-							return
-						}
+					var hits []moviepilot.TorrentSearchHit
+					var partial bool
+					var err error
+					if exact {
+						hits, err = client.SearchMediaTorrents(siteCtx, "themoviedb", mediaID, request.Movie, request.Season, []int{site})
+					} else {
+						hits, partial, err = client.SearchTitleTorrents(siteCtx, query, site)
 					}
-					hits, err := client.SearchMediaTorrents(siteCtx, "themoviedb", mediaID, request.Movie, request.Season, []int{site})
-					batch = mpPreviewBatch{SiteID: site, Results: hits, Failed: err != nil}
+					batch = mpPreviewBatch{
+						SiteID: site, Results: hits, Partial: partial, Failed: err != nil,
+						TimedOut: err != nil && errors.Is(siteCtx.Err(), context.DeadlineExceeded),
+					}
 				}()
 			}
 		})

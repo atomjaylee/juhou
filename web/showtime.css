@@ -3030,6 +3030,11 @@ html:has(.mp-dialog[open]) {
   border-color: #BFE0CB;
 }
 
+.mp-torrent-tag.is-doubt {
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
 .mp-torrent-tag.is-free {
   background: #F0FDF4;
   color: #166534;
@@ -5873,10 +5878,6 @@ html[data-theme="dark"] .toast {
   color: #A84426;
   border-color: #EBC3B0;
   background: #FCF0EA;
-}
-
-.mp-presub-exact-retry {
-  margin-inline-start: 7px;
 }
 
 .mp-presub-toolbar {

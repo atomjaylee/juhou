@@ -271,3 +271,50 @@ test('服务异常与待更新提示并存时，导航和搜索互不遮挡', as
     }), '顶部导航重叠 @' + width);
   }
 });
+
+test('订阅弹窗快速检索后，精确再搜在原结果上补充', async t => {
+  const {page} = await open(t);
+  const requests = [];
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/mp/subscribe/preview-search', async route => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    const known = {site_name: '甲站', title: '示例作品 2026', page_url: 'https://a.test/1', seeders: 5};
+    if (body.exact) {
+      await held;
+      return route.fulfill({contentType: 'application/x-ndjson', body: JSON.stringify({
+        site_id: 1, results: [known, {site_name: '甲站', title: '别名资源', page_url: 'https://a.test/2', seeders: 9}],
+      }) + '\n'});
+    }
+    return route.fulfill({contentType: 'application/x-ndjson', body: JSON.stringify({
+      site_id: 1, results: [{...known, notes: ['年份待核对']}],
+    }) + '\n'});
+  });
+  await page.route('**/api/mp/sites*', route => route.fulfill({json: {sites: [{id: 1, name: '甲站', is_active: true, enabled: true}]}}));
+  await page.evaluate(async () => {
+    const {openMPPreSubModal} = await import('/js/mp-presub.js');
+    openMPPreSubModal({title: '示例作品', kind: 'movie', tmdbId: '7', year: '2026'}, null);
+  });
+  const chip = page.locator('#mp-presub-sites-list .mp-filter-chip').first();
+  await chip.waitFor();
+  if (await chip.getAttribute('aria-pressed') !== 'true') await chip.tap();
+  await page.locator('#mp-presub-search-go').tap();
+  const rows = page.locator('.mp-presub-torrent-row');
+  await page.locator('.mp-torrent-tag.is-doubt', {hasText: '年份待核对'}).waitFor();
+  assert.equal(await rows.count(), 1);
+
+  await page.locator('#mp-presub-exact-go').tap();
+  await page.locator('#mp-presub-exact-go', {hasText: '精确检索中'}).waitFor();
+  assert.equal(await rows.count(), 1);
+  release();
+  await page.locator('#mp-presub-search-progress', {hasText: '新增 1 条'}).waitFor();
+  assert.equal(await rows.count(), 2);
+  assert.equal(await page.locator('.mp-torrent-tag.is-doubt').count(), 0);
+  assert.deepEqual(requests.map(r => [r.exact, r.year, r.movie]), [[false, 2026, true], [true, 2026, true]]);
+  assert.ok(await page.evaluate(() => {
+    const dialog = document.getElementById('mp-presub-modal');
+    return dialog.scrollWidth <= dialog.clientWidth;
+  }));
+  if (process.env.PRESUB_SHOT) await page.screenshot({path: process.env.PRESUB_SHOT});
+});

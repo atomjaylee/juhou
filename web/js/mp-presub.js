@@ -24,6 +24,7 @@ const mpPreSubSub = document.getElementById('mp-presub-sub');
 const mpPreSubClose = document.getElementById('mp-presub-close');
 const mpPreSubSitesList = document.getElementById('mp-presub-sites-list');
 const mpPreSubSearchGo = document.getElementById('mp-presub-search-go');
+const mpPreSubExactGo = document.getElementById('mp-presub-exact-go');
 const mpPreSubSearchProgress = document.getElementById('mp-presub-search-progress');
 const mpPreSubSearchResults = document.getElementById('mp-presub-search-results');
 const mpPreSubForm = document.getElementById('mp-presub-form');
@@ -249,6 +250,12 @@ function renderMPPreSubSearchResults(hits) {
         fTag.textContent = '免费';
         sub.append(fTag);
       }
+      for (const note of item.notes || []) {
+        const nTag = document.createElement('span');
+        nTag.className = 'mp-torrent-tag is-doubt';
+        nTag.textContent = note;
+        sub.append(nTag);
+      }
       const stat = document.createElement('span');
       stat.className = 'mp-presub-torrent-stat';
       const parts = [];
@@ -349,6 +356,35 @@ function setMPPreSubSearchProgress(text) {
   mpPreSubSearchProgress.hidden = !text;
 }
 
+function setMPPreSubSearching(mode) {
+  if (mpPreSubSearchGo) {
+    mpPreSubSearchGo.disabled = Boolean(mode);
+    mpPreSubSearchGo.textContent = mode === 'quick' ? '检索中…' : '检索';
+  }
+  if (mpPreSubExactGo) {
+    mpPreSubExactGo.disabled = Boolean(mode);
+    mpPreSubExactGo.textContent = mode === 'exact' ? '精确检索中…' : '精确再搜';
+  }
+}
+
+// Exact results are confirmed by MoviePilot, so they clear the doubts on a match already listed.
+function mergePreSubHits(hits, incoming) {
+  const keyOf = (item) => item.page_url || [item.site_name, item.title, item.size_bytes].join('|');
+  const known = new Map(hits.map((item) => [keyOf(item), item]));
+  let added = 0;
+  for (const item of incoming) {
+    const same = known.get(keyOf(item));
+    if (same) {
+      if (!item.notes?.length) delete same.notes;
+      continue;
+    }
+    known.set(keyOf(item), item);
+    hits.push(item);
+    added++;
+  }
+  return added;
+}
+
 async function runMPPreSubSearch({exact = false} = {}) {
   if (!mpPreSubState) return;
   const {work, selectedSites: chosenSites} = mpPreSubState;
@@ -359,18 +395,32 @@ async function runMPPreSubSearch({exact = false} = {}) {
   }
   mpPreSubSearchController?.abort();
   const controller = mpPreSubSearchController = new AbortController();
-  if (mpPreSubSearchGo) {
-    mpPreSubSearchGo.disabled = true;
-    mpPreSubSearchGo.textContent = '检索中…';
+  setMPPreSubSearching(exact ? 'exact' : 'quick');
+  const searchState = mpPreSubState;
+  const siteKey = [...chosenSites].sort((a, b) => a - b).join(',');
+  // An exact search takes a while, so it adds to the results already on screen.
+  const previous = exact && searchState.search?.siteKey === siteKey ? searchState.search : null;
+  const search = searchState.search = previous || {siteKey, hits: [], refresh: null};
+  const {hits} = search;
+  if (hits.length) {
+    setMPPreSubSearchProgress('正在精确检索，可能需要几十秒；现有结果可先使用');
+  } else {
+    setMPPreSubSearchProgress('');
+    renderMPPreSubSearchMessage('is-loading', exact
+      ? `正在从 ${chosenSites.length} 个站点精确检索，可能需要几十秒…`
+      : `正在从 ${chosenSites.length} 个站点检索参考资源…`);
   }
-  setMPPreSubSearchProgress('');
-  renderMPPreSubSearchMessage('is-loading', `正在从 ${chosenSites.length} 个站点检索参考资源…`);
-  const hits = [];
-  let refreshResults;
   let reader;
   let completed = 0;
   let failed = 0;
-  let quickEmpty = false;
+  let timedOut = 0;
+  let partial = 0;
+  let added = 0;
+  const problems = () => [
+    failed > timedOut ? `${failed - timedOut} 站失败` : '',
+    timedOut ? `${timedOut} 站超时` : '',
+    partial ? `${partial} 站结果未取全` : '',
+  ].filter(Boolean).map((text) => ` · ${text}`).join('');
   try {
     const resp = await fetch('/api/mp/subscribe/preview-search', {
       method: 'POST',
@@ -378,6 +428,7 @@ async function runMPPreSubSearch({exact = false} = {}) {
       body: JSON.stringify({
         tmdbid: Number(work.tmdbId || 0),
         title: work.title || '',
+        year: Number(work.year) || 0,
         movie: work.kind === 'movie',
         season: Number(work.season || 0),
         sites: chosenSites,
@@ -403,33 +454,34 @@ async function runMPPreSubSearch({exact = false} = {}) {
         const batch = JSON.parse(line);
         completed++;
         if (batch.failed) failed++;
-        if (batch.quick_empty) quickEmpty = true;
+        if (batch.timed_out) timedOut++;
+        if (batch.partial) partial++;
         if (batch.results?.length) {
-          hits.push(...batch.results);
-          if (refreshResults) refreshResults();
-          else refreshResults = renderMPPreSubSearchResults(hits);
+          added += mergePreSubHits(hits, batch.results);
+          if (search.refresh) search.refresh();
+          else search.refresh = renderMPPreSubSearchResults(hits);
         }
-        setMPPreSubSearchProgress(`已检索 ${completed}/${chosenSites.length} 站${failed ? ` · ${failed} 站失败` : ''}`);
+        setMPPreSubSearchProgress(`${exact ? '精确检索' : '已检索'} ${completed}/${chosenSites.length} 站${problems()}`);
       }
       if (done) break;
     }
     if (completed !== chosenSites.length) throw new Error('检索连接中断，请重试');
     if (!hits.length) {
       if (failed === completed) {
-        renderMPPreSubSearchMessage('is-error', '所选站点暂时无法返回结果，请稍后重试。');
-      } else if (quickEmpty) {
-        const box = renderMPPreSubSearchMessage('is-empty', '按片名没搜到参考资源，可以直接订阅。');
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.className = 'btn btn--sm mp-presub-exact-retry';
-        retry.textContent = '精确再搜';
-        retry.addEventListener('click', () => void runMPPreSubSearch({exact: true}));
-        box?.append(retry);
+        renderMPPreSubSearchMessage('is-error', timedOut === failed
+          ? '所选站点检索超时，请稍后重试。'
+          : '所选站点暂时无法返回结果，请稍后重试。');
       } else {
-        renderMPPreSubSearchMessage('is-empty', '已完成的站点暂无参考资源，可直接设置订阅规则。');
+        renderMPPreSubSearchMessage('is-empty', exact
+          ? '本次精确检索未搜到参考资源，可稍后重试，也可以直接订阅。'
+          : '本次未搜到参考资源，可重试或点「精确再搜」，也可以直接订阅。');
       }
     }
-    if (!failed) setMPPreSubSearchProgress('');
+    if (exact && hits.length && failed < completed) {
+      setMPPreSubSearchProgress(`精确检索完成，${added ? `新增 ${added} 条` : '没有新增资源'}${problems()}`);
+    } else if (!problems()) {
+      setMPPreSubSearchProgress('');
+    }
   } catch (err) {
     if (controller.signal.aborted) return;
     const message = err.message || '检索失败';
@@ -440,10 +492,7 @@ async function runMPPreSubSearch({exact = false} = {}) {
     }
   } finally {
     if (reader) void reader.cancel().catch(() => {});
-    if (!controller.signal.aborted && mpPreSubSearchGo) {
-      mpPreSubSearchGo.disabled = false;
-      mpPreSubSearchGo.textContent = '检索';
-    }
+    if (!controller.signal.aborted) setMPPreSubSearching('');
   }
 }
 
@@ -565,10 +614,7 @@ export function openMPPreSubModal(work, card) {
     if (yr) addChip(yr);
     if (work.rating) addChip(`★ ${work.rating}`, 'is-rating');
   }
-  if (mpPreSubSearchGo) {
-    mpPreSubSearchGo.disabled = false;
-    mpPreSubSearchGo.textContent = '检索';
-  }
+  setMPPreSubSearching('');
   setMPPreSubSearchProgress('');
   renderMPPreSubSitesBar();
   renderMPPreSubForm();
@@ -662,6 +708,9 @@ if (mpPreSubDialog) {
   });
   mpPreSubSearchGo?.addEventListener('click', () => {
     void runMPPreSubSearch();
+  });
+  mpPreSubExactGo?.addEventListener('click', () => {
+    void runMPPreSubSearch({exact: true});
   });
   mpPreSubSitesList?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.closest('.mp-filter-chip')) {

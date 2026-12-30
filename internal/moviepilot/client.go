@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const defaultTimeout = 15 * time.Second
@@ -1406,6 +1407,7 @@ type TorrentSearchHit struct {
 	PageURL        string          `json:"page_url,omitempty"`
 	PubDate        string          `json:"pubdate,omitempty"`
 	ExactEpisode   bool            `json:"exact_episode"`
+	Notes          []string        `json:"notes,omitempty"`
 	Episodes       []int           `json:"episodes,omitempty"`
 	RawMediaInfo   json.RawMessage `json:"-"`
 	RawTorrentInfo json.RawMessage `json:"-"`
@@ -1423,6 +1425,7 @@ func (c *Client) SearchEpisodeTorrents(ctx context.Context, mediaSource, mediaID
 }
 
 // SearchMediaTorrents searches the selected indexers without restricting episodes.
+// MoviePilot confirms each match, but pauses for seconds between title variants.
 func (c *Client) SearchMediaTorrents(ctx context.Context, mediaSource, mediaID string, movie bool, season int, siteIDs []int) ([]TorrentSearchHit, error) {
 	mediaType := "电视剧"
 	if movie {
@@ -1431,30 +1434,177 @@ func (c *Client) SearchMediaTorrents(ctx context.Context, mediaSource, mediaID s
 	return c.searchTorrents(ctx, mediaSource, mediaID, mediaType, season, 0, siteIDs)
 }
 
-// TitleSearchEmpty reports a confirmed empty search for a TV title at one site.
-// An error or an unfamiliar response leaves the caller free to search by media ID.
-func (c *Client) TitleSearchEmpty(ctx context.Context, title string, siteID int) bool {
-	q := url.Values{
-		"keyword": {title},
-		"mtype":   {"电视剧"},
-		"page":    {"0"},
-		"sites":   {strconv.Itoa(siteID)},
+// TitleQuery describes the work a title search is meant to find.
+type TitleQuery struct {
+	Title  string
+	Movie  bool
+	Season int
+	Year   int
+}
+
+// SearchTitleTorrents searches one site by title. MoviePilot does not confirm these
+// matches: definite mismatches are dropped, doubtful ones carry a note. When only
+// the second page fails, the first page is returned with partial set.
+func (c *Client) SearchTitleTorrents(ctx context.Context, query TitleQuery, siteID int) (hits []TorrentSearchHit, partial bool, err error) {
+	mediaType := "电视剧"
+	if query.Movie {
+		mediaType, query.Season = "电影", 0
 	}
-	status, data, _, err := c.doJSON(ctx, http.MethodGet, "/api/v1/search/title?"+q.Encode(), nil)
-	if err != nil || status != http.StatusOK {
-		return false
+	seen := make(map[string]bool)
+	for page := range 2 {
+		q := url.Values{
+			"keyword": {query.Title},
+			"mtype":   {mediaType},
+			"page":    {strconv.Itoa(page)},
+			"sites":   {strconv.Itoa(siteID)},
+		}
+		items, err := c.fetchPreviewTorrents(ctx, "/api/v1/search/title?"+q.Encode())
+		if err != nil {
+			if page == 0 {
+				return nil, false, err
+			}
+			partial = true
+			break
+		}
+		for _, hit := range buildTorrentHits(items, 0, query.check) {
+			// Some sites repeat the last page when asked for one past the end.
+			if hit.PageURL != "" {
+				if seen[hit.PageURL] {
+					continue
+				}
+				seen[hit.PageURL] = true
+			}
+			hits = append(hits, hit)
+		}
+		// Sites list 50 or 100 rows per page; any other count is the last page.
+		if len(items) == 0 || len(items)%50 != 0 {
+			break
+		}
 	}
-	if bytes.Equal(bytes.TrimSpace(data), []byte("[]")) {
-		return true
+	sortTorrentHits(hits)
+	return hits, partial, nil
+}
+
+// check reports whether an unconfirmed result may belong to the work, and what is doubtful about it.
+func (q TitleQuery) check(item *rawTorrentItem) (notes []string, keep bool) {
+	var torrent struct {
+		Title       flexString `json:"title"`
+		Description flexString `json:"description"`
+		Category    flexString `json:"category"`
 	}
-	var response apiEnvelope
-	if err := json.Unmarshal(data, &response); err != nil {
-		return false
+	if err := json.Unmarshal(item.TorrentInfo, &torrent); err != nil {
+		return nil, false
 	}
-	if !response.Success {
-		return strings.TrimSpace(response.Message) == "未搜索到任何资源"
+	meta := &item.MetaInfo
+	if q.Movie {
+		if meta.Type == "电视剧" || meta.BeginSeason > 0 || meta.BeginEpisode > 0 {
+			return nil, false
+		}
+	} else {
+		if meta.Type != "电视剧" && torrent.Category == "电影" {
+			return nil, false
+		}
+		if !coversSeason(meta, q.Season) {
+			return nil, false
+		}
+		if q.Season > 0 && meta.BeginSeason == 0 {
+			notes = append(notes, "季数待核对")
+		}
 	}
-	return bytes.Equal(bytes.TrimSpace(response.Data), []byte("[]"))
+	if year, _ := strconv.Atoi(strings.TrimSpace(string(meta.Year))); q.Year > 0 {
+		gap := max(year-q.Year, q.Year-year)
+		switch {
+		case q.Movie && year > 0 && gap > 1:
+			return nil, false
+		case q.Movie && gap != 0:
+			notes = append(notes, "年份待核对")
+		case !q.Movie && q.Season <= 1 && year > 0 && gap > 1:
+			// A season can run for years, so for TV this is only a hint.
+			notes = append(notes, "年份待核对")
+		}
+	}
+	text := strings.Join([]string{string(torrent.Title), string(torrent.Description), string(meta.Title), string(meta.Subtitle)}, " ")
+	if !strings.Contains(foldTitle(text), foldTitle(q.Title)) {
+		notes = append(notes, "片名待核对")
+	}
+	return notes, true
+}
+
+// foldTitle ignores case, spacing and punctuation, which vary between release names.
+func foldTitle(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
+}
+
+// coversSeason accepts an unmarked season; MoviePilot leaves end_season empty for a single season.
+func coversSeason(meta *torrentMeta, season int) bool {
+	begin, end := int(meta.BeginSeason), int(meta.EndSeason)
+	return season <= 0 || begin <= 0 || (begin <= season && season <= max(begin, end))
+}
+
+// fetchPreviewTorrents separates a confirmed empty search from a reported failure.
+func (c *Client) fetchPreviewTorrents(ctx context.Context, endpoint string) ([]rawTorrentItem, error) {
+	status, data, _, err := c.doJSON(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("检索参考资源失败 (%d): %s", status, extractErrorMessage(data, http.StatusText(status)))
+	}
+	var env struct {
+		Success *bool  `json:"success"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(data, &env) == nil && env.Success != nil && !*env.Success {
+		msg := strings.TrimSpace(env.Message)
+		if msg == "未搜索到任何资源" {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("检索参考资源失败: %s", msg)
+	}
+	return decodeTorrentItems(data)
+}
+
+type torrentMeta struct {
+	OrgString      flexString   `json:"org_string"`
+	Title          flexString   `json:"title"`
+	Subtitle       flexString   `json:"subtitle"`
+	Type           flexString   `json:"type"`
+	Year           flexString   `json:"year"`
+	BeginSeason    flexInt      `json:"begin_season"`
+	EndSeason      flexInt      `json:"end_season"`
+	BeginEpisode   flexInt      `json:"begin_episode"`
+	EndEpisode     flexInt      `json:"end_episode"`
+	SeasonEpisode  flexString   `json:"season_episode"`
+	EpisodeList    flexIntSlice `json:"episode_list"`
+	ResourcePix    flexString   `json:"resource_pix"`
+	ResourceType   flexString   `json:"resource_type"`
+	ResourceEffect flexString   `json:"resource_effect"`
+	VideoEncode    flexString   `json:"video_encode"`
+	ResourceTeam   flexString   `json:"resource_team"`
+	Edition        flexString   `json:"edition"`
+}
+
+type rawTorrentItem struct {
+	MetaInfo    torrentMeta     `json:"meta_info"`
+	MediaInfo   json.RawMessage `json:"media_info"`
+	TorrentInfo json.RawMessage `json:"torrent_info"`
+}
+
+func decodeTorrentItems(data []byte) ([]rawTorrentItem, error) {
+	listRaw, err := decodeListPayload(data)
+	if err != nil {
+		return nil, fmt.Errorf("解析检索响应失败: %w", err)
+	}
+	var items []rawTorrentItem
+	if err := json.Unmarshal(listRaw, &items); err != nil {
+		return nil, fmt.Errorf("解析种子列表失败: %w", err)
+	}
+	return items, nil
 }
 
 func (c *Client) searchTorrents(ctx context.Context, mediaSource, mediaID, mediaType string, season, episode int, siteIDs []int) ([]TorrentSearchHit, error) {
@@ -1489,58 +1639,53 @@ func (c *Client) searchTorrents(ctx context.Context, mediaSource, mediaID, media
 	}
 	endpoint := "/api/v1/search/media/" + url.PathEscape(mediaID) + "?" + q.Encode()
 
+	if episode <= 0 {
+		items, err := c.fetchPreviewTorrents(ctx, endpoint)
+		if err != nil {
+			return nil, err
+		}
+		hits := buildTorrentHits(items, 0, func(item *rawTorrentItem) ([]string, bool) {
+			return nil, coversSeason(&item.MetaInfo, season)
+		})
+		sortTorrentHits(hits)
+		return hits, nil
+	}
+
 	status, data, _, err := c.doJSON(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
-		msg := extractErrorMessage(data, http.StatusText(status))
-		if episode > 0 {
-			return nil, fmt.Errorf("检索单集资源失败 (%d): %s", status, msg)
-		}
-		return nil, fmt.Errorf("检索参考资源失败 (%d): %s", status, msg)
+		return nil, fmt.Errorf("检索单集资源失败 (%d): %s", status, extractErrorMessage(data, http.StatusText(status)))
 	}
 
-	listRaw, err := decodeListPayload(data)
+	items, err := decodeTorrentItems(data)
 	if err != nil {
-		return nil, fmt.Errorf("解析检索响应失败: %w", err)
+		return nil, err
 	}
+	hits := buildTorrentHits(items, episode, func(item *rawTorrentItem) ([]string, bool) {
+		beginS, endS := int(item.MetaInfo.BeginSeason), int(item.MetaInfo.EndSeason)
+		return nil, season <= 0 || beginS <= 0 || beginS == season || endS >= season
+	})
+	sortTorrentHits(hits)
+	if len(hits) > 60 {
+		hits = hits[:60]
+	}
+	return hits, nil
+}
 
-	var rawItems []struct {
-		MetaInfo struct {
-			OrgString     flexString   `json:"org_string"`
-			Title         flexString   `json:"title"`
-			Subtitle      flexString   `json:"subtitle"`
-			BeginSeason   flexInt      `json:"begin_season"`
-			EndSeason     flexInt      `json:"end_season"`
-			BeginEpisode  flexInt      `json:"begin_episode"`
-			EndEpisode    flexInt      `json:"end_episode"`
-			SeasonEpisode  flexString   `json:"season_episode"`
-			EpisodeList    flexIntSlice `json:"episode_list"`
-			ResourcePix    flexString   `json:"resource_pix"`
-			ResourceType   flexString   `json:"resource_type"`
-			ResourceEffect flexString   `json:"resource_effect"`
-			VideoEncode    flexString   `json:"video_encode"`
-			ResourceTeam   flexString   `json:"resource_team"`
-			Edition        flexString   `json:"edition"`
-		} `json:"meta_info"`
-		MediaInfo   json.RawMessage `json:"media_info"`
-		TorrentInfo json.RawMessage `json:"torrent_info"`
-	}
-	if err := json.Unmarshal(listRaw, &rawItems); err != nil {
-		return nil, fmt.Errorf("解析种子列表失败: %w", err)
-	}
-
+// buildTorrentHits converts the results accepted by check, keeping only the wanted episode if one is given.
+func buildTorrentHits(rawItems []rawTorrentItem, episode int, check func(*rawTorrentItem) ([]string, bool)) []TorrentSearchHit {
 	hits := make([]TorrentSearchHit, 0, len(rawItems))
-	for _, item := range rawItems {
+	for i := range rawItems {
+		item := &rawItems[i]
 		rawTI := bytes.TrimSpace(item.TorrentInfo)
 		if len(rawTI) == 0 || bytes.Equal(rawTI, []byte("null")) {
 			continue
 		}
 
-		beginS := int(item.MetaInfo.BeginSeason)
-		endS := int(item.MetaInfo.EndSeason)
-		if season > 0 && beginS > 0 && beginS != season && endS < season {
+		notes, keep := check(item)
+		if !keep {
 			continue
 		}
 
@@ -1620,12 +1765,17 @@ func (c *Client) searchTorrents(ctx context.Context, mediaSource, mediaID, media
 			PageURL:        strings.TrimSpace(string(ti.PageURL)),
 			PubDate:        strings.TrimSpace(string(ti.PubDate)),
 			ExactEpisode:   exact,
+			Notes:          notes,
 			Episodes:       epsCopy,
 			RawMediaInfo:   append(json.RawMessage(nil), rawMI...),
 			RawTorrentInfo: append(json.RawMessage(nil), rawTI...),
 		})
 	}
 
+	return hits
+}
+
+func sortTorrentHits(hits []TorrentSearchHit) {
 	sort.SliceStable(hits, func(i, j int) bool {
 		if hits[i].ExactEpisode != hits[j].ExactEpisode {
 			return hits[i].ExactEpisode
@@ -1638,11 +1788,6 @@ func (c *Client) searchTorrents(ctx context.Context, mediaSource, mediaID, media
 		}
 		return hits[i].SizeBytes > hits[j].SizeBytes
 	})
-
-	if len(hits) > 60 {
-		hits = hits[:60]
-	}
-	return hits, nil
 }
 
 // AddTorrentDownload submits a previously searched torrent back to MoviePilot v3 for downloading.

@@ -208,7 +208,7 @@ func TestMPPreviewReturnsReadySitesWithoutFilteringEpisodes(t *testing.T) {
 	}
 }
 
-func TestMPPreviewQuickEmptyCanBeRecheckedExactly(t *testing.T) {
+func TestMPPreviewSearchesByTitleUnlessExact(t *testing.T) {
 	db, err := openDB(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -220,14 +220,16 @@ func TestMPPreviewQuickEmptyCanBeRecheckedExactly(t *testing.T) {
 		callsMu.Lock()
 		calls = append(calls, r.URL.Path)
 		callsMu.Unlock()
-		if r.URL.Query().Get("sites") != "2" || r.URL.Query().Has("episode") {
-			t.Errorf("unexpected search scope: %s", r.URL)
-		}
 		switch r.URL.Path {
 		case "/api/v1/search/title":
-			if r.URL.Query().Get("keyword") == "疾风劲草" {
+			switch r.URL.Query().Get("keyword") {
+			case "疾风劲草":
 				_, _ = w.Write([]byte(`{"success":false,"message":"未搜索到任何资源"}`))
-			} else {
+			case "沙丘":
+				_, _ = w.Write([]byte(`{"success":true,"data":[
+					{"meta_info":{"type":"未知","year":"1984"},"torrent_info":{"title":"沙丘 1984"}},
+					{"meta_info":{"type":"未知","year":"2021"},"torrent_info":{"title":"沙丘 2021"}}]}`))
+			default:
 				_, _ = w.Write([]byte(`{"success":false,"message":"站点暂不可用"}`))
 			}
 		case "/api/v1/search/media/300451":
@@ -242,14 +244,16 @@ func TestMPPreviewQuickEmptyCanBeRecheckedExactly(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := handlerWithAll(db, time.Now, nil, nil, "", mp)
+	const titlePath, mediaPath = "/api/v1/search/title", "/api/v1/search/media/300451"
 	for _, tc := range []struct {
-		body  string
-		paths string
-		empty bool
+		body, path, want string
+		failed           bool
 	}{
-		{`{"tmdbid":300451,"season":1,"title":"疾风劲草","sites":[2]}`, "/api/v1/search/title", true},
-		{`{"tmdbid":300451,"season":1,"title":"疾风劲草","sites":[2],"exact":true}`, "/api/v1/search/media/300451", false},
-		{`{"tmdbid":300451,"season":1,"title":"临时错误样本","sites":[2]}`, "/api/v1/search/title,/api/v1/search/media/300451", false},
+		{`{"tmdbid":300451,"season":1,"title":"疾风劲草","sites":[2]}`, titlePath, "", false},
+		{`{"tmdbid":300451,"season":1,"title":"疾风劲草","sites":[2],"exact":true}`, mediaPath, "精确搜索结果", false},
+		{`{"tmdbid":300451,"season":1,"title":"临时错误样本","sites":[2]}`, titlePath, "", true},
+		{`{"tmdbid":300451,"season":1,"sites":[2]}`, mediaPath, "精确搜索结果", false},
+		{`{"tmdbid":300451,"movie":true,"year":2021,"title":"沙丘","sites":[2]}`, titlePath, "沙丘 2021", false},
 	} {
 		callsMu.Lock()
 		calls = nil
@@ -258,18 +262,54 @@ func TestMPPreviewQuickEmptyCanBeRecheckedExactly(t *testing.T) {
 		req.Header.Set("X-Juhou-Action", "1")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
-		var batch struct {
-			QuickEmpty bool                          `json:"quick_empty"`
-			Results    []moviepilot.TorrentSearchHit `json:"results"`
-		}
+		var batch mpPreviewBatch
 		callsMu.Lock()
-		callsForSearch := strings.Join(calls, ",")
+		gotCalls := strings.Join(calls, ",")
 		callsMu.Unlock()
-		if err := json.Unmarshal(w.Body.Bytes(), &batch); err != nil || w.Code != http.StatusOK ||
-			batch.QuickEmpty != tc.empty || (len(batch.Results) == 0) != tc.empty ||
-			callsForSearch != tc.paths {
-			t.Errorf("unexpected quick search: %s → calls %s, status %d, body %s", tc.body, callsForSearch, w.Code, w.Body.String())
+		if err := json.Unmarshal(w.Body.Bytes(), &batch); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d, body %s, %v", tc.body, w.Code, w.Body.String(), err)
 		}
+		var titles []string
+		for _, hit := range batch.Results {
+			titles = append(titles, hit.Title)
+		}
+		if gotCalls != tc.path || strings.Join(titles, ",") != tc.want || batch.Failed != tc.failed || batch.TimedOut {
+			t.Errorf("%s: calls %s, body %s", tc.body, gotCalls, w.Body.String())
+		}
+	}
+}
+
+func TestMPPreviewTitleSearchRunsAllSitesTogether(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var arrived sync.WaitGroup
+	arrived.Add(maxEpisodeSearchSites)
+	mpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived.Done()
+		all := make(chan struct{})
+		go func() { arrived.Wait(); close(all) }()
+		select {
+		case <-all:
+			_, _ = w.Write([]byte(`[]`))
+		case <-time.After(3 * time.Second):
+			http.Error(w, "sites were searched one after another", http.StatusGatewayTimeout)
+		}
+	}))
+	defer mpSrv.Close()
+	mp := newMPManager(db, time.Now)
+	if err := mp.SaveConfig(context.Background(), mpConfigPatch{URL: mpSrv.URL, APIKey: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/mp/subscribe/preview-search",
+		strings.NewReader(`{"tmdbid":1,"season":1,"title":"示例","sites":[1,2,3,4,5]}`))
+	req.Header.Set("X-Juhou-Action", "1")
+	w := httptest.NewRecorder()
+	handlerWithAll(db, time.Now, nil, nil, "", mp).ServeHTTP(w, req)
+	if strings.Count(w.Body.String(), "site_id") != 5 || strings.Contains(w.Body.String(), "failed") {
+		t.Fatalf("unexpected batches: %s", w.Body.String())
 	}
 }
 
