@@ -78,6 +78,62 @@ function saveFilters(key, state) {
   }
 }
 
+const filterSheet = document.getElementById('filter-sheet');
+const filterDone = filterSheet.querySelector('[data-filter-done]');
+filterSheet.addEventListener('click', e => {
+  if (e.target === filterSheet || e.target.closest('[data-filter-close], [data-filter-done]')) {
+    filterSheet.close();
+  }
+});
+window.matchMedia('(max-width: 680px)').addEventListener('change', () => filterSheet.close());
+
+function initFilterSheet(trigger, reset) {
+  const panel = trigger.closest('[data-facet-panel]');
+  const groups = panel.querySelectorAll('.filter-bar__toggles, .filter-bar__seg-pills, .filter-bar__facets, [data-movie-sort]');
+  trigger.addEventListener('click', () => {
+    // Move the original controls, including their listeners and pressed states.
+    const slots = new Map();
+    for (const control of [...groups, reset]) {
+      const slot = document.createComment('filter');
+      slots.set(control, slot);
+      control.replaceWith(slot);
+      if (control === reset) filterDone.before(control);
+      else filterSheet.querySelector('.filter-options').append(control);
+    }
+    filterSheet.addEventListener('close', () => {
+      for (const [control, slot] of slots) slot.replaceWith(control);
+    }, {once: true});
+    filterSheet.showModal();
+  });
+  panel.classList.add('has-sheet');
+}
+
+function compactFilmDates(cards) {
+  // Schedule dates are Beijing dates. A month/day alone does not imply a year.
+  const now = Date.now();
+  const beijing = {timeZone: 'Asia/Shanghai'};
+  const today = new Date(now).toLocaleDateString('sv-SE', beijing);
+  const tomorrow = new Date(now + 86400000).toLocaleDateString('sv-SE', beijing);
+  for (const card of cards) {
+    const full = card.querySelector('.film-date');
+    const parts = card.dataset.date?.match(/^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日(.*)$/);
+    if (!full || !parts) continue;
+    const [, year, month, day, extra] = parts;
+    const md = month.padStart(2, '0') + '/' + day.padStart(2, '0');
+    const iso = year + '-' + md.replace('/', '-');
+    let date = md;
+    if (year && year !== today.slice(0, 4)) date = year + '/' + md;
+    else if (iso === today) date = '今天';
+    else if (iso === tomorrow) date = '明天';
+    const short = document.createElement('span');
+    short.className = 'film-date-short';
+    short.textContent = date + extra;
+    if (card.dataset.region && date.length <= 5 && !extra) short.textContent += ' · ' + card.dataset.region;
+    short.title = full.textContent;
+    full.after(short);
+  }
+}
+
 export function initPage() {
   state.applyFilter = () => {};
   state.syncFollowToggle = () => {};
@@ -112,6 +168,9 @@ export function initPage() {
   const fullSeasonToggle = document.querySelector('[data-full-season-toggle]');
   const searchInput = document.querySelector('[data-grid-search]');
   const resetBtn = document.querySelector('[data-filter-reset]');
+  const filterOpen = document.querySelector('[data-filter-open]');
+  if (filterOpen) initFilterSheet(filterOpen, resetBtn);
+  if (container.querySelector('.film-date')) compactFilmDates(cards);
   const countBadge = document.querySelector('.day-count');
   const filterEmpty = document.querySelector('.filter-empty');
 
@@ -422,6 +481,7 @@ export function initPage() {
       movieSort = movieSortSelect.value === 'rating' ? 'rating' : 'date';
       persistCurrentFilters();
       applyMovieSort();
+      state.applyFilter();
     });
   }
 
@@ -458,8 +518,17 @@ export function initPage() {
 
   state.applyFilter = () => {
     const q = (searchInput?.value || '').trim().toLowerCase();
-    const filtered = Boolean(selectedRegion || selectedPlatform || selectedMPFilter || selectedStage || hideEmby || onlyPremiere || onlyReturning || onlyFollowed || onlyHighRated || onlyFullSeason || q);
-    if (resetBtn) resetBtn.hidden = !filtered;
+    const count = [selectedRegion, selectedPlatform, selectedMPFilter, selectedStage, hideEmby,
+      onlyPremiere, onlyReturning, onlyFollowed, onlyHighRated, onlyFullSeason].filter(Boolean).length;
+    const filtered = Boolean(count || q);
+    const activeOptions = count + Number(movieSort === 'rating');
+    if (resetBtn) resetBtn.hidden = !filtered && !activeOptions;
+    if (filterOpen) {
+      filterOpen.hidden = !activeOptions && !movieSortSelect && !mpFilterPills.length && !stageFilterPills.length &&
+        ![hideEmbyToggle, followToggle, premiereToggle, returningToggle, highRatedToggle, fullSeasonToggle,
+          regionRow, platformRow].some(el => el && !el.hidden);
+      filterOpen.textContent = activeOptions ? `筛选 · ${activeOptions}` : '筛选';
+    }
 
     let shown = 0;
     let totalActive = 0;
@@ -498,7 +567,10 @@ export function initPage() {
         const visibleInGroup = groupCards.filter((c) => !c.hidden).length;
         group.hidden = visibleInGroup === 0;
         const badge = group.querySelector('[data-group-count]');
-        if (badge) badge.textContent = `${visibleInGroup} 部`;
+        if (badge) {
+          badge.textContent = `${visibleInGroup} 部`;
+          group.style.setProperty('--visible-cards', String(visibleInGroup));
+        }
       }
       for (const sec of premiereSections) {
         const anyVisible = Array.from(sec.querySelectorAll('[data-date-group]')).some((g) => !g.hidden);
@@ -506,12 +578,19 @@ export function initPage() {
       }
     }
 
+    if (filterOpen) filterDone.textContent = `查看 ${shown} 部`;
     if (filterEmpty) filterEmpty.hidden = shown > 0;
     if (countBadge) {
       const origTotal = Number(countBadge.dataset.total || cards.length);
       countBadge.classList.toggle('is-filtered', filtered);
       if (filtered || totalActive !== origTotal) {
-        countBadge.textContent = filtered ? `已筛选 · 显示 ${shown} / ${totalActive} 部` : `${totalActive} 部`;
+        countBadge.textContent = filtered ? `${shown} / ${totalActive} 部` : `${totalActive} 部`;
+        if (filtered) {
+          const label = document.createElement('span');
+          label.className = 'count-label';
+          label.textContent = '已筛选 · 显示';
+          countBadge.prepend(label);
+        }
       } else {
         countBadge.textContent = defaultCountText;
       }
@@ -554,9 +633,7 @@ export function initPage() {
     state.applyFilter();
   });
 
-  if (selectedRegion || selectedPlatform || selectedStage || hideEmby || onlyPremiere || onlyReturning || onlyFollowed || onlyHighRated || onlyFullSeason) {
-    state.applyFilter();
-  }
+  state.applyFilter();
 }
 
 // Smooth SPA-like Navigation (Zero-Flicker Main Swap + View Transitions)

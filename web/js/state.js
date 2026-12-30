@@ -27,6 +27,7 @@ export const actions = {
 
 const modalIds = [
   'confirm-modal',
+  'filter-sheet',
   'mp-ep-search-modal',
   'mp-presub-modal',
   'actor-modal',

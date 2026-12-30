@@ -41,7 +41,10 @@ func TestBrowser(t *testing.T) {
 		{MonthShort: "1月", DayNum: "01", Weekday: "周五", Cards: cards[2:7]},
 	}
 	for k, v := range map[string]pageView{
-		"main": {Calendar: cal}, "simple": {Calendar: cal}, "movies": {Movies: true, MovieRadar: true, MovieRadarCards: films},
+		"main":      {Calendar: cal},
+		"simple":    {Calendar: cal},
+		"alert":     {Calendar: cal},
+		"movies":    {Movies: true, MovieRadar: true, MovieRadarCards: films},
 		"premieres": {Premieres: true, UpcomingPremieres: groups, PremiereTotal: 7},
 		"following": {Following: true, FollowingToday: cards[:6], FollowingTotal: 6}, "settings": {Settings: true},
 	} {
@@ -52,6 +55,9 @@ func TestBrowser(t *testing.T) {
 		v.MPConfigured = k != "simple"
 		v.MPStatus = "ok"
 		v.EmbyStatus = "ok"
+		if k == "alert" {
+			v.EmbyStatus = "error"
+		}
 		out, err := os.Create(filepath.Join(dir, k+".html"))
 		if err != nil {
 			t.Fatal(err)

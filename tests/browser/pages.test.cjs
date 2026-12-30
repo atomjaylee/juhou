@@ -9,7 +9,7 @@ after(async () => { await browser?.close(); });
 
 const origin = 'https://juhou.test';
 const fixtures = new Map([
-  ['', 'main'], ['?simple', 'simple'], ['?tab=movies', 'movies'], ['?view=settings', 'settings'],
+  ['', 'main'], ['?simple', 'simple'], ['?alert', 'alert'], ['?tab=movies', 'movies'], ['?view=settings', 'settings'],
   ['?view=following', 'following'], ['?view=premieres', 'premieres'],
 ]);
 
@@ -167,4 +167,107 @@ test('空闲时自动更新，响应到达前开始输入则保留原页面', as
   await page.locator('[data-apply-update]').waitFor();
   assert.equal(await page.locator('[data-grid-search]').inputValue(), '示例作品2');
   assert.equal(await page.locator('.card:visible').count(), 11);
+});
+
+test('手机首屏、筛选面板、返回和跨尺寸切换', async t => {
+  const {page, update} = await open(t);
+  const first = page.locator('.card-picture').first();
+  const trigger = page.locator('[data-filter-open]');
+  const sheet = page.locator('#filter-sheet');
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => document.querySelector('.card-picture').getBoundingClientRect().top <= 250);
+  assert.ok((await first.boundingBox()).y <= 250);
+  await trigger.tap();
+  await sheet.locator('[data-hide-emby-toggle]').tap();
+  assert.equal(await page.locator('.card:visible').count(), 42);
+  await update();
+  assert.ok(await sheet.isVisible());
+  await page.goBack();
+  await sheet.waitFor({state: 'hidden'});
+  assert.match(await trigger.innerText(), /1/);
+  await trigger.tap();
+  await sheet.locator('[data-filter-reset]').tap();
+  assert.equal(await page.locator('.card:visible').count(), 50);
+  await sheet.locator('[data-filter-done]').tap();
+  await trigger.tap();
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.locator('main [data-hide-emby-toggle]').waitFor();
+  assert.ok(await sheet.isHidden());
+  await page.locator('main [data-hide-emby-toggle]').click();
+  assert.equal(await page.locator('.card:visible').count(), 42);
+});
+
+test('新剧日期按可见数量排版且筛选后保持顺序', async t => {
+  const {page} = await open(t, '?view=premieres');
+  const groups = page.locator('.premiere-group:visible');
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({width, height: 844});
+    const a = await groups.nth(0).boundingBox();
+    const b = await groups.nth(1).boundingBox();
+    assert.equal(a.y, b.y);
+    assert.ok(b.x > a.x);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await page.locator('[data-grid-search]').fill('爱奇艺');
+  assert.equal(await groups.count(), 2);
+  assert.equal((await groups.first().boundingBox()).y, (await groups.last().boundingBox()).y);
+  await page.locator('[data-grid-search]').fill('不存在');
+  assert.ok(await page.locator('.filter-empty').isVisible());
+});
+
+test('电影短日期保留跨年信息，排序和分段按钮可用', async t => {
+  const {page} = await open(t, '?tab=movies');
+  const sub = page.locator('.film-sub');
+  assert.match(await sub.first().innerText(), /今天/);
+  assert.match(await sub.nth(1).innerText(), /2027/);
+  await page.locator('[data-filter-open]').tap();
+  await page.locator('#filter-sheet [data-movie-sort]').selectOption('rating');
+  await page.locator('#filter-sheet [data-stage-filter="upcoming"]').tap();
+  await page.locator('[data-filter-done]').tap();
+  assert.ok(await page.locator('.filter-empty').isVisible());
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.locator('[data-filter-reset]').click();
+  assert.equal(await page.locator('[data-movie-sort]').inputValue(), 'date');
+  assert.match(await sub.first().innerText(), /2026年12月30日/);
+  for (const url of ['?tab=movies', '?view=following']) {
+    await page.goto(origin + '/' + url);
+    assert.ok(await page.locator('.filter-bar__seg-pills').evaluate(el =>
+      el.getBoundingClientRect().right - el.lastElementChild.getBoundingClientRect().right < 8));
+  }
+});
+
+for (const theme of ['light', 'dark']) {
+  test('卡片副标题对比度和触控区域 ' + theme, async t => {
+    const {page} = await open(t, '', 320, theme);
+    const contrast = await page.locator('.card-sub').first().evaluate(el => {
+      const luminance = color => color.match(/\d+/g).slice(0, 3).map(n => n / 255)
+        .reduce((sum, x, i) => sum + [0.2126, 0.7152, 0.0722][i] *
+          (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4), 0);
+      const a = luminance(getComputedStyle(el).color);
+      const b = luminance(getComputedStyle(document.body).backgroundColor);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+    assert.ok(contrast >= 4.5, String(contrast));
+    for (const selector of ['.theme-toggle', '.refresh-button', '.calendar-strip a', '[data-filter-open]', '.search-input']) {
+      assert.ok((await page.locator(selector).first().boundingBox()).height >= 44, selector);
+    }
+    await page.locator('[data-filter-open]').tap();
+    assert.ok((await page.locator('#filter-sheet .facet-pill').first().boundingBox()).height >= 44);
+  });
+}
+
+test('服务异常与待更新提示并存时，导航和搜索互不遮挡', async t => {
+  const {page, update} = await open(t, '?alert');
+  await page.locator('[data-grid-search]').fill('作品');
+  await update();
+  await page.locator('.svc-alert-pill').waitFor();
+  for (const width of [320, 390, 641, 681, 768, 960, 961, 1101, 1440]) {
+    await page.setViewportSize({width, height: 844});
+    assert.ok(await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const end = Math.max(box('.brand img').right, box('.tabs a:last-child').right);
+      return end <= box('.mast-right').left && box('.cmd-trigger svg').width >= 14 &&
+        box('[data-apply-update]').right <= innerWidth;
+    }), '顶部导航重叠 @' + width);
+  }
 });

@@ -300,11 +300,9 @@
             {{range .UpcomingPremieres}}
             <div class="premiere-group" data-date-group{{if .Today}} data-today="1"{{end}}>
               <aside class="premiere-date-rail" aria-label="{{.Label}}">
-                <span class="premiere-date-meta">{{.MonthShort}} · {{.Weekday}}</span>
-                <div class="premiere-date-main">
-                  <span class="premiere-day-num">{{.DayNum}}</span>
-                  {{if .Relative}}<span class="premiere-rel-pill">{{.Relative}}</span>{{end}}
-                </div>
+                <strong class="premiere-day-num">{{.MonthShort}}{{.DayNum}}日</strong>
+                <span class="premiere-date-meta">{{.Weekday}}</span>
+                {{if .Relative}}<span class="premiere-rel-pill">{{.Relative}}</span>{{end}}
                 <span class="premiere-group-count" data-group-count>{{len .Cards}} 部</span>
               </aside>
               <div class="premiere-cards-col">
@@ -325,11 +323,9 @@
             {{range .RecentPremieres}}
             <div class="premiere-group" data-date-group{{if .Today}} data-today="1"{{end}}>
               <aside class="premiere-date-rail" aria-label="{{.Label}}">
-                <span class="premiere-date-meta">{{.MonthShort}} · {{.Weekday}}</span>
-                <div class="premiere-date-main">
-                  <span class="premiere-day-num">{{.DayNum}}</span>
-                  {{if .Relative}}<span class="premiere-rel-pill">{{.Relative}}</span>{{end}}
-                </div>
+                <strong class="premiere-day-num">{{.MonthShort}}{{.DayNum}}日</strong>
+                <span class="premiere-date-meta">{{.Weekday}}</span>
+                {{if .Relative}}<span class="premiere-rel-pill">{{.Relative}}</span>{{end}}
                 <span class="premiere-group-count" data-group-count>{{len .Cards}} 部</span>
               </aside>
               <div class="premiere-cards-col">
@@ -605,6 +601,13 @@
       <feDisplacementMap in="SourceGraphic" in2="bristles" scale="5" xChannelSelector="R" yChannelSelector="G"/>
     </filter>
   </svg>
+  <dialog class="filter-sheet" id="filter-sheet" aria-labelledby="filter-sheet-title">
+    <div class="filter-sheet-body">
+      <header><h2 id="filter-sheet-title">筛选</h2><button type="button" data-filter-close aria-label="关闭筛选">{{template "close-icon"}}</button></header>
+      <div class="filter-options"></div>
+      <footer><button type="button" class="btn" data-filter-done>查看结果</button></footer>
+    </div>
+  </dialog>
   <dialog class="detail-dialog" id="detail-modal" aria-labelledby="modal-title">
     <div class="dialog-sheet">
       <div class="dialog-scroll" id="modal-scroll">
@@ -1118,6 +1121,7 @@
   <input type="search" data-grid-search placeholder="{{.}}" aria-label="{{.}}" autocomplete="off">
   <kbd aria-hidden="true">/</kbd>
 </label>
+<button type="button" class="btn filter-open" data-filter-open aria-haspopup="dialog" aria-controls="filter-sheet" hidden>筛选</button>
 {{end}}
 {{define "week-picker"}}
 <div class="week-panel compact-week">
@@ -1210,7 +1214,7 @@
   <a class="card-link" href="{{.Page}}" target="_blank" rel="noopener">
     <div class="card-meta"><h3 title="{{.Title}}">{{.Title}}</h3>{{if not .Overseas}}{{template "drama-logos" .}}{{end}}</div>
     {{if .EpisodeRange}}<div class="card-episodes"><span>第 {{.Season}} 季{{if .ReleaseNote}} · {{.ReleaseNote}}{{end}}</span><b>{{.EpisodeRange}} 集</b></div>{{else if and .MPSubscribed .EmbyConfigured (ne .EmbyEpCount .MPDownloadedEp)}}<div class="card-episodes"><span>第 {{.Season}} 季</span><b>MP {{.MPDownloadedEp}} · Emby {{.EmbyEpCount}}</b></div>{{else if .MPSubscribed}}<div class="card-episodes"><span>第 {{.Season}} 季{{if .EmbyConfigured}} · Emby 同步{{else if .MPDownloadedEp}} · MP 已下载{{end}}</span><b>{{.ProgressCurrentEp}} 集</b></div>{{else if and .EmbyConfigured .EmbyInLibrary .EmbyEpCount}}<div class="card-episodes"><span>第 {{.Season}} 季 · Emby 入库</span><b>{{.EmbyEpCount}} 集</b></div>{{end}}
-    {{if .Overseas}}<p class="card-sub market-label">{{if eq .NetworkLabel "Netflix"}}<img class="mini-logo" src="/logos/netflix.png" alt="Netflix" width="13" height="13">{{end}}<span>{{.RegionLabel}}{{if .NetworkLabel}} · {{.NetworkLabel}}{{end}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}</span></p>{{else}}<p class="card-sub">{{if .EpisodeSource}}{{.EpisodeSource}} · 补充记录{{else}}国产剧{{if .Platforms}} · {{range $i, $p := .Platforms}}{{if $i}} / {{end}}{{$p.Name}}{{end}}{{end}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}{{end}}</p>{{end}}
+    {{if .Overseas}}<p class="card-sub market-label">{{if eq .NetworkLabel "Netflix"}}<img class="mini-logo" src="/logos/netflix.png" alt="Netflix" width="13" height="13">{{end}}<span>{{.RegionLabel}}{{if .NetworkLabel}} · {{.NetworkLabel}}{{end}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}</span></p>{{else}}<p class="card-sub">{{if .EpisodeSource}}{{.EpisodeSource}} · 补充记录{{else}}国产剧{{if .Platforms}}<span class="platform-names"> · {{range $i, $p := .Platforms}}{{if $i}} / {{end}}{{$p.Name}}{{end}}</span>{{end}}{{if .RatingText}} · ★ {{.RatingText}}{{end}}{{end}}</p>{{end}}
   </a>
   {{template "premiere-times" .}}
 </li>
@@ -1273,7 +1277,7 @@
   <p class="card-sub film-sub">
     {{with .MoviePlatformLogos}}<span class="logos">{{range .}}<img class="mini-logo" src="{{.Logo}}" alt="{{.Name}}" title="{{.Name}}" width="13" height="13">{{end}}</span>{{end}}
     {{if .ShowInfo}}<span>{{.ShowInfo}}{{if .Date}} · {{.Date}}{{end}}</span>
-    {{else if .Date}}<span>{{.Date}}{{if .RegionLabel}} · {{.RegionLabel}}{{end}}</span>
+    {{else if .Date}}<span class="film-date">{{.Date}}{{if .RegionLabel}} · {{.RegionLabel}}{{end}}</span>
     {{else if .RegionLabel}}<span>{{.RegionLabel}}{{if .GenresText}} · {{.GenresText}}{{end}}</span>
     {{else if .GenresText}}<span>{{.GenresText}}</span>
     {{else if .FilmAccessLabel}}<span>{{.FilmAccessLabel}}</span>{{end}}

@@ -39,7 +39,8 @@ html {
   --border-strong: #D7D3C7;
   --fg: #141413;
   --muted: #615F5A;
-  --subtle: #8F8D86;
+  --subtle: #706E68;
+  --accent-text: #AD4C31;
   --accent: #D97757;
   --accent-hover: #C25E3D;
   --on-accent: #FFFFFF;
@@ -557,6 +558,7 @@ html {
 
 .day-count.is-filtered {
   display: inline-flex;
+  gap: 4px;
   align-items: center;
   min-height: 22px;
   padding: 0 8px;
@@ -784,8 +786,9 @@ html {
   padding: 0 10px;
 }
 
-.filter-bar__seg-pills {
+.facet-pills.filter-bar__seg-pills {
   flex: none;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1123,15 +1126,77 @@ html {
   text-decoration: underline;
 }
 
+/* Mobile filter sheet uses the same controls as the desktop bar. */
+.filter-open.btn { display: none; }
+html:has(.filter-sheet[open]) { overflow: hidden; }
+
+.filter-sheet {
+  width: 100%;
+  max-width: none;
+  max-height: 85dvh;
+  margin: auto 0 0;
+  padding: 0;
+  background: var(--surface);
+  color: var(--fg);
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  overscroll-behavior: contain;
+}
+
+.filter-sheet::backdrop { background: rgba(20, 20, 19, .42); }
+.filter-sheet-body { padding: 8px 16px calc(14px + env(safe-area-inset-bottom, 0px)); }
+
+.filter-sheet :is(header, footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.filter-sheet h2 { margin: 0; font: 700 19px var(--serif); }
+.filter-sheet [data-filter-close] {
+  display: grid;
+  place-items: center;
+  margin-right: -10px;
+  padding: 0;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+}
+
+.filter-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+  padding: 12px 0 18px;
+  border-block: 1px solid var(--border);
+}
+
+.filter-sheet .filter-bar__facets {
+  width: 100%;
+  margin: 0;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+}
+
+.filter-sheet .facet-row { display: grid; gap: 5px; }
+.filter-sheet .facet-pills { flex-wrap: wrap; overflow: visible; gap: 4px; }
+.filter-sheet .facet-pill { padding-inline: 9px; }
+.filter-sheet :is(button, select, .facet-pill) { min-width: 44px; min-height: 44px; }
+.filter-sheet footer { padding-top: 14px; }
+.filter-sheet .filter-reset { padding: 0 12px; color: var(--muted); }
+.filter-sheet [data-filter-done] { flex: 1; background: var(--fg); color: var(--bg); }
+.filter-sheet [data-filter-done]:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 88%, var(--bg)); }
+
 /* Boutique Editorial Poster Grid */
 .showtime :is(.drama-grid, .film-grid) {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 20px 14px;
 }
 
-.showtime .premiere-cards-col .drama-grid {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
+
 
 .card {
   display: flex;
@@ -3139,146 +3204,71 @@ html:has(.mp-dialog[open]) {
 }
 
 .timeline-rail {
+  --columns: 7;
+  --column-gap: 14px;
   display: grid;
-  gap: 0;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 22px var(--column-gap);
 }
 
 .premiere-group {
-  display: grid;
-  grid-template-columns: 118px minmax(0, 1fr);
-  gap: 24px;
-  padding: 22px 0;
-  border-bottom: 1px solid var(--border);
-  align-items: start;
+  --span: min(var(--visible-cards, var(--columns)), var(--columns));
+  grid-column: span var(--span);
+  min-width: 0;
+  container-type: inline-size;
 }
 
-.premiere-group[hidden] {
-  display: none;
-}
-
-.premiere-group:last-of-type {
-  border-bottom: 0;
+.showtime .premiere-cards-col .drama-grid {
+  grid-template-columns: repeat(var(--span), minmax(0, 1fr));
+  column-gap: var(--column-gap);
 }
 
 .premiere-date-rail {
-  position: sticky;
-  top: 82px;
-  align-self: start;
-  display: grid;
-  gap: 5px;
-  padding: 6px 0;
-}
-
-.premiere-date-meta {
-  font-size: 11.5px;
-  font-weight: 580;
-  color: var(--muted);
-  letter-spacing: .01em;
-}
-
-.premiere-date-main {
   display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 7px;
+  height: 32px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
 }
 
 .premiere-day-num {
-  font-family: var(--serif);
-  font-size: 30px;
-  line-height: 1;
-  font-weight: 700;
+  font: 700 15px var(--serif);
   color: var(--fg);
-  font-variant-numeric: tabular-nums;
 }
 
 .premiere-rel-pill {
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  padding: 0 7px;
+  padding: 2px 6px;
   border-radius: 6px;
   font-size: 11px;
-  font-weight: 600;
   background: var(--linen);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .premiere-group-count {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  min-height: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  margin-left: auto;
   color: var(--subtle);
-  font-size: 11px;
-  font-weight: 560;
-  font-variant-numeric: tabular-nums;
 }
 
 .premiere-group[data-today="1"] .premiere-date-rail {
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid #EBC3B0;
-  border-left: 3px solid var(--accent);
-  box-shadow: 0 3px 12px rgba(20, 20, 19, .05);
-}
-
-.premiere-group[data-today="1"] .premiere-day-num {
-  color: var(--accent-hover);
+  border-color: var(--accent);
 }
 
 .premiere-group[data-today="1"] .premiere-rel-pill {
-  background: #FCF0EA;
-  color: #A84426;
-  border: 1px solid #EBC3B0;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
 }
 
-.timeline-rail--recent .premiere-day-num {
-  color: var(--muted);
+@container (max-width: 220px) {
+  .premiere-group-count, .premiere-date-meta { display: none; }
 }
 
-.premiere-cards-col {
-  min-width: 0;
-}
-
-@media (max-width: 859px) {
-  .premiere-group {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 14px 0;
-  }
-  .premiere-date-rail {
-    position: static;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 6px 0;
-  }
-  .premiere-date-meta {
-    order: 2;
-    margin-right: auto;
-  }
-  .premiere-date-main {
-    order: 1;
-    align-items: center;
-  }
-  .premiere-day-num {
-    font-size: 22px;
-  }
-  .premiere-group-count {
-    order: 3;
-  }
-  .premiere-group[data-today="1"] .premiere-date-rail {
-    padding: 8px 11px;
-  }
+@container (max-width: 125px) {
+  .premiere-date-rail { flex-direction: column; align-items: start; justify-content: center; gap: 1px; height: 42px; }
+  .premiere-day-num { font-size: 14px; }
+  .premiere-rel-pill { background: transparent; padding: 0; }
 }
 
 /* Clean Editorial Pan Search Tag on Movie Posters — Hover Reveal at Bottom-Right */
@@ -3325,6 +3315,8 @@ html:has(.mp-dialog[open]) {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.film-date-short { display: none; }
 
 .film-sub {
   margin-top: 3px;
@@ -3380,7 +3372,7 @@ html:has(.mp-dialog[open]) {
 }
 
 .card-episodes b {
-  color: var(--accent-hover);
+  color: var(--accent-text);
   font-weight: 620;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -4913,33 +4905,18 @@ html:has(.detail-dialog--drama[open]) {
   .showtime :is(.drama-grid, .film-grid) {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  .showtime .premiere-cards-col .drama-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
+  .timeline-rail { --columns: 6; }
 }
 
 @media (max-width: 960px) {
-  .cmd-trigger {
-    width: 176px;
-  }
-  .cmd-trigger kbd {
-    display: none;
-  }
-  .showtime :is(.drama-grid, .film-grid),
-  .showtime .premiere-cards-col .drama-grid {
+  .timeline-rail { --columns: 5; }
+  .showtime :is(.drama-grid, .film-grid) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 18px 12px;
   }
 }
 
-@media (max-width: 680px) {
-  .showtime .mast { gap: 6px; }
-  .mast-left { gap: 6px; }
-  .mast-right { gap: 5px; }
-  .showtime .brand { font-size: 15px; gap: 5px; }
-  .showtime .brand span { display: none; }
-  .showtime .tabs { gap: 1px; }
-  .showtime .tabs a { padding: 0 6px; font-size: 12.5px; }
+@media (max-width: 1100px) {
   .cmd-trigger {
     flex: none;
     width: 44px;
@@ -4953,11 +4930,49 @@ html:has(.detail-dialog--drama[open]) {
   .tools-trigger { padding: 0 8px; min-width: 30px; justify-content: center; }
   .tools-trigger span,
   .tools-trigger .tools-chevron { display: none; }
+  .showtime .mast-right :is(.tools-trigger, .theme-toggle, .refresh-pill, .refresh-button, .update-button) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (min-width: 961px) {
+  .mast-left { flex: none; }
+  .mast-right { flex: 0 1 auto; min-width: 0; }
+  .cmd-trigger svg { flex: none; }
+}
+
+@media (max-width: 960px) {
+  .showtime .mast { gap: 6px; }
+  .mast-left { gap: 6px; }
+  .mast-right { gap: 5px; }
+  .showtime .brand { font-size: 15px; gap: 5px; }
+  .showtime .brand span { display: none; }
+  .showtime .tabs { gap: 1px; }
+  .showtime .tabs a { padding: 0 6px; font-size: 12.5px; }
   .refresh-bar { gap: 5px; }
   .refresh-pill { padding: 0 8px; min-width: 30px; justify-content: center; }
   .refresh-status,
   .refresh-countdown { display: none; }
   .refresh-button { padding: 0 9px; }
+  .showtime .mast-right .svc-alert-pill { min-height: 44px; min-width: 44px; justify-content: center; }
+  .showtime .mast-right .svc-alert-pill span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .mast-right:has(.svc-alert-pill) { gap: 2px; }
+  .mast-right:has(.svc-alert-pill) .refresh-bar { gap: 2px; }
+}
+
+@media (max-width: 360px) {
+  .showtime .mast:has(.svc-alert-pill) { width: calc(100% - 12px); gap: 2px; }
+  .mast-right:has(.svc-alert-pill) .btn { padding-inline: 2px; }
+}
+
+@media (max-width: 680px) {
   .page-head { gap: 10px; }
   .section-heading h1 { font-size: 20px; }
   .page-head-right { width: 100%; }
@@ -4974,6 +4989,72 @@ html:has(.detail-dialog--drama[open]) {
   }
   .calendar-strip a { width: auto; }
   .facet-panel { padding: 9px 11px; }
+  .page-main { padding-top: 10px; }
+  .page-head { margin-bottom: 10px; }
+  .section-heading { flex-wrap: wrap; gap: 5px 8px; }
+  .drama-calendar .page-head {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .drama-calendar :is(.page-head-right, .compact-week) { display: contents; }
+  .drama-calendar .week-bar { margin-left: auto; }
+  .drama-calendar .day-count.is-filtered { padding-inline: 5px; }
+  .day-count.is-filtered .count-label { display: none; }
+  .drama-calendar .week-bar strong { display: none; }
+  .drama-calendar .week-bar a { background: var(--linen); }
+  .drama-calendar .calendar-strip {
+    order: 1;
+    padding: 3px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+  }
+  .week-bar :is(a, span) { width: 44px; height: 44px; font-size: 22px; }
+  .calendar-strip a, .today-link { height: 44px; }
+  .drama-premieres .page-head { flex-direction: row; align-items: center; gap: 2px 8px; }
+  .drama-premieres :is(.page-head-left, .section-heading, .page-head-right) { display: contents; }
+  .drama-premieres h1 { width: 100%; }
+  .drama-premieres .premiere-legend {
+    margin-left: auto;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 11px;
+  }
+  .drama-premieres .premiere-section { gap: 3px; }
+  .drama-premieres .page-head { margin-bottom: 6px; }
+  .drama-premieres .has-sheet.facet-panel { margin-bottom: 6px; }
+  .drama-premieres .premiere-section-head { padding-bottom: 0; border-bottom: 0; }
+  .drama-premieres .premiere-section-title { font-size: 16px; }
+  .drama-premieres .premiere-date-rail { height: 36px; margin-bottom: 4px; }
+  .has-sheet.facet-panel { padding: 4px; margin-bottom: 10px; }
+  .has-sheet :is(.filter-bar__toggles, .filter-bar__seg-pills, .filter-bar__facets, .movie-sort-select, .filter-reset) {
+    display: none;
+  }
+  .has-sheet .filter-bar__primary { flex-wrap: nowrap; gap: 5px; }
+  .has-sheet .filter-bar__lead { flex: none; }
+  .has-sheet .filter-bar__lead:not(:has(.seg-tabs)) { display: none; }
+  .has-sheet .filter-bar__controls { flex: 1; min-width: 0; gap: 5px; }
+  .has-sheet .search-input { flex: 1; height: 44px; padding-inline: 7px; }
+  .has-sheet .search-input input { width: 0; font-size: 16px; }
+  .has-sheet .search-input input::placeholder { font-size: 12px; }
+  .has-sheet .search-input:focus-within svg { display: none; }
+  .has-sheet .search-input kbd { display: none; }
+  .filter-open.btn { display: inline-flex; min-height: 44px; padding: 0 9px; font-size: 13px; white-space: nowrap; }
+  .filter-bar__lead .seg-tabs a, .page-head .seg-tabs a { min-height: 44px; padding-inline: 7px; }
+  .drama-card:has(.logos img) .platform-names { display: none; }
+  .film-date:has(+ .film-date-short) { display: none; }
+  .film-date-short { display: inline; white-space: normal; overflow-wrap: anywhere; }
+  .card-episodes { flex-wrap: wrap; gap: 2px 4px; }
+  .card-episodes b { max-width: 100%; white-space: normal; }
+  .card-meta .logos { max-width: 45%; overflow: hidden; }
+  .page-head .btn, .showtime .back-to-top { min-height: 44px; min-width: 44px; }
+  .showtime .mobile-tabbar a { min-height: 44px; }
+  .detail-dialog--drama .dialog-footer-actions { flex-wrap: wrap; }
+  .detail-dialog--drama .dialog-footer-actions button,
+  .detail-dialog--drama .dialog-text-link { min-width: 44px; min-height: 44px; }
   .facet-group { width: 100%; min-width: 0; }
   .facet-pills {
     flex-wrap: nowrap;
@@ -4994,8 +5075,8 @@ html:has(.detail-dialog--drama[open]) {
   .mp-rule-form-grid { grid-template-columns: minmax(0, 1fr); }
   .mp-modal-footer { padding: 10px 14px calc(11px + env(safe-area-inset-bottom, 0px)); flex-wrap: wrap; }
   .mp-modal-delete { margin-left: auto; }
-  .showtime :is(.drama-grid, .film-grid),
-  .showtime .premiere-cards-col .drama-grid {
+  .timeline-rail { --columns: 3; --column-gap: 10px; }
+  .showtime :is(.drama-grid, .film-grid) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px 10px;
   }
@@ -5089,6 +5170,7 @@ html[data-theme="dark"] .showtime {
   --fg: #F2F0EA;
   --muted: #A4A198;
   --subtle: #A19B91;
+  --accent-text: var(--accent-hover);
   --accent: #E28564;
   --accent-hover: #EE9778;
   --on-accent: var(--bg);
@@ -5211,17 +5293,6 @@ html[data-theme="dark"] .premiere-times a:hover {
   background: var(--linen-hover);
 }
 
-html[data-theme="dark"] .premiere-group[data-today="1"] .premiere-date-rail {
-  border-color: var(--accent-border);
-  border-left-color: var(--accent);
-}
-
-html[data-theme="dark"] .premiere-group[data-today="1"] .premiere-rel-pill {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-hover);
-}
-
 html[data-theme="dark"] .mp-status-pill.is-ok,
 html[data-theme="dark"] .mp-ep-cell.is-done,
 html[data-theme="dark"] .mp-stat-pill.is-done,
@@ -5297,10 +5368,9 @@ html[data-theme="dark"] .toast {
 }
 
 @media (max-width: 680px) {
-  .mast {
-    gap: 8px;
-    padding-left: max(14px, env(safe-area-inset-left));
-    padding-right: max(14px, env(safe-area-inset-right));
+  .showtime .mast {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
   }
 
   .mast-left {
