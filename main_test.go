@@ -543,3 +543,28 @@ func TestRetiredMovieLists(t *testing.T) {
 		t.Fatal("retired cache still present", err)
 	}
 }
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(d time.Time) error { w.deadline = d; return nil }
+
+func TestServiceWriteDeadlines(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := handler(db, time.Now, nil)
+	for path, budget := range map[string]int{"/api/emby/ribbons/apply": 120, "/api/emby/ribbons/restore": 20, "/api/mp/audit/fix": 30, "/api/mp/episode/download": 25, "/api/mp/sync": 60, "/healthz": 0} {
+		w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		r := httptest.NewRequest("POST", path, nil)
+		r.Header.Set("Accept-Encoding", "gzip")
+		h.ServeHTTP(w, r)
+		if budget == 0 && !w.deadline.IsZero() || budget > 0 && time.Until(w.deadline) <= time.Duration(budget)*time.Second {
+			t.Errorf("%s deadline=%v", path, w.deadline)
+		}
+	}
+}

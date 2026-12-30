@@ -832,7 +832,26 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			log.Printf("render homepage: %v", err)
 		}
 	})
-	return gzipMiddleware(authMiddleware(settings.config, mux))
+	return gzipMiddleware(authMiddleware(settings.config, serviceDeadlines(mux)))
+}
+
+// Leave time to send a result after upstream calls, including post-mutation sync.
+func serviceDeadlines(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var budget time.Duration
+		switch {
+		case r.URL.Path == "/api/emby/ribbons/apply":
+			budget = 120 * time.Second
+		case strings.HasPrefix(r.URL.Path, "/api/emby/"), strings.HasPrefix(r.URL.Path, "/api/mp/audit"):
+			budget = 30 * time.Second
+		case strings.HasPrefix(r.URL.Path, "/api/mp/"):
+			budget = 75 * time.Second
+		}
+		if budget > 0 {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(budget + 5*time.Second))
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 var gzipWriterPool = sync.Pool{
