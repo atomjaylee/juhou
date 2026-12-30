@@ -172,18 +172,43 @@ func DetectExistingRibbon(img image.Image) string {
 	return RibbonBluRay
 }
 
+var ErrPosterTooLarge = errors.New("海报超过 800 万像素或单边超过 6000 像素，已保留原图")
+
+func decodePoster(data []byte, maxPixels int) (image.Image, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width > 6000 || cfg.Height > 6000 || cfg.Width*cfg.Height > maxPixels {
+		return nil, ErrPosterTooLarge
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
+}
+
 // DetectExistingRibbonFromBytes decodes image bytes and runs DetectExistingRibbon.
 func DetectExistingRibbonFromBytes(data []byte) string {
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, err := decodePoster(data, 8_000_000)
 	if err != nil {
 		return ""
 	}
 	return DetectExistingRibbon(img)
 }
 
+// DetectThumbnailRibbon bounds memory even if the server ignores maxWidth.
+func DetectThumbnailRibbon(data []byte) string {
+	img, _ := decodePoster(data, 1_000_000)
+	return DetectExistingRibbon(img)
+}
+
 // StampPosterRibbon composites the official 4K ULTRA HD or Blu-ray Disc header
 // bar cleanly onto the top of a poster image and returns lossless PNG bytes.
 func StampPosterRibbon(posterBytes []byte, ribbonKind string) ([]byte, string, error) {
+	return StampIfNeeded(posterBytes, ribbonKind, true)
+}
+
+// StampIfNeeded returns nil bytes when an existing ribbon should be kept.
+func StampIfNeeded(posterBytes []byte, ribbonKind string, force bool) ([]byte, string, error) {
 	if len(posterBytes) == 0 {
 		return nil, "", errors.New("empty poster image")
 	}
@@ -201,9 +226,12 @@ func StampPosterRibbon(posterBytes []byte, ribbonKind string) ([]byte, string, e
 		return nil, "", fmt.Errorf("unsupported ribbon kind: %s", ribbonKind)
 	}
 
-	src, _, err := image.Decode(bytes.NewReader(posterBytes))
+	src, err := decodePoster(posterBytes, 8_000_000)
 	if err != nil {
 		return nil, "", fmt.Errorf("decode poster: %w", err)
+	}
+	if !force && DetectExistingRibbon(src) != "" {
+		return nil, "", nil
 	}
 	sb := src.Bounds()
 	w, h := sb.Dx(), sb.Dy()
@@ -396,11 +424,15 @@ func (c *Client) FetchItemImageSized(ctx context.Context, itemID string, maxWidt
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("emby image HTTP %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, (20<<20)+1))
+	limit := 20 << 20
+	if maxWidth > 0 && maxWidth <= 240 {
+		limit = 1 << 20
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
 		return nil, "", err
 	}
-	if len(data) > 20<<20 {
+	if len(data) > limit {
 		return nil, "", errors.New("Emby 图片超出大小限制")
 	}
 	ct := resp.Header.Get("Content-Type")

@@ -2,6 +2,8 @@ package emby
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -82,5 +84,21 @@ func TestStampAndDetectRibbon(t *testing.T) {
 	}
 	if got := DetectExistingRibbonFromBytes(stampedBD); got != RibbonBluRay {
 		t.Fatalf("DetectExistingRibbon(stampedBD) = %q, want %q", got, RibbonBluRay)
+	}
+}
+
+func TestRejectOversizedPosterBeforeDecode(t *testing.T) {
+	raw := makeSyntheticPoster(100, 100, color.RGBA{})
+	// Keep only the JPEG header. Pixel limits must be enforced before reading the scan.
+	i := bytes.Index(raw, []byte{0xff, 0xc0})
+	if i < 0 {
+		t.Fatal("missing JPEG size")
+	}
+	for _, size := range [][2]uint16{{4000, 6000}, {16000, 120}, {120, 16000}} {
+		binary.BigEndian.PutUint16(raw[i+5:], size[1])
+		binary.BigEndian.PutUint16(raw[i+7:], size[0])
+		if _, _, err := StampPosterRibbon(raw[:bytes.Index(raw, []byte{0xff, 0xda})+14], Ribbon4K); !errors.Is(err, ErrPosterTooLarge) {
+			t.Errorf("%v: %v", size, err)
+		}
 	}
 }

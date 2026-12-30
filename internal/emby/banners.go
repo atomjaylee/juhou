@@ -214,7 +214,8 @@ func (c *Client) UploadItemImage(ctx context.Context, itemID, imageType, content
 	if len(imageBytes) == 0 {
 		return errors.New("图片内容为空")
 	}
-	encoded := []byte(base64.StdEncoding.EncodeToString(imageBytes))
+	encoded := make([]byte, base64.StdEncoding.EncodedLen(len(imageBytes)))
+	base64.StdEncoding.Encode(encoded, imageBytes)
 
 	postPath := func(embyPath string) (int, []byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+embyPath, bytes.NewReader(encoded))

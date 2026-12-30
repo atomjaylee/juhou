@@ -80,6 +80,8 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 		return data, ct, true
 	}
 
+	// All manual, library and automatic jobs share the same memory budget.
+	stampSlot := make(chan struct{}, 1)
 	// stampOne stamps a single Emby movie poster with the given ribbon ("4k" or "bluray").
 	// Returns status: "applied" | "skipped" | "failed"
 	stampOne := func(ctx context.Context, client *emby.Client, itemID, ribbonKind string, force bool) (string, error) {
@@ -90,10 +92,20 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 			return "failed", fmt.Errorf("不支持的横标类型: %s", ribbonKind)
 		}
 
+		select {
+		case stampSlot <- struct{}{}:
+			defer func() { <-stampSlot }()
+		case <-ctx.Done():
+			return "failed", ctx.Err()
+		}
+		if err := ctx.Err(); err != nil {
+			return "failed", err
+		}
 		var sourceBytes []byte
 		var sourceCT string
 		if orig, ct, ok := loadBackup(itemID); ok {
 			// Re-stamp cleanly from original untagged backup
+			force = true
 			sourceBytes = orig
 			sourceCT = ct
 		} else {
@@ -101,17 +113,16 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 			if err != nil {
 				return "failed", err
 			}
-			existing := emby.DetectExistingRibbonFromBytes(raw)
-			if existing != "" && !force {
-				return "skipped", nil
-			}
 			sourceBytes = raw
 			sourceCT = ct
 		}
 
-		stamped, outCT, err := emby.StampPosterRibbon(sourceBytes, ribbonKind)
+		stamped, outCT, err := emby.StampIfNeeded(sourceBytes, ribbonKind, force)
 		if err != nil {
 			return "failed", err
+		}
+		if stamped == nil {
+			return "skipped", nil
 		}
 		if db == nil {
 			return "failed", fmt.Errorf("数据库未就绪，已停止覆盖")
@@ -161,6 +172,7 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 		_, _ = w.Write(data)
 	})
 
+	thumbSlot := make(chan struct{}, 3)
 	// 1. List movies in the 原盘 library with auto-detected ribbon status (fast thumbnail scan)
 	mux.HandleFunc("GET /api/emby/ribbons/items", func(w http.ResponseWriter, r *http.Request) {
 		if em == nil {
@@ -209,7 +221,7 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 		}
 
 		out := make([]ribbonItemView, len(items))
-		sem := make(chan struct{}, 6)
+
 		var wg sync.WaitGroup
 		for i, it := range items {
 			imgURL := "/api/emby/image/" + it.ID + "?type=Primary&maxWidth=320"
@@ -234,11 +246,15 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 			wg.Add(1)
 			go func(idx int, itemID string) {
 				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
+				select {
+				case thumbSlot <- struct{}{}:
+					defer func() { <-thumbSlot }()
+				case <-ctx.Done():
+					return
+				}
 				thumb, _, err := client.FetchItemImageSized(ctx, itemID, 240)
 				if err == nil && len(thumb) > 0 {
-					out[idx].CurrentRibbon = emby.DetectExistingRibbonFromBytes(thumb)
+					out[idx].CurrentRibbon = emby.DetectThumbnailRibbon(thumb)
 				}
 			}(i, it.ID)
 		}
@@ -445,7 +461,7 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 				continue
 			}
 			thumb, _, err := client.FetchItemImageSized(ctx, it.ID, 240)
-			if err == nil && emby.DetectExistingRibbonFromBytes(thumb) != "" {
+			if err == nil && emby.DetectThumbnailRibbon(thumb) != "" {
 				continue
 			}
 			status, _ := stampOne(ctx, client, it.ID, it.SuggestedRibbon, false)
@@ -595,7 +611,7 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 					}
 					// Fast thumbnail pre-check to avoid downloading 2MB full-res posters for already-tagged items
 					thumb, _, err := client.FetchItemImageSized(ctx, it.ID, 240)
-					if err == nil && emby.DetectExistingRibbonFromBytes(thumb) != "" {
+					if err == nil && emby.DetectThumbnailRibbon(thumb) != "" {
 						jobMu.Lock()
 						jobState.Scanned++
 						jobState.Skipped++
