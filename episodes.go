@@ -21,32 +21,15 @@ import (
 const tencentEpisodesURL = "https://v.qq.com/x/cover/mzc002006266llu/x41025f9wo7.html"
 const iqiyiEpisodesURL = "https://www.iqiyi.com/v_1nj820ys5vg.html"
 
-var updateSource = source{"tencent-episodes", "腾讯视频", tencentEpisodesURL, false, false, fetchEpisodes}
-var iqiyiUpdateSource = source{"iqiyi-episodes", "爱奇艺", iqiyiEpisodesURL, false, false, fetchIqiyiEpisodes}
-
 const mangoEpisodesURL = "https://www.mgtv.com/b/860383/24797483.html"
 const youkuEpisodesURL = "https://v.youku.com/v_show/id_XNjU4NDA0NjMwNA==.html"
-
-var episodeSources = []source{
-	updateSource, iqiyiUpdateSource,
-	{"mango-episodes", "芒果TV", mangoEpisodesURL, false, false, fetchMangoEpisodes},
-	{"youku-episodes", "优酷", youkuEpisodesURL, false, false, fetchYoukuEpisodes},
-}
 
 func fetchEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
 	return fetchPlatformEpisodes(ctx, client, "tencent", tencent.Episodes)
 }
 
-func fetchIqiyiEpisodes(ctx context.Context, client *http.Client, now time.Time) ([]catalog.Item, error) {
-	return fetchCachedEpisodes(ctx, client, "iqiyi", nil, now)
-}
-
 func fetchMangoEpisodes(ctx context.Context, client *http.Client, _ time.Time) ([]catalog.Item, error) {
 	return fetchPlatformEpisodes(ctx, client, "mango", mango.Episodes)
-}
-
-func fetchYoukuEpisodes(ctx context.Context, client *http.Client, now time.Time) ([]catalog.Item, error) {
-	return fetchCachedEpisodes(ctx, client, "youku", nil, now)
 }
 
 func fetchPlatformEpisodes(ctx context.Context, client *http.Client, platform string, fetch func(context.Context, *http.Client, string, string) ([]catalog.Episode, error)) ([]catalog.Item, error) {

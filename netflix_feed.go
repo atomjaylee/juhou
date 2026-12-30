@@ -12,8 +12,6 @@ import (
 	"github.com/atomjaylee/juhou/internal/tmdb"
 )
 
-var netflixSource = source{id: "netflix-us", name: "Netflix 美区", url: netflix.Source}
-
 func fetchNetflix(ctx context.Context, client *http.Client, metadata *tmdb.Client, now time.Time) ([]catalog.Item, error) {
 	entries, err := netflix.Fetch(ctx, client, now)
 	if err != nil {
@@ -23,7 +21,7 @@ func fetchNetflix(ctx context.Context, client *http.Client, metadata *tmdb.Clien
 	var items []catalog.Item
 	var failed []string
 	var firstError error
-	if metadata.Token == "" {
+	if metadata == nil || !metadata.HasToken() {
 		metadata = nil
 	}
 	for _, entry := range entries {

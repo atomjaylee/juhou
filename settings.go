@@ -97,14 +97,8 @@ func (s *settingsService) wakeTMDBTasks() {
 	if s == nil || s.tasks == nil {
 		return
 	}
-	for _, id := range []string{
-		calendarSource.id,
-		overseasCalendarSource.id,
-		digitalSource.id,
-		overseasDigitalSource.id,
-		trendingMovieSource.id,
-	} {
-		if task := s.tasks[id]; task != nil {
+	for _, src := range allSources() {
+		if task := s.tasks[src.id]; src.needsToken && task != nil {
 			task.wakeNow()
 		}
 	}

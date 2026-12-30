@@ -9,7 +9,6 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"html/template"
@@ -30,14 +29,9 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
-	"github.com/atomjaylee/juhou/internal/iqiyi"
 	"github.com/atomjaylee/juhou/internal/jobs"
-	"github.com/atomjaylee/juhou/internal/mango"
-	"github.com/atomjaylee/juhou/internal/maoyan"
 	"github.com/atomjaylee/juhou/internal/rules"
-	"github.com/atomjaylee/juhou/internal/tencent"
 	"github.com/atomjaylee/juhou/internal/tmdb"
-	"github.com/atomjaylee/juhou/internal/youku"
 	_ "modernc.org/sqlite"
 )
 
@@ -109,66 +103,6 @@ func makeHomeFuncs(webDir string) template.FuncMap {
 
 var homeFuncs = makeHomeFuncs("")
 var home = template.Must(template.New("index.html").Funcs(homeFuncs).ParseFS(assets, "web/index.html"))
-
-const (
-	refreshInterval         = 30 * time.Minute
-	tmdbRefreshInterval     = 2 * time.Hour
-	trendingRefreshInterval = 6 * time.Hour
-)
-
-func feedRefreshInterval(srcID string) time.Duration {
-	switch srcID {
-	case trendingMovieSource.id:
-		return trendingRefreshInterval
-	case calendarSource.id, overseasCalendarSource.id, digitalSource.id, overseasDigitalSource.id, netflixSource.id:
-		return tmdbRefreshInterval
-	default:
-		return refreshInterval
-	}
-}
-
-type source struct {
-	id, name, url string
-	drama, movies bool
-	fetch         func(context.Context, *http.Client, time.Time) ([]catalog.Item, error)
-}
-
-var digitalSource = source{id: "tmdb-digital", name: "TMDB 数字发行", url: tmdb.DigitalSource}
-
-var overseasDigitalSource = source{id: "tmdb-digital-overseas", name: "TMDB 海外数字发行", url: tmdb.DigitalSource}
-
-var trendingMovieSource = source{id: "tmdb-trending-movies", name: "TMDB 本周热门电影", url: tmdb.DigitalSource}
-
-var calendarSource = source{id: "tmdb-calendar", name: "TMDB 排期", url: tmdb.CalendarSource}
-
-var overseasCalendarSource = source{id: "tmdb-overseas", name: "TMDB 海外剧排期", url: tmdb.CalendarSource}
-
-var theaterSource = source{"maoyan", "猫眼", maoyan.Source, false, false, maoyan.Fetch}
-
-var sources = []source{
-	{"iqiyi", "爱奇艺", iqiyi.Source, true, true, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
-		return iqiyi.Fetch(ctx, c)
-	}},
-	{"youku", "优酷", youku.Source, true, false, func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
-		return youku.Fetch(ctx, c, youku.Source, now)
-	}},
-	{"tencent", "腾讯视频", tencent.Source, true, false, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
-		return tencent.Fetch(ctx, c)
-	}},
-	{"mango", "芒果TV", mango.Source, true, true, func(ctx context.Context, c *http.Client, _ time.Time) ([]catalog.Item, error) {
-		return mango.Fetch(ctx, c)
-	}},
-	{"youku-movie", "优酷", youku.MovieSource, false, true, func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
-		return youku.Fetch(ctx, c, youku.MovieSource, now)
-	}},
-}
-
-type snapshot struct {
-	Source      string         `json:"source"`
-	LastSuccess *time.Time     `json:"last_success,omitempty"`
-	Status      string         `json:"status"`
-	Items       []catalog.Item `json:"items"`
-}
 
 func openDB(path string) (*sql.DB, error) {
 	dsn := path
@@ -274,208 +208,6 @@ func hasColumn(tx *sql.Tx, table, column string) (bool, error) {
 		}
 	}
 	return false, rows.Err()
-}
-
-func isOptionalFeed(id string) bool {
-	for _, s := range episodeSources {
-		if s.id == id {
-			return true
-		}
-	}
-	for _, s := range sources {
-		if s.id == id {
-			return true
-		}
-	}
-	return false
-}
-
-func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Context) ([]catalog.Item, error), now func() time.Time) error {
-	items, err := jobs.Call(src.id, func() ([]catalog.Item, error) { return fetch(ctx) })
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err == nil && len(items) == 0 && src.id != theaterSource.id && src.id != calendarSource.id && src.id != overseasCalendarSource.id && src.id != digitalSource.id && src.id != overseasDigitalSource.id && src.id != trendingMovieSource.id && src.id != netflixSource.id {
-		err = errors.New("empty source snapshot")
-	}
-	var partial *catalog.PartialError
-	isPartial := errors.As(err, &partial)
-	if err != nil && (!isPartial || len(items) == 0) {
-		_, saveErr := db.ExecContext(ctx, `INSERT INTO source_snapshot (id, failed) VALUES (?, 1)
-			ON CONFLICT(id) DO UPDATE SET failed = 1`, src.id)
-		invalidateSnapshotCache(db, src.id)
-		return errors.Join(err, saveErr)
-	}
-	checked := now()
-	if (src.id == calendarSource.id || src.id == overseasCalendarSource.id || src.id == overseasDigitalSource.id) && isPartial {
-		previous, readErr := readSnapshot(ctx, db, src, checked)
-		if readErr != nil {
-			return readErr
-		}
-		for _, item := range previous.Items {
-			if slices.Contains(partial.FailedIDs, item.TMDBID) {
-				items = append(items, item)
-			}
-		}
-	}
-	if src.id == netflixSource.id {
-		previous, readErr := readSnapshot(ctx, db, src, checked)
-		if readErr != nil {
-			return readErr
-		}
-		var failed []string
-		if isPartial {
-			failed = partial.FailedKeys
-		}
-		items = rememberNetflixMonth(items, previous, checked, failed)
-	}
-	if src.id == digitalSource.id {
-		previous, readErr := readSnapshot(ctx, db, src, checked)
-		if readErr != nil {
-			return readErr
-		}
-		items = retainVerifiedMovies(items, previous, checked)
-	}
-	if strings.HasSuffix(src.id, "-episodes") {
-		prior, err := readSnapshot(ctx, db, src, checked)
-		if err != nil {
-			return err
-		}
-		recordEpisodeDays(items, prior, checked)
-		if isPartial {
-			for _, item := range prior.Items {
-				if slices.Contains(partial.FailedKeys, item.ID) {
-					item.EvidenceStale = true
-					items = append(items, item)
-				}
-			}
-		}
-	}
-	if src.movies {
-		previous, err := readSnapshot(ctx, db, src, checked)
-		if err != nil {
-			return err
-		}
-		items = rememberMovieSchedules(items, previous, checked)
-	}
-	if items == nil {
-		items = []catalog.Item{}
-	}
-	payload, marshalErr := json.Marshal(items)
-	if marshalErr != nil {
-		return marshalErr
-	}
-	state := 0
-	if isPartial {
-		state = 2
-	}
-	_, saveErr := db.ExecContext(ctx, `INSERT INTO source_snapshot (id, last_success, payload, failed) VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = excluded.failed`, src.id, checked.UTC().Format(time.RFC3339), string(payload), state)
-	invalidateSnapshotCache(db, src.id)
-	return errors.Join(err, saveErr)
-}
-
-type snapshotCacheKey struct {
-	db *sql.DB
-	id string
-}
-
-type cachedSnapshotEntry struct {
-	hasLast     bool
-	lastSuccess time.Time
-	failed      int
-	items       []catalog.Item
-}
-
-var (
-	snapCacheMu  sync.RWMutex
-	snapRevision uint64
-	snapCache    = map[snapshotCacheKey]cachedSnapshotEntry{}
-)
-
-func invalidateSnapshotCache(db *sql.DB, id string) {
-	if db == nil {
-		return
-	}
-	snapCacheMu.Lock()
-	snapRevision++
-	delete(snapCache, snapshotCacheKey{db: db, id: id})
-	snapCacheMu.Unlock()
-}
-
-func buildSnapshotFromEntry(src source, entry cachedSnapshotEntry, now time.Time) snapshot {
-	s := snapshot{Source: src.url, Status: "pending"}
-	if entry.hasLast {
-		t := entry.lastSuccess
-		s.LastSuccess = &t
-		s.Status = "ok"
-		if now.Sub(t) > 2*feedRefreshInterval(src.id) {
-			s.Status = "stale"
-		}
-	}
-	if entry.failed == 1 {
-		s.Status = "stale"
-	} else if entry.failed == 2 && s.Status == "ok" {
-		s.Status = "partial"
-	}
-	items := make([]catalog.Item, 0, len(entry.items))
-	for _, item := range entry.items {
-		if item.Movie || (!item.ExcludedDrama && !rules.Excluded(src.id+"/"+item.ID)) {
-			items = append(items, item)
-		}
-	}
-	s.Items = items
-	return s
-}
-
-func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (snapshot, error) {
-	key := snapshotCacheKey{db: db, id: src.id}
-	snapCacheMu.RLock()
-	cached, ok := snapCache[key]
-	revision := snapRevision
-	snapCacheMu.RUnlock()
-	if ok {
-		return buildSnapshotFromEntry(src, cached, now), nil
-	}
-
-	s := snapshot{Source: src.url, Status: "pending", Items: []catalog.Item{}}
-	var last sql.NullString
-	var payload string
-	var failed int
-	err := db.QueryRowContext(ctx, `SELECT last_success, payload, failed FROM source_snapshot WHERE id = ?`, src.id).Scan(&last, &payload, &failed)
-	if errors.Is(err, sql.ErrNoRows) {
-		return s, nil
-	}
-	if err != nil {
-		return s, err
-	}
-	entry := cachedSnapshotEntry{failed: failed}
-	if last.Valid {
-		t, err := time.Parse(time.RFC3339, last.String)
-		if err != nil {
-			return s, err
-		}
-		entry.hasLast = true
-		entry.lastSuccess = t
-	}
-	if err := json.Unmarshal([]byte(payload), &entry.items); err != nil {
-		return s, err
-	}
-	cacheSnapshot(key, entry, revision)
-	return buildSnapshotFromEntry(src, entry, now), nil
-}
-
-// A refresh may invalidate the cache while a reader is decoding a database row.
-func cacheSnapshot(key snapshotCacheKey, entry cachedSnapshotEntry, revision uint64) {
-	snapCacheMu.Lock()
-	defer snapCacheMu.Unlock()
-	if revision != snapRevision {
-		return
-	}
-	if len(snapCache) > 256 {
-		clear(snapCache)
-	}
-	snapCache[key] = entry
 }
 
 func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler {
@@ -981,110 +713,10 @@ func main() {
 	defer db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	client := &http.Client{Timeout: 15 * time.Second}
 	initialToken, _ := cfgStore.EffectiveTMDBToken()
 	artwork := tmdb.Client{Token: initialToken, HTTP: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	feeds := append(append(slices.Clone(sources), theaterSource), episodeSources...)
-	us := netflixSource
-	us.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
-		return fetchNetflix(ctx, c, &artwork, now)
-	}
-	feeds = append(feeds, us)
-
-	calSrc := calendarSource
-	calSrc.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
-		return artwork.Calendar(ctx, now)
-	}
-	feeds = append(feeds, calSrc)
-
-	overseasSrc := overseasCalendarSource
-	overseasSrc.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
-		return artwork.OverseasCalendar(ctx, now)
-	}
-	feeds = append(feeds, overseasSrc)
-
-	digitalSrc := digitalSource
-	digitalSrc.fetch = func(ctx context.Context, c *http.Client, now time.Time) ([]catalog.Item, error) {
-		items, err := artwork.DigitalMovies(ctx, now)
-		if err != nil {
-			return nil, err
-		}
-		return verifyDigitalMovies(ctx, c, items, now)
-	}
-	feeds = append(feeds, digitalSrc)
-
-	overseasDigitalSrc := overseasDigitalSource
-	overseasDigitalSrc.fetch = func(ctx context.Context, _ *http.Client, now time.Time) ([]catalog.Item, error) {
-		return artwork.OverseasDigitalMovies(ctx, now)
-	}
-	feeds = append(feeds, overseasDigitalSrc)
-
-	trendingMovieSrc := trendingMovieSource
-	trendingMovieSrc.fetch = func(ctx context.Context, _ *http.Client, _ time.Time) ([]catalog.Item, error) {
-		return artwork.TrendingMovies(ctx)
-	}
-	feeds = append(feeds, trendingMovieSrc)
-
 	background := jobs.New(ctx)
-	active := make(chan struct{}, 2)
-	tasks := make(refreshTasks, len(feeds))
-	for _, src := range feeds {
-		task := newRefreshTask(time.Now())
-		task.name = src.name
-		task.optional = isOptionalFeed(src.id)
-		task.interval = feedRefreshInterval(src.id)
-		switch src.id {
-		case calendarSource.id, overseasCalendarSource.id, digitalSource.id, overseasDigitalSource.id, trendingMovieSource.id:
-			task.enabled = artwork.HasToken
-		case netflixSource.id:
-			task.enabled = func() bool {
-				return os.Getenv("ENABLE_NETFLIX_TUDUM") == "1"
-			}
-		}
-		tasks[src.id] = task
-		background.Go(src.id, func(ctx context.Context) {
-			task.run(ctx, func(ctx context.Context) error {
-				err := refresh(ctx, db, src, func(ctx context.Context) ([]catalog.Item, error) {
-					select {
-					case active <- struct{}{}:
-						defer func() { <-active }()
-					case <-ctx.Done():
-						return nil, ctx.Err()
-					}
-					limit := 35 * time.Second
-					if src.id == calendarSource.id || src.id == overseasCalendarSource.id || src.id == digitalSource.id || src.id == overseasDigitalSource.id || src.id == netflixSource.id {
-						limit = 2 * time.Minute
-					}
-					fetchCtx, cancel := context.WithTimeout(ctx, limit)
-					defer cancel()
-					instant := time.Now()
-					var items []catalog.Item
-					var err error
-					switch src.id {
-					case "iqiyi-episodes", "youku-episodes":
-						var previous snapshot
-						previous, err = readSnapshot(fetchCtx, db, src, instant)
-						if err == nil {
-							items, err = fetchCachedEpisodes(fetchCtx, client, strings.TrimSuffix(src.id, "-episodes"), previous.Items, instant)
-						}
-					default:
-						items, err = src.fetch(fetchCtx, client, instant)
-					}
-					cancel()
-					if err == nil && (src.movies || src.id == theaterSource.id) {
-						artCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-						defer cancel()
-						artwork.Enrich(artCtx, src.id, items, time.Now())
-					}
-					return items, err
-				}, time.Now)
-				if err != nil && ctx.Err() == nil {
-					log.Printf("refresh %s: %v", src.id, err)
-				}
-				return err
-			})
-		})
-	}
+	tasks := startFeeds(ctx, background, db, &artwork)
 
 	mp := newMPManager(db, time.Now)
 	mp.SetConfigStore(cfgStore)

@@ -71,6 +71,14 @@ func (t *refreshTask) run(ctx context.Context, fetch func(context.Context) error
 		baseDelay = refreshInterval
 	}
 	delay := baseDelay
+	if wait := time.Until(t.next); wait > 0 && !t.isDisabled() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.wake:
+		case <-time.After(wait):
+		}
+	}
 	for ctx.Err() == nil {
 		if t.isDisabled() {
 			t.mu.Lock()
@@ -126,34 +134,9 @@ type refreshStatus struct {
 
 func (tasks refreshTasks) scope(name string) []*refreshTask {
 	var active []*refreshTask
-	add := func(id string) {
-		if task := tasks[id]; task != nil && !task.isDisabled() {
+	for _, src := range pageSources(name) {
+		if task := tasks[src.id]; task != nil && !task.isDisabled() {
 			active = append(active, task)
-		}
-	}
-	switch name {
-	case "drama":
-		add(calendarSource.id)
-		add(overseasCalendarSource.id)
-		for _, src := range episodeSources {
-			add(src.id)
-		}
-		for _, src := range sources {
-			if src.drama {
-				add(src.id)
-			}
-		}
-	case "theater":
-		add(theaterSource.id)
-	case "streaming":
-		add(digitalSource.id)
-		add(overseasDigitalSource.id)
-		add(trendingMovieSource.id)
-		add(netflixSource.id)
-		for _, src := range sources {
-			if src.movies {
-				add(src.id)
-			}
 		}
 	}
 	return active

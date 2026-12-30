@@ -41,32 +41,16 @@ type pageHealth struct {
 func readiness(db *sql.DB, tasks refreshTasks, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		instant := now()
-		var drama, streaming []source
-		drama = append(drama, calendarSource, overseasCalendarSource)
-		drama = append(drama, episodeSources...)
-		streaming = append(streaming, digitalSource, overseasDigitalSource)
-		if tasks[netflixSource.id] != nil && !tasks[netflixSource.id].isDisabled() {
-			streaming = append(streaming, netflixSource)
-		}
-		for _, src := range sources {
-			if src.drama {
-				drama = append(drama, src)
-			}
-			if src.movies {
-				streaming = append(streaming, src)
-			}
-		}
-		groups := []struct {
-			name  string
-			feeds []source
-		}{{"drama", drama}, {"theater", []source{theaterSource}}, {"streaming", streaming}}
 		result := struct {
 			Status string       `json:"status"`
 			Pages  []pageHealth `json:"pages"`
 		}{Status: "ready"}
-		for _, group := range groups {
-			page := pageHealth{Name: group.name, Status: "ready"}
-			for index, src := range group.feeds {
+		for _, name := range []string{"drama", "theater", "streaming"} {
+			page := pageHealth{Name: name, Status: "ready"}
+			for index, src := range pageSources(name) {
+				if src.skipReadiness || (src.enabled != nil && tasks[src.id].isDisabled()) {
+					continue
+				}
 				detail := feedHealth{ID: src.id, Name: src.name, Status: "disabled", Required: index == 0}
 				if tasks[src.id] != nil && !tasks[src.id].isDisabled() {
 					snap, err := readSnapshot(r.Context(), db, src, instant)
