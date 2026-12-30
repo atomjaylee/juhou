@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/jobs"
 	"github.com/atomjaylee/juhou/internal/moviepilot"
 )
 
@@ -262,6 +263,7 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 		const maxWorkers = 4
 		lookups := make(map[string]func() (moviepilot.TransferHistory, error))
 		sem := make(chan struct{}, maxWorkers)
+		failures := make(chan error, len(candidates))
 		var wg sync.WaitGroup
 
 		for _, cand := range candidates {
@@ -275,6 +277,13 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				var failure error
+				defer func() {
+					if failure != nil {
+						failures <- failure
+					}
+				}()
+				defer jobs.Recover("moviepilot audit", &failure)
 				defer func() { <-sem }()
 
 				epResults := make([]mpAuditEpisode, 0, len(cand.missingEps))
@@ -315,6 +324,7 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 					kind = "mp_mismatch"
 				}
 				itemsMu.Lock()
+				defer itemsMu.Unlock()
 				items = append(items, mpAuditItem{
 					Kind:          kind,
 					SubID:         cand.sub.ID,
@@ -332,10 +342,13 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 					MissingCount:  missingCount,
 					Episodes:      epResults,
 				})
-				itemsMu.Unlock()
 			}()
 		}
 		wg.Wait()
+		if len(failures) > 0 {
+			writeJSONResponse(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "核查失败，请稍后重试"})
+			return
+		}
 
 		// Detect newly aired/upcoming higher seasons not yet subscribed in MoviePilot
 		seenNewSeason := map[mpSeasonKey]bool{}

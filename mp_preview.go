@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atomjaylee/juhou/internal/jobs"
 	"github.com/atomjaylee/juhou/internal/moviepilot"
 )
 
@@ -101,24 +102,27 @@ func (m *mpManager) previewSearch(w http.ResponseWriter, r *http.Request) {
 	for range min(parallelSites, len(sites)) {
 		workers.Go(func() {
 			for site := range queue {
-				if ctx.Err() != nil {
-					results <- mpPreviewBatch{SiteID: site, Failed: true}
-					continue
-				}
-				siteCtx, stop := context.WithTimeout(ctx, siteTimeout)
-				if quickSearch {
-					probeCtx, stopProbe := context.WithTimeout(siteCtx, 2*time.Second)
-					empty := client.TitleSearchEmpty(probeCtx, title, site)
-					stopProbe()
-					if empty {
-						stop()
-						results <- mpPreviewBatch{SiteID: site, QuickEmpty: true}
-						continue
+				func() {
+					batch := mpPreviewBatch{SiteID: site, Failed: true}
+					defer func() { results <- batch }()
+					defer jobs.Recover("moviepilot preview", nil)
+					if ctx.Err() != nil {
+						return
 					}
-				}
-				hits, err := client.SearchMediaTorrents(siteCtx, "themoviedb", mediaID, request.Movie, request.Season, []int{site})
-				stop()
-				results <- mpPreviewBatch{SiteID: site, Results: hits, Failed: err != nil}
+					siteCtx, stop := context.WithTimeout(ctx, siteTimeout)
+					defer stop()
+					if quickSearch {
+						probeCtx, stopProbe := context.WithTimeout(siteCtx, 2*time.Second)
+						empty := client.TitleSearchEmpty(probeCtx, title, site)
+						stopProbe()
+						if empty {
+							batch = mpPreviewBatch{SiteID: site, QuickEmpty: true}
+							return
+						}
+					}
+					hits, err := client.SearchMediaTorrents(siteCtx, "themoviedb", mediaID, request.Movie, request.Season, []int{site})
+					batch = mpPreviewBatch{SiteID: site, Results: hits, Failed: err != nil}
+				}()
 			}
 		})
 	}

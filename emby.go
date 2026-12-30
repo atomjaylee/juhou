@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/emby"
+	"github.com/atomjaylee/juhou/internal/jobs"
 	"github.com/atomjaylee/juhou/internal/moviepilot"
 )
 
@@ -52,6 +52,7 @@ type embyCachedPayload struct {
 }
 
 type embyManager struct {
+	background *jobs.Group
 	db         *sql.DB
 	config     *configStore
 	httpClient *http.Client
@@ -92,7 +93,7 @@ func (m *embyManager) fireOnSync() {
 	fn := m.onSync
 	m.mu.RUnlock()
 	if fn != nil {
-		go fn(context.Background())
+		m.background.Go("emby auto stamp", fn)
 	}
 }
 
@@ -101,6 +102,7 @@ func newEmbyManager(db *sql.DB, now func() time.Time) *embyManager {
 		now = time.Now
 	}
 	m := &embyManager{
+		background:       jobs.New(context.Background()),
 		db:               db,
 		httpClient:       &http.Client{Timeout: 30 * time.Second},
 		now:              now,
@@ -914,37 +916,26 @@ func (m *embyManager) Start(ctx context.Context, mp *mpManager) {
 		}
 		return mp.State(ctx).Subs
 	}
-	cfg, _, err := m.LoadConfig(ctx)
-	if err == nil && cfg.Configured() {
-		m.mu.RLock()
-		fresh := len(m.items) > 0 && !m.lastSync.IsZero() && m.now().Sub(m.lastSync) < embySyncInterval
-		missingServerID := m.serverID == ""
-		m.mu.RUnlock()
-		if !fresh {
-			if err := m.SyncNow(ctx, mpSubs()); err != nil && ctx.Err() == nil {
-				log.Printf("emby initial sync: %v", err)
-			}
-		} else if missingServerID {
-			if err := m.SyncFollowing(ctx, mpSubs()); err != nil && ctx.Err() == nil {
-				log.Printf("emby serverId backfill: %v", err)
-			}
+	jobs.Periodic(ctx, "emby sync", embySyncInterval, func(initial bool) error {
+		cfg, _, err := m.LoadConfig(ctx)
+		if err != nil || !cfg.Configured() {
+			return err
 		}
-	}
-	ticker := time.NewTicker(embySyncInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			cfg, _, err := m.LoadConfig(ctx)
-			if err == nil && cfg.Configured() {
-				if err := m.SyncNow(ctx, mpSubs()); err != nil && ctx.Err() == nil {
-					log.Printf("emby sync: %v", err)
+		if initial {
+			m.mu.RLock()
+			age := m.now().Sub(m.lastSync)
+			fresh := len(m.items) > 0 && m.status != "error" && age >= 0 && age < embySyncInterval
+			missingServerID := m.serverID == ""
+			m.mu.RUnlock()
+			if fresh {
+				if missingServerID {
+					return m.SyncFollowing(ctx, mpSubs())
 				}
+				return nil
 			}
 		}
-	}
+		return m.SyncNow(ctx, mpSubs())
+	})
 }
 
 func (m *embyManager) State(ctx context.Context) embyViewState {
@@ -1125,10 +1116,13 @@ func registerEmbyRoutes(mux *http.ServeMux, em *embyManager, mp *mpManager) {
 		if !patch.Disconnect {
 			subs := mpSubs(r.Context())
 			done := make(chan struct{})
-			go func() {
+			if !em.background.Go("emby config sync", func(ctx context.Context) {
 				defer close(done)
-				_ = em.syncLibrary(context.Background(), subs, true)
-			}()
+				_ = em.syncLibrary(ctx, subs, true)
+			}) {
+				http.Error(w, "shutting down", http.StatusServiceUnavailable)
+				return
+			}
 			select {
 			case <-done:
 			case <-time.After(8 * time.Second):
@@ -1205,9 +1199,12 @@ func registerEmbyRoutes(mux *http.ServeMux, em *embyManager, mp *mpManager) {
 		if !recentSync {
 			subs := mpSubs(r.Context())
 			done := make(chan error, 1)
-			go func() {
-				done <- em.SyncFollowing(context.Background(), subs)
-			}()
+			if !em.background.Go("emby sync", func(ctx context.Context) {
+				done <- jobs.Run("emby following", func() error { return em.SyncFollowing(ctx, subs) })
+			}) {
+				http.Error(w, "shutting down", http.StatusServiceUnavailable)
+				return
+			}
 			select {
 			case syncErr = <-done:
 			case <-time.After(10 * time.Second):
@@ -1268,9 +1265,7 @@ func registerEmbyRoutes(mux *http.ServeMux, em *embyManager, mp *mpManager) {
 			_ = em.RefreshSeriesEpisodes(r.Context(), reqBody.ItemID)
 		} else {
 			subs := mpSubs(r.Context())
-			go func() {
-				_ = em.SyncNow(context.Background(), subs)
-			}()
+			em.background.Go("emby refresh", func(ctx context.Context) { _ = em.SyncNow(ctx, subs) })
 		}
 		writeJSONResponse(w, http.StatusOK, map[string]any{
 			"ok":      true,

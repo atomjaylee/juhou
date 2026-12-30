@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,15 +20,16 @@ import (
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/emby"
+	"github.com/atomjaylee/juhou/internal/jobs"
 	"github.com/atomjaylee/juhou/internal/moviepilot"
 )
 
 const (
-	mpSyncInterval          = 10 * time.Minute
-	mpSubSearchCooldown     = 30 * time.Second
-	mpSnapshotID            = "moviepilot-subscribes"
-	mpMaxDetailEpisodes     = 5000
-	maxEpisodeSearchSites   = 5
+	mpSyncInterval        = 10 * time.Minute
+	mpSubSearchCooldown   = 30 * time.Second
+	mpSnapshotID          = "moviepilot-subscribes"
+	mpMaxDetailEpisodes   = 5000
+	maxEpisodeSearchSites = 5
 )
 
 type mpViewState struct {
@@ -644,27 +644,22 @@ func (m *mpManager) SyncNow(ctx context.Context) error {
 }
 
 func (m *mpManager) Start(ctx context.Context) {
-	cfg, _, err := m.LoadConfig(ctx)
-	if err == nil && cfg.Configured() {
-		if err := m.SyncNow(ctx); err != nil && ctx.Err() == nil {
-			log.Printf("moviepilot initial sync: %v", err)
+	jobs.Periodic(ctx, "moviepilot sync", mpSyncInterval, func(initial bool) error {
+		cfg, _, err := m.LoadConfig(ctx)
+		if err != nil || !cfg.Configured() {
+			return err
 		}
-	}
-	ticker := time.NewTicker(mpSyncInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			cfg, _, err := m.LoadConfig(ctx)
-			if err == nil && cfg.Configured() {
-				if err := m.SyncNow(ctx); err != nil && ctx.Err() == nil {
-					log.Printf("moviepilot sync: %v", err)
-				}
+		if initial {
+			m.mu.RLock()
+			age := m.now().Sub(m.lastSync)
+			fresh := m.status != "error" && age >= 0 && age < mpSyncInterval
+			m.mu.RUnlock()
+			if fresh {
+				return nil
 			}
 		}
-	}
+		return m.SyncNow(ctx)
+	})
 }
 
 func (m *mpManager) State(ctx context.Context) mpViewState {
@@ -974,17 +969,17 @@ func registerMoviePilotRoutes(mux *http.ServeMux, mp *mpManager, em *embyManager
 		}
 		payload := mp.publicPayload(r.Context())
 		writeJSONResponse(w, http.StatusOK, map[string]any{
-			"ok":            true,
-			"configured":    payload.Configured,
-			"url":           payload.URL,
-			"has_api_key":   payload.HasAPIKey,
-			"username":      payload.Username,
-			"has_password":  payload.HasPassword,
-			"source":        payload.Source,
-			"status":        payload.Status,
-			"last_sync":     payload.LastSync,
-			"last_error":    payload.LastError,
-			"sub_count":     payload.SubCount,
+			"ok":             true,
+			"configured":     payload.Configured,
+			"url":            payload.URL,
+			"has_api_key":    payload.HasAPIKey,
+			"username":       payload.Username,
+			"has_password":   payload.HasPassword,
+			"source":         payload.Source,
+			"status":         payload.Status,
+			"last_sync":      payload.LastSync,
+			"last_error":     payload.LastError,
+			"sub_count":      payload.SubCount,
 			"download_count": payload.DownloadCount,
 		})
 	})))
@@ -1914,20 +1909,20 @@ func buildMPSubscriptionDetail(ctx context.Context, mp *mpManager, em *embyManag
 		"douban_total_ep":    doubanTotalEp,
 		"effective_total_ep": effectiveTotal,
 		"quality_label":      formatMPQuality(sub),
-		"aired_max":        airedMax,
-		"aired_lack":       airedLack,
-		"next_air_label":   nextAirLabel,
-		"next_air_day":     nextAirDay,
-		"tmdb_id":          tmdbID,
-		"tmdb_url":         tmdbURL,
-		"emby_configured":  embyConfigured,
-		"emby_server_name": emState.ServerName,
-		"emby_in_library":  embyInLibrary,
-		"emby_item_id":     embyItemID,
-		"emby_ep_count":    embyEpCount,
-		"emby_aired_lack":  embyAiredLack,
-		"emby_resolution":  embyRes,
-		"emby_zh_sub":      embyZhSub,
+		"aired_max":          airedMax,
+		"aired_lack":         airedLack,
+		"next_air_label":     nextAirLabel,
+		"next_air_day":       nextAirDay,
+		"tmdb_id":            tmdbID,
+		"tmdb_url":           tmdbURL,
+		"emby_configured":    embyConfigured,
+		"emby_server_name":   emState.ServerName,
+		"emby_in_library":    embyInLibrary,
+		"emby_item_id":       embyItemID,
+		"emby_ep_count":      embyEpCount,
+		"emby_aired_lack":    embyAiredLack,
+		"emby_resolution":    embyRes,
+		"emby_zh_sub":        embyZhSub,
 		"card_meta": map[string]string{
 			"region":    region,
 			"platforms": platforms,

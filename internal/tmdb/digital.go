@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/jobs"
 )
 
 const DigitalSource = "https://www.themoviedb.org/movie"
@@ -260,15 +261,15 @@ func (c *Client) OverseasDigitalMovies(ctx context.Context, now time.Time) ([]ca
 	}
 	var items []catalog.Item
 	var mu sync.Mutex
-	jobs := make(chan int64)
+	queue := make(chan int64)
 	var firstError error
 	completed := map[int64]bool{}
 	var failed []int64
 	var workers sync.WaitGroup
 	for range 8 {
 		workers.Go(func() {
-			for id := range jobs {
-				found, err := c.overseasDigitalMovie(ctx, id, start, end)
+			for id := range queue {
+				found, err := jobs.Call("tmdb overseasDigitalMovie", func() ([]catalog.Item, error) { return c.overseasDigitalMovie(ctx, id, start, end) })
 				mu.Lock()
 				completed[id] = true
 				if err != nil {
@@ -286,12 +287,12 @@ func (c *Client) OverseasDigitalMovies(ctx context.Context, now time.Time) ([]ca
 submit:
 	for _, id := range ids {
 		select {
-		case jobs <- id:
+		case queue <- id:
 		case <-ctx.Done():
 			break submit
 		}
 	}
-	close(jobs)
+	close(queue)
 	workers.Wait()
 	for _, id := range ids {
 		if !completed[id] {

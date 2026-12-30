@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/emby"
+	"github.com/atomjaylee/juhou/internal/jobs"
 )
 
 type ribbonBatchJobState struct {
@@ -246,6 +247,7 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 			wg.Add(1)
 			go func(idx int, itemID string) {
 				defer wg.Done()
+				defer jobs.Recover("ribbon thumbnail", nil)
 				select {
 				case thumbSlot <- struct{}{}:
 					defer func() { <-thumbSlot }()
@@ -328,7 +330,10 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
-				status, err := stampOne(ctx, client, id, ribbon, req.Force)
+				status, err := jobs.Call("ribbon stamp", func() (string, error) { return stampOne(ctx, client, id, ribbon, req.Force) })
+				if err != nil {
+					status = "failed"
+				}
 				res := applyResult{ID: id, Ribbon: ribbon, Status: status}
 				if err != nil {
 					res.Error = err.Error()
@@ -453,6 +458,9 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 
 		scanned, applied := 0, 0
 		for _, it := range items {
+			if ctx.Err() != nil {
+				return
+			}
 			if it.PrimaryImageTag == "" {
 				continue
 			}
@@ -520,7 +528,9 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 		autoState.Enabled = req.AutoStamp
 		autoMu.Unlock()
 		if req.AutoStamp {
-			go runAutoStamp(context.Background(), 50)
+			if em != nil {
+				em.background.Go("auto stamp", func(ctx context.Context) { runAutoStamp(ctx, 50) })
+			}
 		}
 		msg := "已关闭新片自动打标"
 		if req.AutoStamp {
@@ -574,8 +584,20 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 		}
 		jobMu.Unlock()
 
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		if !em.background.Go("library stamp", func(parent context.Context) {
+			var failure error
+			defer func() {
+				jobMu.Lock()
+				defer jobMu.Unlock()
+				jobState.Running = false
+				jobState.Current = ""
+				jobState.DoneAt = time.Now().Unix()
+				if failure != nil {
+					jobState.Error = failure.Error()
+				}
+			}()
+			defer jobs.Recover("library stamp", &failure)
+			ctx, cancel := context.WithTimeout(parent, 20*time.Minute)
 			defer cancel()
 
 			const pageSize = 100
@@ -583,11 +605,7 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 			for {
 				items, total, err := client.ListLibraryMovies(ctx, libID, start, pageSize)
 				if err != nil {
-					jobMu.Lock()
-					jobState.Running = false
-					jobState.Error = err.Error()
-					jobState.DoneAt = time.Now().Unix()
-					jobMu.Unlock()
+					failure = err
 					return
 				}
 				jobMu.Lock()
@@ -598,6 +616,10 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 					break
 				}
 				for _, it := range items {
+					if ctx.Err() != nil {
+						failure = ctx.Err()
+						return
+					}
 					jobMu.Lock()
 					jobState.Current = it.Name
 					jobMu.Unlock()
@@ -638,12 +660,13 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 				}
 			}
 
+		}) {
 			jobMu.Lock()
 			jobState.Running = false
-			jobState.Current = ""
-			jobState.DoneAt = time.Now().Unix()
 			jobMu.Unlock()
-		}()
+			http.Error(w, "shutting down", http.StatusServiceUnavailable)
+			return
+		}
 
 		writeJSONResponse(w, http.StatusAccepted, map[string]any{"ok": true, "message": "已启动全库扫描打标"})
 	})))

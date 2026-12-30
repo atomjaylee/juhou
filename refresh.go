@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atomjaylee/juhou/internal/catalog"
+	"github.com/atomjaylee/juhou/internal/jobs"
 )
 
 const manualCooldown = 30 * time.Second
@@ -90,7 +91,7 @@ func (t *refreshTask) run(ctx context.Context, fetch func(context.Context) error
 		default:
 		}
 		t.mu.Unlock()
-		err := fetch(ctx)
+		err := jobs.Run(t.name, func() error { return fetch(ctx) })
 		// Keep healthy titles on schedule when only part of a feed failed.
 		var partial *catalog.PartialError
 		if err == nil || errors.As(err, &partial) {

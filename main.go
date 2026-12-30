@@ -31,6 +31,7 @@ import (
 
 	"github.com/atomjaylee/juhou/internal/catalog"
 	"github.com/atomjaylee/juhou/internal/iqiyi"
+	"github.com/atomjaylee/juhou/internal/jobs"
 	"github.com/atomjaylee/juhou/internal/mango"
 	"github.com/atomjaylee/juhou/internal/maoyan"
 	"github.com/atomjaylee/juhou/internal/rules"
@@ -290,7 +291,7 @@ func isOptionalFeed(id string) bool {
 }
 
 func refresh(ctx context.Context, db *sql.DB, src source, fetch func(context.Context) ([]catalog.Item, error), now func() time.Time) error {
-	items, err := fetch(ctx)
+	items, err := jobs.Call(src.id, func() ([]catalog.Item, error) { return fetch(ctx) })
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -971,7 +972,7 @@ func main() {
 	}
 	host, _, _ := net.SplitHostPort(*addr)
 	if host != "localhost" && !net.ParseIP(host).IsLoopback() {
-		log.Printf("WARNING: %s is not loopback; Juhou has no built-in authentication. Keep Docker port publishing bound to 127.0.0.1 or use an authenticated proxy.", *addr)
+		log.Printf("WARNING: %s is not loopback; enable password protection or keep Docker port publishing bound to 127.0.0.1.", *addr)
 	}
 	db, err := openDB(*path)
 	if err != nil {
@@ -1024,7 +1025,7 @@ func main() {
 	}
 	feeds = append(feeds, trendingMovieSrc)
 
-	done := make(chan struct{}, len(feeds))
+	background := jobs.New(ctx)
 	active := make(chan struct{}, 2)
 	tasks := make(refreshTasks, len(feeds))
 	for _, src := range feeds {
@@ -1041,8 +1042,7 @@ func main() {
 			}
 		}
 		tasks[src.id] = task
-		go func() {
-			defer func() { done <- struct{}{} }()
+		background.Go(src.id, func(ctx context.Context) {
 			task.run(ctx, func(ctx context.Context) error {
 				err := refresh(ctx, db, src, func(ctx context.Context) ([]catalog.Item, error) {
 					select {
@@ -1056,6 +1056,7 @@ func main() {
 						limit = 2 * time.Minute
 					}
 					fetchCtx, cancel := context.WithTimeout(ctx, limit)
+					defer cancel()
 					instant := time.Now()
 					var items []catalog.Item
 					var err error
@@ -1072,8 +1073,8 @@ func main() {
 					cancel()
 					if err == nil && (src.movies || src.id == theaterSource.id) {
 						artCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+						defer cancel()
 						artwork.Enrich(artCtx, src.id, items, time.Now())
-						cancel()
 					}
 					return items, err
 				}, time.Now)
@@ -1082,15 +1083,14 @@ func main() {
 				}
 				return err
 			})
-		}()
+		})
 	}
 
 	mp := newMPManager(db, time.Now)
 	mp.SetConfigStore(cfgStore)
 	em := newEmbyManager(db, time.Now)
 	em.SetConfigStore(cfgStore)
-	go mp.Start(ctx)
-	go em.Start(ctx, mp)
+	em.background = background
 
 	settings := &settingsService{
 		config: cfgStore,
@@ -1110,10 +1110,20 @@ func main() {
 		log.Printf("dev mode enabled: serving templates and assets directly from %s/", webDir)
 	}
 	posters := newPosterCache(cacheDir, nil)
-	go posters.StartCleanup(ctx)
-	srv := &http.Server{Addr: *addr, Handler: handlerWithSettings(db, time.Now, tasks, posters, webDir, mp, em, settings), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	app := handlerWithSettings(db, time.Now, tasks, posters, webDir, mp, em, settings)
+	background.Go("moviepilot", mp.Start)
+	background.Go("emby", func(ctx context.Context) { em.Start(ctx, mp) })
+	background.Go("poster cleanup", posters.StartCleanup)
+	srv := &http.Server{Addr: *addr, BaseContext: func(net.Listener) context.Context { return ctx }, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !background.Enter() {
+			http.Error(w, "shutting down", http.StatusServiceUnavailable)
+			return
+		}
+		defer background.Leave()
+		app.ServeHTTP(w, r)
+	}), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- srv.ListenAndServe() }()
+	background.Go("http", func(context.Context) { serveErr <- jobs.Run("http", srv.ListenAndServe) })
 	log.Printf("listening on %s", *addr)
 	select {
 	case <-ctx.Done():
@@ -1125,8 +1135,7 @@ func main() {
 	defer cancel()
 	if err := srv.Shutdown(shutdown); err != nil {
 		log.Printf("shutdown: %v", err)
+		_ = srv.Close()
 	}
-	for range feeds {
-		<-done
-	}
+	background.Wait()
 }

@@ -102,3 +102,40 @@ func TestManualRefreshWakesScopedTaskWithoutOverlap(t *testing.T) {
 		t.Fatalf("cooldown or scope not applied: %+v", s)
 	}
 }
+
+func TestRefreshRecoversAndKeepsLastSnapshot(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	good := func(context.Context) ([]catalog.Item, error) { return []catalog.Item{{ID: "kept"}}, nil }
+	if err := refresh(ctx, db, theaterSource, good, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	task := newRefreshTask(time.Now())
+	rounds := 0
+	task.run(ctx, func(ctx context.Context) error {
+		rounds++
+		switch rounds {
+		case 1:
+			task.wakeNow()
+			return refresh(ctx, db, theaterSource, func(context.Context) ([]catalog.Item, error) { panic("bad data") }, time.Now)
+		case 2:
+			snap, err := readSnapshot(ctx, db, theaterSource, time.Now())
+			if err != nil || snap.Status != "stale" || len(snap.Items) != 1 || snap.Items[0].ID != "kept" {
+				t.Fatalf("lost snapshot: %+v %v", snap, err)
+			}
+			task.wakeNow()
+			panic("post processing")
+		default:
+			defer cancel()
+			return refresh(ctx, db, theaterSource, good, time.Now)
+		}
+	})
+	if rounds != 3 || task.failed || task.running {
+		t.Fatalf("rounds=%d failed=%v running=%v", rounds, task.failed, task.running)
+	}
+}
