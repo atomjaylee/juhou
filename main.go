@@ -387,8 +387,9 @@ type cachedSnapshotEntry struct {
 }
 
 var (
-	snapCacheMu sync.RWMutex
-	snapCache   = map[snapshotCacheKey]cachedSnapshotEntry{}
+	snapCacheMu  sync.RWMutex
+	snapRevision uint64
+	snapCache    = map[snapshotCacheKey]cachedSnapshotEntry{}
 )
 
 func invalidateSnapshotCache(db *sql.DB, id string) {
@@ -396,6 +397,7 @@ func invalidateSnapshotCache(db *sql.DB, id string) {
 		return
 	}
 	snapCacheMu.Lock()
+	snapRevision++
 	delete(snapCache, snapshotCacheKey{db: db, id: id})
 	snapCacheMu.Unlock()
 }
@@ -429,6 +431,7 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 	key := snapshotCacheKey{db: db, id: src.id}
 	snapCacheMu.RLock()
 	cached, ok := snapCache[key]
+	revision := snapRevision
 	snapCacheMu.RUnlock()
 	if ok {
 		return buildSnapshotFromEntry(src, cached, now), nil
@@ -457,13 +460,21 @@ func readSnapshot(ctx context.Context, db *sql.DB, src source, now time.Time) (s
 	if err := json.Unmarshal([]byte(payload), &entry.items); err != nil {
 		return s, err
 	}
+	cacheSnapshot(key, entry, revision)
+	return buildSnapshotFromEntry(src, entry, now), nil
+}
+
+// A refresh may invalidate the cache while a reader is decoding a database row.
+func cacheSnapshot(key snapshotCacheKey, entry cachedSnapshotEntry, revision uint64) {
 	snapCacheMu.Lock()
+	defer snapCacheMu.Unlock()
+	if revision != snapRevision {
+		return
+	}
 	if len(snapCache) > 256 {
 		clear(snapCache)
 	}
 	snapCache[key] = entry
-	snapCacheMu.Unlock()
-	return buildSnapshotFromEntry(src, entry, now), nil
 }
 
 func handler(db *sql.DB, now func() time.Time, tasks refreshTasks) http.Handler {

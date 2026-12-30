@@ -568,3 +568,27 @@ func TestServiceWriteDeadlines(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotLoadCannotRepopulateInvalidatedCache(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	key := snapshotCacheKey{db: db, id: calendarSource.id}
+	snapCacheMu.RLock()
+	before := snapRevision
+	snapCacheMu.RUnlock()
+	ctx := context.Background()
+	if err := refresh(ctx, db, calendarSource, func(context.Context) ([]catalog.Item, error) {
+		return []catalog.Item{{ID: "new"}}, nil
+	}, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	// A slow reader finishes decoding the old database row after refresh committed.
+	cacheSnapshot(key, cachedSnapshotEntry{items: []catalog.Item{{ID: "old"}}}, before)
+	got, err := readSnapshot(ctx, db, calendarSource, time.Now())
+	if err != nil || len(got.Items) != 1 || got.Items[0].ID != "new" {
+		t.Fatalf("stale cache after refresh: %+v %v", got, err)
+	}
+}
