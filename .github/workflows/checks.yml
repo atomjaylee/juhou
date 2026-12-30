@@ -1,0 +1,30 @@
+name: 追光自动检查
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: docker compose config --quiet
+      - run: docker build -t juhou:check .
+      - name: 隔离验证容器启动、健康检查和退出
+        run: |
+          id=$(docker run -d --network none --memory 512m -e GOMEMLIMIT=360MiB juhou:check)
+          trap 'docker stop -t 10 "$id" >/dev/null && docker rm "$id" >/dev/null' EXIT
+          for i in {1..15}; do
+            if docker exec "$id" /juhou -healthcheck; then break; fi
+            sleep 1
+          done
+          docker exec "$id" /juhou -healthcheck
+          docker stop -t 30 "$id"
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0
