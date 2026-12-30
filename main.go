@@ -950,7 +950,14 @@ func main() {
 	configPath := flag.String("config", os.Getenv("JUHOU_CONFIG"), "JSON configuration file path")
 	rulePath := flag.String("rules", os.Getenv("JUHOU_RULES"), "optional verified rules JSON")
 	dev := flag.Bool("dev", os.Getenv("JUHOU_DEV") == "1", "serve web/ templates and static files directly from disk")
+	probe := flag.Bool("healthcheck", false, "check the container HTTP service and exit")
 	flag.Parse()
+	if *probe {
+		if err := checkHealth("http://127.0.0.1:8080/healthz"); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	if strings.TrimSpace(*configPath) == "" && *path != ":memory:" {
 		*configPath = filepath.Join(filepath.Dir(*path), "config.json")
