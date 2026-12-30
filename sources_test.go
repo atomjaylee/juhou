@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -48,10 +49,10 @@ func TestRestartWaitCanBeInterrupted(t *testing.T) {
 		for _, manual := range []bool{false, true} {
 			ctx, cancel := context.WithCancel(t.Context())
 			task := newRefreshTask(time.Now().Add(time.Hour))
-			ran := false
-			go task.run(ctx, func(context.Context) error { ran = true; cancel(); return nil })
+			var ran atomic.Bool
+			go task.run(ctx, func(context.Context) error { ran.Store(true); cancel(); return nil })
 			synctest.Wait()
-			if ran {
+			if ran.Load() {
 				t.Fatal("fresh feed fetched immediately")
 			}
 			if manual {
@@ -61,7 +62,7 @@ func TestRestartWaitCanBeInterrupted(t *testing.T) {
 			}
 			synctest.Wait()
 			cancel()
-			if !ran {
+			if !ran.Load() {
 				t.Fatalf("refresh never woke, manual=%v", manual)
 			}
 		}
