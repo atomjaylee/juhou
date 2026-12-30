@@ -34,7 +34,6 @@
       "/js/settings.js": "{{asset "/js/settings.js"}}",
       "/js/cmd-palette.js": "{{asset "/js/cmd-palette.js"}}",
       "/js/page.js": "{{asset "/js/page.js"}}",
-      "/js/lists.js": "{{asset "/js/lists.js"}}",
       "/js/emby-banners.js": "{{asset "/js/emby-banners.js"}}",
       "/js/emby-ribbons.js": "{{asset "/js/emby-ribbons.js"}}",
       "/js/mp-audit.js": "{{asset "/js/mp-audit.js"}}",
@@ -114,7 +113,7 @@
           <div class="section-heading"><h1 id="theater-title">院线热映</h1><span class="day-count" data-total="{{len .Showing}}">{{len .Showing}} 部 · 北京今日排片</span></div>
         </div>
         <div class="page-head-right">
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater" aria-current="page">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater" aria-current="page">院线热映</a></nav>
           {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>{{end}}
         </div>
       </div>
@@ -137,57 +136,6 @@
       {{end}}
       {{if .Showing}}<ul class="grid film-grid" data-filterable-grid>{{range .Showing}}{{template "film-card" .}}{{end}}</ul><p class="empty filter-empty" hidden>没有匹配筛选条件的影片。</p>{{else}}<p class="empty">暂未核实到今日公映场次。</p>{{end}}
     </section>
-    {{else if .MovieLists}}
-    <section class="film-list lists-page" data-lists-page aria-labelledby="movie-lists-title">
-      <div class="page-head">
-        <div class="page-head-left">
-          <div class="section-heading"><h1 id="movie-lists-title">榜单与系列</h1><span class="day-count" id="lists-count-badge">片库收藏进度</span></div>
-        </div>
-        <div class="page-head-right">
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists" aria-current="page">榜单与系列</a></nav>
-          {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>{{end}}
-        </div>
-      </div>
-      <div class="facet-panel filter-bar lists-filter-bar" id="lists-hero">
-        <div class="filter-bar__primary lists-filter-top">
-          <div class="lists-hero-main">
-            <div class="lists-mode-tabs" role="tablist" aria-label="榜单与系列切换">
-              <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="collections" aria-selected="true">系列电影</button>
-              <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="douban" aria-selected="false">豆瓣 Top 250</button>
-              <button class="lists-mode-tab" type="button" role="tab" data-lists-mode="tmdb_top" aria-selected="false">TMDB 高分榜</button>
-            </div>
-            <p class="lists-hero-desc" id="lists-hero-desc">经典系列电影合集，支持全库搜索并实时核对 Emby 片库收集进度。</p>
-          </div>
-          <div class="lists-progress-meter" id="lists-progress-meter" hidden>
-            <div class="lists-ring" aria-hidden="true">
-              <svg viewBox="0 0 44 44">
-                <circle class="lists-ring-track" cx="22" cy="22" r="18"></circle>
-                <circle class="lists-ring-fill" id="lists-ring-fill" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1"></circle>
-              </svg>
-              <span class="lists-ring-pct" id="lists-ring-pct">0%</span>
-            </div>
-            <div class="lists-meter-text">
-              <strong id="lists-meter-title">Emby 已收 0 / 0</strong>
-              <span id="lists-meter-sub">片库收集进度</span>
-            </div>
-          </div>
-        </div>
-        <div class="filter-bar__sub lists-toolbar" id="lists-toolbar">
-          <div class="facet-pills lists-status-pills" role="group" aria-label="入库状态筛选">
-            <button class="facet-pill" type="button" data-lists-filter="all" aria-pressed="true">全部</button>
-            <button class="facet-pill" type="button" data-lists-filter="library" aria-pressed="false" hidden>我的片库</button>
-            <button class="facet-pill" type="button" data-lists-filter="missing" aria-pressed="false">只看未收齐</button>
-            <button class="facet-pill" type="button" data-lists-filter="inlib" aria-pressed="false">已入库</button>
-            <button class="facet-pill" type="button" data-lists-filter="sub" aria-pressed="false">订阅中</button>
-          </div>
-          <label class="search-input lists-search-box">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input type="search" id="lists-search-input" placeholder="搜任意系列（如 黄飞鸿、驯龙高手、漫威）…" autocomplete="off">
-          </label>
-        </div>
-      </div>
-      <div class="lists-stage" id="lists-stage" aria-live="polite"></div>
-    </section>
     {{else if .MovieRadar}}
     <section class="film-list" aria-labelledby="movie-radar-title">
       <div class="page-head">
@@ -195,7 +143,7 @@
           <div class="section-heading"><h1 id="movie-radar-title">高清上新</h1><span class="day-count" data-total="{{len .MovieRadarCards}}">{{len .MovieRadarCards}} 部 · 近 30 天</span></div>
         </div>
         <div class="page-head-right">
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies" aria-current="page">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies" aria-current="page">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a></nav>
           {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>{{end}}
         </div>
       </div>
@@ -241,7 +189,7 @@
           <div class="section-heading"><h1 id="movie-trending-title">本周热门</h1><span class="day-count" data-total="{{len .MovieRadarCards}}">{{len .MovieRadarCards}} 部 · TMDB 周榜</span></div>
         </div>
         <div class="page-head-right">
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending" aria-current="page">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending" aria-current="page">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a></nav>
           {{if .EmbyConfigured}}<button class="btn btn--sm" type="button" data-emby-recent-sync>核对入库</button>{{end}}
         </div>
       </div>
@@ -296,7 +244,7 @@
       <div class="page-head">
         <div class="page-head-left">
           <div class="section-heading"><h1 id="scheduled-title">{{$calendar.Selected.Label}} · 流媒体档期</h1><span class="day-count" data-total="{{len $calendar.Selected.Cards}}">{{len $calendar.Selected.Cards}} 部已记录</span></div>
-          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a><a href="/?tab=movies&amp;section=lists">榜单与系列</a></nav>
+          <nav class="seg-tabs" aria-label="电影分类"><a href="/?tab=movies">高清上新</a><a href="/?tab=movies&amp;section=trending">本周热门</a><a href="/?tab=movies&amp;section=theater">院线热映</a></nav>
         </div>
         <div class="page-head-right">
           {{template "week-picker" $calendar}}
@@ -682,7 +630,6 @@
           <ul class="dialog-cast" id="modal-cast" aria-label="主演名单" tabindex="0" hidden></ul>
         </header>
         <div class="dialog-content" id="modal-content">
-          <button class="modal-collection-banner" type="button" id="modal-collection-banner" hidden></button>
           <p class="dialog-overview" id="modal-overview" hidden></p>
           <div class="dialog-schedule" id="modal-schedule" hidden></div>
           <div class="dialog-extra" id="modal-extra" hidden></div>
@@ -716,46 +663,6 @@
       </div>
     </div>
     <button class="actor-modal-close" type="button" id="actor-modal-close" aria-label="关闭演员详情" autofocus>{{template "close-icon"}}</button>
-  </dialog>
-  <dialog class="collection-dialog" id="collection-modal" aria-labelledby="col-modal-title">
-    <div class="collection-dialog-sheet">
-      <header class="col-hero" id="col-hero">
-        <div class="col-hero-backdrop" id="col-hero-backdrop" aria-hidden="true"></div>
-        <div class="col-hero-inner">
-          <div class="col-hero-poster" id="col-hero-poster"></div>
-          <div class="col-hero-info">
-            <div class="col-hero-title-row">
-              <h2 id="col-modal-title" tabindex="-1">系列详情</h2>
-              <span class="col-hero-years" id="col-hero-years" hidden></span>
-            </div>
-            <p class="col-hero-overview" id="col-hero-overview" hidden></p>
-            <div class="col-hero-stats" id="col-hero-stats"></div>
-          </div>
-        </div>
-        <button class="actor-modal-close col-modal-close" type="button" id="col-modal-close" aria-label="关闭系列详情">{{template "close-icon"}}</button>
-      </header>
-      <div class="col-toolbar" id="col-toolbar">
-        <div class="col-toolbar-left">
-          <label class="col-missing-switch" id="col-missing-switch" hidden>
-            <input type="checkbox" role="switch" id="col-missing-only">
-            <span>只看未入库</span>
-          </label>
-          <select class="movie-sort-select col-sort-select" id="col-sort-select" aria-label="系列排序">
-            <option value="date_asc">上映时间 · 从早到晚</option>
-            <option value="date_desc">上映时间 · 从晚到早</option>
-            <option value="rating_desc">评分 · 从高到低</option>
-          </select>
-        </div>
-        <div class="col-toolbar-right">
-          <button class="btn btn--primary btn--sm" type="button" id="col-sub-missing-btn" hidden>一键订阅缺失</button>
-        </div>
-      </div>
-      <div class="col-body" id="col-body">
-        <div class="col-parts-grid" id="col-parts-grid"></div>
-        <p class="empty" id="col-empty" hidden>当前筛选下没有影片。</p>
-      </div>
-    </div>
-    <div class="toast dialog-toast" id="col-modal-toast" role="status" aria-live="polite" hidden></div>
   </dialog>
   <dialog class="banner-studio-dialog" id="banner-studio-modal" aria-labelledby="bs-modal-title">
     <div class="bs-sheet">

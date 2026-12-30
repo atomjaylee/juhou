@@ -17,7 +17,6 @@ type settingsService struct {
 	tasks  refreshTasks
 	mp     *mpManager
 	em     *embyManager
-	lists  *listsCacheStore
 }
 
 type settingsViewState struct {

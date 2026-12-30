@@ -13,7 +13,6 @@ import {openMPPreSubModal} from './js/mp-presub.js';
 import {openMPEpisodeSearchModal, openWorkEpisodeSearch} from './js/mp-ep-search.js';
 import {initSettingsHandlers} from './js/settings.js';
 import {openCmdPalette, openLinkedWork} from './js/cmd-palette.js';
-import {initListsPage, openCollectionModal, loadMovieCollectionBanner} from './js/lists.js';
 import './js/emby-banners.js';
 import './js/emby-ribbons.js';
 import './js/mp-audit.js';
@@ -25,9 +24,6 @@ Object.assign(actions, {
   renderHiddenDrawer,
   openModalWithWork,
   openActorModal,
-  openCollectionModal,
-  loadMovieCollectionBanner,
-  initListsPage,
   openMPModalWithWork,
   renderMPProgressCard,
   openMPPreSubModal,

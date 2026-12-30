@@ -81,7 +81,6 @@ function saveFilters(key, state) {
 export function initPage() {
   state.applyFilter = () => {};
   state.syncFollowToggle = () => {};
-  actions.initListsPage();
 
   const singleGrid = document.querySelector('[data-filterable-grid]');
   const multiContainer = document.querySelector('[data-filterable-container]');
@@ -846,11 +845,11 @@ document.addEventListener('touchend', (e) => {
 
 // Lazily attach poster-matched ambient glow layer on hover (zero initial DOM/GPU cost)
 if (typeof document !== 'undefined') {
-  const GLOW_HOST_SELECTOR = '.card, .chart-card, .col-part-card, .rs-card-clickable';
+  const GLOW_HOST_SELECTOR = '.card, .rs-card-clickable';
   document.addEventListener('pointerover', (e) => {
     const host = e.target?.closest?.(GLOW_HOST_SELECTOR);
     if (!host) return;
-    const img = host.querySelector('.card-picture > img, .chart-poster-wrap > img, .col-part-poster > img, .rs-poster-wrap > img');
+    const img = host.querySelector('.card-picture > img, .rs-poster-wrap > img');
     const src = img?.currentSrc || img?.getAttribute('src');
     if (!src) return;
     let glow = host.querySelector(':scope > .poster-ambient-glow');

@@ -237,6 +237,9 @@ func setupDB(db *sql.DB) error {
 	)`); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DROP TABLE IF EXISTS lists_kv_cache`); err != nil {
+		return err
+	}
 	var legacy bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'iqiyi_snapshot')`).Scan(&legacy); err != nil {
 		return err
@@ -623,11 +626,6 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 	})
 	mux.HandleFunc("GET /search", searchHandler(db, now, mp, em, settings.tmdb))
 	mux.HandleFunc("GET /api/movie/{id}/cast", movieCastHandler(settings.tmdb))
-	listsStore := settings.lists
-	if listsStore == nil {
-		listsStore = newListsCacheStore(db)
-	}
-	registerListsRoutes(mux, listsStore, settings.tmdb, mp, em)
 	mux.HandleFunc("GET /api/tv/{id}/season/{season}/details", tvSeasonDetailsHandler(settings.tmdb, now))
 	mux.HandleFunc("GET /actors/{id}", actorPageHandler(settings.tmdb, webDir, em))
 	mux.HandleFunc("GET /api/tv/{id}/missing-episodes", actorEpisodeCheckHandler(settings.tmdb, em, now))
@@ -758,8 +756,6 @@ func handlerWithSettings(db *sql.DB, now func() time.Time, tasks refreshTasks, p
 			} else {
 				view = buildDramaUpdates(snapshots, calendar, overseas, live, instant, r.URL.Query().Get("date"), scope)
 			}
-		} else if r.URL.Query().Get("section") == "lists" {
-			view = pageView{Movies: true, MovieLists: true}
 		} else if r.URL.Query().Get("section") == "theater" {
 			s, ok := load(w, r, theaterSource, instant)
 			if !ok {
@@ -1059,22 +1055,13 @@ func main() {
 	go mp.Start(ctx)
 	go em.Start(ctx, mp)
 
-	listsStore := newListsCacheStore(db)
 	settings := &settingsService{
 		config: cfgStore,
 		tmdb:   &artwork,
 		tasks:  tasks,
 		mp:     mp,
 		em:     em,
-		lists:  listsStore,
 	}
-	go func() {
-		select {
-		case <-time.After(4 * time.Second):
-			listsStore.TriggerWarm(&artwork, em)
-		case <-ctx.Done():
-		}
-	}()
 
 	cacheDir := filepath.Join(filepath.Dir(*path), "poster-cache")
 	if *path == ":memory:" {

@@ -304,7 +304,6 @@ export function openModalWithWork(work, card) {
   syncModalCastFade(modalCast);
   modalTitle.focus({preventScroll: true});
   if (!isDrama) void loadModalMovieCast(work);
-  void actions.loadMovieCollectionBanner(work);
 }
 
 document.addEventListener('click', (e) => {

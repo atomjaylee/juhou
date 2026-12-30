@@ -512,3 +512,34 @@ func TestPWAServiceWorkerAndJSModules(t *testing.T) {
 		}
 	}
 }
+
+func TestRetiredMovieLists(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("CREATE TABLE lists_kv_cache(key TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	if err = setupDB(db); err != nil {
+		t.Fatal(err)
+	}
+	h := handler(db, time.Now, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/?tab=movies&section=lists", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "高清上新") || strings.Contains(w.Body.String(), "榜单与系列") || strings.Contains(w.Body.String(), "lists.js") {
+		t.Fatal("old link should fall back to movie radar")
+	}
+	for _, p := range []string{"/api/lists/collections", "/api/lists/chart", "/js/lists.js"} {
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", p, nil))
+		if w.Code != 404 {
+			t.Errorf("%s returned %d", p, w.Code)
+		}
+	}
+	var n int
+	if err = db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name='lists_kv_cache'").Scan(&n); err != nil || n != 0 {
+		t.Fatal("retired cache still present", err)
+	}
+}

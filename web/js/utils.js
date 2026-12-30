@@ -7,8 +7,6 @@ const mpEpSearchDialog = document.getElementById('mp-ep-search-modal');
 const mpEpSearchToast = document.getElementById('mp-ep-search-toast');
 const mpPreSubDialog = document.getElementById('mp-presub-modal');
 const mpPreSubToast = document.getElementById('mp-presub-toast');
-const colDialog = document.getElementById('collection-modal');
-const colModalToast = document.getElementById('col-modal-toast');
 const bsDialog = document.getElementById('banner-studio-modal');
 const bsToast = document.getElementById('bs-toast');
 const rsDialog = document.getElementById('ribbon-studio-modal');
@@ -38,8 +36,6 @@ export function showToast(text) {
         ? rsToast
         : bsDialog?.open
           ? bsToast
-        : colDialog?.open
-          ? colModalToast
           : mpDialog?.open
             ? mpModalToast
             : dialog?.open
