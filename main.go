@@ -1110,6 +1110,7 @@ func main() {
 		log.Printf("dev mode enabled: serving templates and assets directly from %s/", webDir)
 	}
 	posters := newPosterCache(cacheDir, nil)
+	posters.background = background
 	app := handlerWithSettings(db, time.Now, tasks, posters, webDir, mp, em, settings)
 	background.Go("moviepilot", mp.Start)
 	background.Go("emby", func(ctx context.Context) { em.Start(ctx, mp) })

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -106,4 +108,45 @@ func TestPosterCachePruneTTLandMaxBytes(t *testing.T) {
 	if _, err := os.Stat(newest); err != nil {
 		t.Errorf("expected newest poster to remain, got err=%v", err)
 	}
+}
+
+func TestSharedPosterSurvivesFirstDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started, release := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		cache := newPosterCache("", &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if calls.Add(1) == 1 {
+				close(started)
+			}
+			select {
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			case <-release:
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("GIF89a"))}, nil
+			}
+		})})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		path := "/img?u=https://image.tmdb.org/t/p/w342/shared.gif"
+		first := make(chan struct{})
+		go func() {
+			defer close(first)
+			cache.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "GET", path, nil))
+		}()
+		<-started
+		w := httptest.NewRecorder()
+		go cache.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		synctest.Wait()
+		cancel()
+		select {
+		case <-first:
+		case <-time.After(time.Second):
+			t.Fatal("first request blocked")
+		}
+		close(release)
+		synctest.Wait()
+		if w.Code != 200 || calls.Load() != 1 {
+			t.Fatalf("status %d calls %d", w.Code, calls.Load())
+		}
+	})
 }

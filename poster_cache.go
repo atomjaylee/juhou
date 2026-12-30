@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atomjaylee/juhou/internal/jobs"
 )
 
 const (
@@ -81,10 +83,11 @@ type posterFlight struct {
 }
 
 type posterCache struct {
-	dir    string
-	client *http.Client
-	mu     sync.Mutex
-	active map[string]*posterFlight
+	background *jobs.Group
+	dir        string
+	client     *http.Client
+	mu         sync.Mutex
+	active     map[string]*posterFlight
 }
 
 func newPosterCache(dir string, client *http.Client) *posterCache {
@@ -105,7 +108,7 @@ func newPosterCache(dir string, client *http.Client) *posterCache {
 	if dir != "" {
 		_ = os.MkdirAll(dir, 0o755)
 	}
-	return &posterCache{dir: dir, client: client, active: map[string]*posterFlight{}}
+	return &posterCache{background: jobs.New(context.Background()), dir: dir, client: client, active: map[string]*posterFlight{}}
 }
 
 // StartCleanup periodically removes expired posters and enforces posterCacheMaxBytes.
@@ -266,29 +269,39 @@ func (p *posterCache) writeDisk(key string, data []byte) {
 
 func (p *posterCache) fetchSingleflight(r *http.Request, key, target string) ([]byte, string, error) {
 	p.mu.Lock()
-	if flight, ok := p.active[key]; ok {
-		p.mu.Unlock()
-		select {
-		case <-flight.done:
-			return flight.data, flight.ct, flight.err
-		case <-r.Context().Done():
-			return nil, "", r.Context().Err()
+	flight := p.active[key]
+	if flight == nil {
+		flight = &posterFlight{done: make(chan struct{})}
+		p.active[key] = flight
+		if !p.background.Go("poster download", func(ctx context.Context) {
+			defer func() {
+				p.mu.Lock()
+				delete(p.active, key)
+				close(flight.done)
+				p.mu.Unlock()
+			}()
+			defer jobs.Recover("poster download", &flight.err)
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			flight.data, flight.ct, flight.err = p.download(ctx, key, target)
+		}) {
+			delete(p.active, key)
+			p.mu.Unlock()
+			return nil, "", context.Canceled
 		}
 	}
-	flight := &posterFlight{done: make(chan struct{})}
-	p.active[key] = flight
 	p.mu.Unlock()
+	select {
+	case <-flight.done:
+		return flight.data, flight.ct, flight.err
+	case <-r.Context().Done():
+		return nil, "", r.Context().Err()
+	}
+}
 
-	defer func() {
-		close(flight.done)
-		p.mu.Lock()
-		delete(p.active, key)
-		p.mu.Unlock()
-	}()
-
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target, nil)
+func (p *posterCache) download(ctx context.Context, key, target string) ([]byte, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		flight.err = err
 		return nil, "", err
 	}
 	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8")
@@ -298,26 +311,21 @@ func (p *posterCache) fetchSingleflight(r *http.Request, key, target string) ([]
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
-		flight.err = err
 		return nil, "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		flight.err = errors.New("upstream non-200")
-		return nil, "", flight.err
+		return nil, "", errors.New("upstream non-200")
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxPosterBytes+1))
 	if err != nil || len(data) == 0 || len(data) > maxPosterBytes {
-		flight.err = errors.New("invalid poster payload")
-		return nil, "", flight.err
+		return nil, "", errors.New("invalid poster payload")
 	}
 	ct := detectAllowedImageType(data, resp.Header.Get("Content-Type"))
 	if ct == "" {
-		flight.err = errors.New("unsupported image content type")
-		return nil, "", flight.err
+		return nil, "", errors.New("unsupported image content type")
 	}
 	p.writeDisk(key, data)
-	flight.data, flight.ct = data, ct
 	return data, ct, nil
 }
 
