@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -181,5 +183,80 @@ func TestEmbyRibbonAutoConfig(t *testing.T) {
 	h.ServeHTTP(w3, httptest.NewRequest(http.MethodGet, "/api/emby/ribbons/config", nil))
 	if w3.Code != http.StatusOK || !strings.Contains(w3.Body.String(), `"auto_stamp":true`) {
 		t.Fatalf("expected persisted auto_stamp=true, got %d %s", w3.Code, w3.Body.String())
+	}
+}
+
+func TestMPAuditBatchesHistoryAndFailsClosed(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var reads, deletes, searches atomic.Int32
+	var mode atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			reads.Add(1)
+			if mode.Load() == 1 {
+				w.WriteHeader(503)
+				return
+			}
+			io.WriteString(w, `[{"id":10,"title":"test","seasons":"S01","episodes":"E02-E09"}]`)
+		case "DELETE":
+			deletes.Add(1)
+			if mode.Load() == 2 {
+				w.WriteHeader(503)
+				return
+			}
+			io.WriteString(w, `{"success":true}`)
+		case "POST":
+			searches.Add(1)
+			io.WriteString(w, `{"success":true}`)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("EMBY_URL", srv.URL)
+	t.Setenv("EMBY_API_KEY", "mock")
+	t.Setenv("MOVIEPILOT_URL", srv.URL)
+	t.Setenv("MOVIEPILOT_API_KEY", "mock")
+	mp := newMPManager(db, time.Now)
+	mp.status = "ok"
+	mp.subs = []moviepilot.Subscription{{ID: 10, Name: "test", Type: "电视剧", TMDBID: 1001, Season: 1, TotalEpisode: 10}}
+	em := newEmbyManager(db, time.Now)
+	em.status = "ok"
+	em.items = []emby.MediaItem{{ID: "one", Type: "Series", TMDBID: 1001}}
+	em.episodesBySeries["one"] = []emby.EpisodeInfo{{Season: 1, Episode: 1}, {Season: 1, Episode: 10}}
+	em.index = buildEmbyIndexFromParts(em.items, em.episodesBySeries)
+	h := handlerWithServices(db, time.Now, nil, nil, "", mp, em)
+	audit := func() string {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/mp/audit", nil))
+		return w.Body.String()
+	}
+	fix := func() int {
+		r := httptest.NewRequest("POST", "/api/mp/audit/fix", strings.NewReader(`{"action":"clear_and_search","sub_id":10,"episodes":[2,3]}`))
+		r.Header.Set("X-Juhou-Action", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if body := audit(); reads.Load() != 1 || !strings.Contains(body, `"mismatch_count":8`) {
+		t.Fatal(reads.Load(), body)
+	}
+	mode.Store(1)
+	if body := audit(); !strings.Contains(body, `"unverified":1`) || !strings.Contains(body, `"missing":0`) {
+		t.Fatal(body)
+	}
+	if fix() != 502 || searches.Load() != 0 || deletes.Load() != 0 {
+		t.Fatal("acted after failed lookup")
+	}
+	mode.Store(2)
+	if fix() != 502 || searches.Load() != 0 || deletes.Load() != 1 {
+		t.Fatal("searched after failed cleanup")
+	}
+	mode.Store(0)
+	if fix() != 200 || searches.Load() != 1 || deletes.Load() != 2 || reads.Load() != 5 {
+		t.Fatal("repeated a range operation")
 	}
 }

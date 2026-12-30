@@ -13,6 +13,7 @@ let auditItems = [];
 let auditSummary = {mismatch: 0, missing: 0, new_season: 0, total: 0};
 let activeFilter = 'all';
 let loading = false;
+let auditError = '';
 const fixedKeys = new Set();
 
 function itemKey(it) {
@@ -27,6 +28,8 @@ function updateSummaryUI() {
   if (maStats) {
     if (loading) {
       maStats.textContent = '正在交叉比对 TMDB 排期、Emby 片库与 MP 转移历史…';
+    } else if (auditError) {
+      maStats.textContent = '巡检未完成';
     } else if (auditSummary.total === 0) {
       maStats.textContent = '全部在追剧集状态健康，未发现缺集或假已下异常';
     } else {
@@ -34,6 +37,7 @@ function updateSummaryUI() {
       if (auditSummary.mismatch > 0) parts.push(`MP 假已下 ${auditSummary.mismatch} 部`);
       if (auditSummary.new_season > 0) parts.push(`新季未订 ${auditSummary.new_season} 部`);
       if (auditSummary.missing > 0) parts.push(`已播缺集 ${auditSummary.missing} 部`);
+      if (auditSummary.unverified > 0) parts.push(`未核实 ${auditSummary.unverified} 部`);
       maStats.textContent = parts.join(' · ');
     }
   }
@@ -81,9 +85,9 @@ function renderAuditList() {
   if (visible.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'ma-empty';
-    empty.textContent = auditItems.length === 0
+    empty.textContent = auditError || (auditItems.length === 0
       ? '✓ 巡检完成：所有在追剧集均无缺集、无 MP 假已下、无遗漏新季。'
-      : '当前筛选分类下没有待处理异常。';
+      : '当前筛选分类下没有待处理异常。');
     maList.append(empty);
     return;
   }
@@ -119,12 +123,15 @@ function renderAuditList() {
     kindPill.className = `ma-kind-pill is-${it.kind}`;
     if (it.kind === 'mp_mismatch') kindPill.textContent = 'MP 假已下';
     else if (it.kind === 'new_season') kindPill.textContent = '新季未订阅';
+    else if (it.kind === 'unverified') kindPill.textContent = '未核实';
     else kindPill.textContent = '已播缺集';
     titleRow.append(title, kindPill);
 
     const meta = document.createElement('p');
     meta.className = 'ma-meta';
-    if (it.kind === 'new_season') {
+    if (it.kind === 'unverified') {
+      meta.textContent = '片库或整理记录不完整，请同步后重新巡检。';
+    } else if (it.kind === 'new_season') {
       meta.textContent = `当前仅订阅至第 ${it.prev_season} 季 · 第 ${it.season} 季${it.next_air_label ? `（${it.next_air_label}）` : '已出现在排期日历中'}`;
     } else {
       const parts = [];
@@ -160,7 +167,10 @@ function renderAuditList() {
     actBtn.type = 'button';
     actBtn.className = it.kind === 'aired_missing' ? 'btn btn--sm' : 'btn btn--primary btn--sm';
 
-    if (isFixed) {
+    if (it.kind === 'unverified') {
+      actBtn.textContent = '请重新巡检';
+      actBtn.disabled = true;
+    } else if (isFixed) {
       actBtn.textContent = '已处理';
       actBtn.disabled = true;
     } else if (it.kind === 'mp_mismatch') {
@@ -258,6 +268,7 @@ async function subscribeNewSeason(it, btn) {
 
 async function runAudit() {
   loading = true;
+  auditError = '';
   fixedKeys.clear();
   if (maRefreshBtn) maRefreshBtn.disabled = true;
   updateSummaryUI();
@@ -265,13 +276,14 @@ async function runAudit() {
   try {
     const resp = await fetch('/api/mp/audit', {cache: 'no-store'});
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || data.ok === false) throw new Error(data.error || '异常巡检失败');
+    if (!resp.ok || data.ok !== true) throw new Error(data.error || '异常巡检失败');
     auditItems = data.items || [];
     auditSummary = data.summary || {mismatch: 0, missing: 0, new_season: 0, total: auditItems.length};
   } catch (err) {
     auditItems = [];
     auditSummary = {mismatch: 0, missing: 0, new_season: 0, total: 0};
-    showToast(err.message || '巡检失败');
+    auditError = err.message || '巡检失败，请稍后重试';
+    showToast(auditError);
   } finally {
     loading = false;
     if (maRefreshBtn) maRefreshBtn.disabled = false;

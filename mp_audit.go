@@ -124,6 +124,10 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 		if em != nil {
 			es = em.State(r.Context())
 		}
+		if mpState.Status != "ok" || (es.Configured && es.Status != "ok") {
+			writeJSONResponse(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "订阅或媒体库尚未同步成功，请先同步再巡检"})
+			return
+		}
 		emIdx := buildEmbyIndex(es)
 
 		instant := now()
@@ -133,8 +137,13 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 
 		var calendarSnap, overseasSnap snapshot
 		if db != nil {
-			calendarSnap, _ = readSnapshot(r.Context(), db, calendarSource, instant)
-			overseasSnap, _ = readSnapshot(r.Context(), db, overseasCalendarSource, instant)
+			var localErr, overseasErr error
+			calendarSnap, localErr = readSnapshot(r.Context(), db, calendarSource, instant)
+			overseasSnap, overseasErr = readSnapshot(r.Context(), db, overseasCalendarSource, instant)
+			if localErr != nil || overseasErr != nil {
+				writeJSONResponse(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "排期读取失败，请稍后重试"})
+				return
+			}
 		}
 		dramaEntries := collectUniqueDramaCards(calendarSnap, overseasSnap, today)
 
@@ -160,12 +169,13 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 		}
 
 		type subCandidate struct {
-			sub        moviepilot.Subscription
-			season     int
-			missingEps []int
-			airedMax   int
-			embyCount  int
-			poster     string
+			sub             moviepilot.Subscription
+			season          int
+			missingEps      []int
+			airedMax        int
+			embyCount       int
+			unknownEpisodes bool
+			poster          string
 		}
 
 		var candidates []subCandidate
@@ -209,8 +219,11 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 			}
 
 			embyEpSet := map[int]bool{}
+			unknownEpisodes := false
 			if es.Configured {
-				if _, eps, found := emIdx.match(sub.TMDBID, sub.Name, false); found {
+				if it, eps, found := emIdx.match(sub.TMDBID, sub.Name, false); found {
+					_, known := emIdx.episodesBySeries[it.ID]
+					unknownEpisodes = !known
 					for _, ep := range eps {
 						if ep.Season == season && ep.Episode > 0 {
 							embyEpSet[ep.Episode] = true
@@ -220,7 +233,7 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 			}
 
 			missingEps, airedMax := computeMissingEpisodesForSub(sub, matched, embyEpSet, es.Configured, todayKey)
-			if len(missingEps) == 0 {
+			if len(missingEps) == 0 && !unknownEpisodes {
 				continue
 			}
 			poster := sub.Poster
@@ -228,12 +241,13 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 				poster = matched.Poster
 			}
 			candidates = append(candidates, subCandidate{
-				sub:        sub,
-				season:     season,
-				missingEps: missingEps,
-				airedMax:   airedMax,
-				embyCount:  len(embyEpSet),
-				poster:     poster,
+				sub:             sub,
+				season:          season,
+				missingEps:      missingEps,
+				airedMax:        airedMax,
+				embyCount:       len(embyEpSet),
+				unknownEpisodes: unknownEpisodes,
+				poster:          poster,
 			})
 		}
 
@@ -246,49 +260,57 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 
 		// Concurrently inspect MP transfer history for missing episodes to detect "假已下" (mp_mismatch)
 		const maxWorkers = 4
-		const maxCheckEpsPerShow = 8
+		lookups := make(map[string]func() (moviepilot.TransferHistory, error))
 		sem := make(chan struct{}, maxWorkers)
 		var wg sync.WaitGroup
 
 		for _, cand := range candidates {
-			cand := cand
+			title := strings.TrimSpace(cand.sub.Name)
+			lookup := lookups[title]
+			if lookup == nil && es.Configured && clientErr == nil {
+				lookup = sync.OnceValues(func() (moviepilot.TransferHistory, error) { return client.ListTransferHistory(auditCtx, title) })
+				lookups[title] = lookup
+			}
+			sem <- struct{}{}
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				sem <- struct{}{}
 				defer func() { <-sem }()
 
 				epResults := make([]mpAuditEpisode, 0, len(cand.missingEps))
 				mismatchCount := 0
 				missingCount := 0
 
-				checkLimit := len(cand.missingEps)
-				if checkLimit > maxCheckEpsPerShow {
-					checkLimit = maxCheckEpsPerShow
-				}
-				for i, epNum := range cand.missingEps {
-					epItem := mpAuditEpisode{
-						Episode: epNum,
-						Kind:    "aired_missing",
-					}
-					if i < checkLimit && clientErr == nil && client != nil && es.Configured {
-						recs, err := client.ListEpisodeTransferHistory(auditCtx, cand.sub.MediaSource, cand.sub.MediaID, cand.sub.Name, cand.season, epNum)
-						if err == nil && len(recs) > 0 {
-							epItem.Kind = "mp_mismatch"
-							epItem.HistoryCount = len(recs)
-							epItem.LastDest = recs[0].Dest
-							epItem.LastDate = recs[0].Date
-							mismatchCount++
-						} else {
-							missingCount++
+				var history map[int][]moviepilot.TransferHistoryItem
+				kind := "aired_missing"
+				if es.Configured {
+					if lookup == nil || cand.unknownEpisodes {
+						kind = "unverified"
+					} else if records, err := lookup(); err != nil {
+						kind = "unverified"
+					} else {
+						id := cand.sub.MediaID
+						if id == "" && cand.sub.TMDBID > 0 {
+							id = strconv.FormatInt(cand.sub.TMDBID, 10)
 						}
+						history = records.ByEpisode(id, cand.sub.Name, cand.season)
+					}
+				}
+				for _, epNum := range cand.missingEps {
+					epItem := mpAuditEpisode{Episode: epNum, Kind: "aired_missing"}
+					if kind == "unverified" {
+						epItem.Kind = "unverified"
+					} else if recs := history[epNum]; len(recs) > 0 {
+						epItem.Kind = "mp_mismatch"
+						epItem.HistoryCount = len(recs)
+						epItem.LastDest = recs[0].Dest
+						epItem.LastDate = recs[0].Date
+						mismatchCount++
 					} else {
 						missingCount++
 					}
 					epResults = append(epResults, epItem)
 				}
-
-				kind := "aired_missing"
 				if mismatchCount > 0 {
 					kind = "mp_mismatch"
 				}
@@ -377,13 +399,15 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 			return strings.Compare(a.Title, b.Title)
 		})
 
-		mismatchTotal, missingTotal, newSeasonTotal := 0, 0, 0
+		mismatchTotal, missingTotal, newSeasonTotal, unverified := 0, 0, 0, 0
 		for _, it := range items {
 			switch it.Kind {
 			case "mp_mismatch":
 				mismatchTotal++
 			case "new_season":
 				newSeasonTotal++
+			case "unverified":
+				unverified++
 			default:
 				missingTotal++
 			}
@@ -398,6 +422,7 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 			"summary": map[string]int{
 				"mismatch":   mismatchTotal,
 				"missing":    missingTotal,
+				"unverified": unverified,
 				"new_season": newSeasonTotal,
 				"total":      len(items),
 			},
@@ -442,19 +467,25 @@ func registerMPAuditRoutes(mux *http.ServeMux, db *sql.DB, now func() time.Time,
 
 		cleared := 0
 		if req.Action == "clear_and_search" && len(req.Episodes) > 0 {
-			ms, mid, title, season, _ := mp.resolveEpisodeTarget(r.Context(), req.SubID, req.TMDBID, req.MediaSource, req.MediaID, req.Title, req.Season)
+			_, mid, title, season, _ := mp.resolveEpisodeTarget(r.Context(), req.SubID, req.TMDBID, req.MediaSource, req.MediaID, req.Title, req.Season)
+			records, err := client.ListTransferHistory(ctx, title)
+			if err != nil {
+				writeJSONResponse(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "整理记录未核实，已停止修复"})
+				return
+			}
+			history := records.ByEpisode(mid, title, season)
+			seen := map[int]bool{}
 			for _, epNum := range req.Episodes {
-				if epNum <= 0 {
-					continue
-				}
-				recs, err := client.ListEpisodeTransferHistory(ctx, ms, mid, title, season, epNum)
-				if err != nil {
-					continue
-				}
-				for _, rec := range recs {
-					if derr := client.DeleteTransferHistory(ctx, rec, false); derr == nil {
-						cleared++
+				for _, rec := range history[epNum] {
+					if seen[rec.ID] {
+						continue
 					}
+					if err := client.DeleteTransferHistory(ctx, rec, false); err != nil {
+						writeJSONResponse(w, http.StatusBadGateway, map[string]any{"ok": false, "cleared": cleared, "error": fmt.Sprintf("已清除 %d 条，后续清理失败，未触发补搜", cleared)})
+						return
+					}
+					seen[rec.ID] = true
+					cleared++
 				}
 			}
 		}

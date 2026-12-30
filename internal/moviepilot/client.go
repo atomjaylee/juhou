@@ -1878,6 +1878,20 @@ func (c *Client) ListEpisodeTransferHistory(ctx context.Context, mediaSource, me
 	if episode <= 0 {
 		return nil, errors.New("缺少有效集数")
 	}
+	history, err := c.ListTransferHistory(ctx, title)
+	if err != nil {
+		return nil, err
+	}
+	if records := history.ByEpisode(mediaID, title, season)[episode]; len(records) > 0 {
+		return records, nil
+	}
+	return []TransferHistoryItem{}, nil
+}
+
+type TransferHistory []TransferHistoryItem
+
+// ListTransferHistory requests the title once, regardless of the number of missing episodes.
+func (c *Client) ListTransferHistory(ctx context.Context, title string) (TransferHistory, error) {
 	q := url.Values{}
 	q.Set("page", "1")
 	q.Set("count", "100")
@@ -1896,14 +1910,21 @@ func (c *Client) ListEpisodeTransferHistory(ctx context.Context, mediaSource, me
 	var listBytes json.RawMessage
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return []TransferHistoryItem{}, nil
+		return nil, errors.New("整理记录响应不完整")
 	}
 	if trimmed[0] == '[' {
 		listBytes = trimmed
 	} else {
-		var env apiEnvelope
+		var env struct {
+			Success *bool           `json:"success"`
+			Data    json.RawMessage `json:"data"`
+			Items   json.RawMessage `json:"items"`
+		}
 		if err := json.Unmarshal(trimmed, &env); err != nil {
 			return nil, fmt.Errorf("解析整理记录失败: %w", err)
+		}
+		if env.Success != nil && !*env.Success {
+			return nil, errors.New("查询整理记录失败")
 		}
 		d := bytes.TrimSpace(env.Data)
 		if len(d) > 0 && d[0] == '[' {
@@ -1925,7 +1946,7 @@ func (c *Client) ListEpisodeTransferHistory(ctx context.Context, mediaSource, me
 		}
 	}
 	if len(listBytes) == 0 {
-		return []TransferHistoryItem{}, nil
+		return nil, errors.New("整理记录响应不完整")
 	}
 
 	var rawRecords []json.RawMessage
@@ -1933,8 +1954,6 @@ func (c *Client) ListEpisodeTransferHistory(ctx context.Context, mediaSource, me
 		return nil, fmt.Errorf("解析整理记录数组失败: %w", err)
 	}
 
-	wantID := normalizeMediaIDStr(mediaID)
-	wantTitle := strings.ToLower(strings.TrimSpace(title))
 	out := make([]TransferHistoryItem, 0, len(rawRecords))
 	for _, rawRec := range rawRecords {
 		rawRec = bytes.TrimSpace(rawRec)
@@ -1962,30 +1981,6 @@ func (c *Client) ListEpisodeTransferHistory(ctx context.Context, mediaSource, me
 		if recMediaID == "" && int64(r.TMDBID) > 0 {
 			recMediaID = strconv.FormatInt(int64(r.TMDBID), 10)
 		}
-		recTitle := strings.ToLower(strings.TrimSpace(string(r.Title)))
-		if wantID != "" && recMediaID != "" {
-			if wantID != recMediaID {
-				continue
-			}
-		} else if wantTitle != "" && recTitle != "" && wantTitle != recTitle {
-			continue
-		}
-		if season > 0 {
-			if recS := parseSeasonSpecNum(string(r.Seasons)); recS > 0 && recS != season {
-				continue
-			}
-		}
-		eps := parseEpisodeRangeSpec(string(r.Episodes))
-		matchedEp := false
-		for _, n := range eps {
-			if n == episode {
-				matchedEp = true
-				break
-			}
-		}
-		if !matchedEp {
-			continue
-		}
 		st := true
 		if r.Status != nil {
 			st = bool(*r.Status)
@@ -2006,6 +2001,28 @@ func (c *Client) ListEpisodeTransferHistory(ctx context.Context, mediaSource, me
 		})
 	}
 	return out, nil
+}
+
+func (history TransferHistory) ByEpisode(mediaID, title string, season int) map[int][]TransferHistoryItem {
+	wantID := normalizeMediaIDStr(mediaID)
+	wantTitle := strings.ToLower(strings.TrimSpace(title))
+	byEpisode := make(map[int][]TransferHistoryItem)
+	for _, record := range history {
+		if wantID != "" && record.MediaID != "" {
+			if wantID != record.MediaID {
+				continue
+			}
+		} else if wantTitle != "" && record.Title != "" && wantTitle != strings.ToLower(record.Title) {
+			continue
+		}
+		if n := parseSeasonSpecNum(record.Seasons); season > 0 && n > 0 && n != season {
+			continue
+		}
+		for _, ep := range parseEpisodeRangeSpec(record.Episodes) {
+			byEpisode[ep] = append(byEpisode[ep], record)
+		}
+	}
+	return byEpisode
 }
 
 // DeleteTransferHistory deletes one MoviePilot transfer history record while NEVER deleting source files.
