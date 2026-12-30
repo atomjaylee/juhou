@@ -37,17 +37,7 @@ func newLoginRateLimiter() *loginRateLimiter {
 }
 
 func clientIPFromRequest(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		if first, _, ok := strings.Cut(xff, ","); ok {
-			xff = first
-		}
-		if ip := strings.TrimSpace(xff); ip != "" {
-			return ip
-		}
-	}
-	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-		return xri
-	}
+	// Only the direct peer is known without a trusted proxy configuration.
 	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil && host != "" {
 		return host
 	}
@@ -170,7 +160,9 @@ func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 
 func safeNextPath(raw string) string {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+	u, err := url.ParseRequestURI(raw)
+	if err != nil || !strings.HasPrefix(raw, "/") || strings.HasPrefix(u.Path, "//") ||
+		strings.ContainsAny(u.Path, "\\\r\n\t") {
 		return "/"
 	}
 	return raw
