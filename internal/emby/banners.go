@@ -138,6 +138,8 @@ func (c *Client) ListFolderPosters(ctx context.Context, parentID string, limit i
 	return items, err
 }
 
+var ErrImageNotFound = errors.New("image not found")
+
 // FetchItemImage downloads an item's image bytes from Emby.
 func (c *Client) FetchItemImage(ctx context.Context, itemID, imageType string, maxWidth int) ([]byte, string, error) {
 	itemID = strings.TrimSpace(itemID)
@@ -164,7 +166,7 @@ func (c *Client) FetchItemImage(ctx context.Context, itemID, imageType string, m
 			return 0, nil, "", err
 		}
 		defer resp.Body.Close()
-		data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		data, err := io.ReadAll(io.LimitReader(resp.Body, (8<<20)+1))
 		if err != nil {
 			return resp.StatusCode, nil, "", err
 		}
@@ -185,10 +187,13 @@ func (c *Client) FetchItemImage(ctx context.Context, itemID, imageType string, m
 		status, data, ct = status2, data2, ct2
 	}
 	if status == http.StatusNotFound {
-		return nil, "", errors.New("image not found")
+		return nil, "", ErrImageNotFound
 	}
 	if status < 200 || status >= 300 {
 		return nil, "", fmt.Errorf("拉取 Emby 图片失败 (%d)", status)
+	}
+	if len(data) == 0 || len(data) > 8<<20 {
+		return nil, "", errors.New("Emby 图片为空或超出大小限制")
 	}
 	return data, ct, nil
 }

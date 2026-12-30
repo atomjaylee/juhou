@@ -5,12 +5,15 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atomjaylee/juhou/internal/emby"
 )
 
 var reSafeEmbyID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
@@ -30,7 +33,7 @@ func registerEmbyBannerRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 			return false
 		}
 		var n int
-		return db.QueryRow(`SELECT COUNT(1) FROM emby_banner_backup WHERE library_id = ?`, libraryID).Scan(&n) == nil && n > 0
+		return db.QueryRow(`SELECT COUNT(1) FROM emby_banner_backup WHERE library_id = ? AND length(data)>0`, libraryID).Scan(&n) == nil && n > 0
 	}
 
 	// 1. List Emby media folders with current cover proxy URL and backup status
@@ -230,15 +233,23 @@ func registerEmbyBannerRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 		defer cancel()
 
 		// Save original Emby cover once before first overwrite
-		if db != nil && !hasBackup(libID) {
-			if origBytes, origCT, ferr := client.FetchItemImage(ctx, libID, "Primary", 0); ferr == nil && len(origBytes) > 0 {
+		if !hasBackup(libID) {
+			origBytes, origCT, err := client.FetchItemImage(ctx, libID, "Primary", 0)
+			if err != nil && !errors.Is(err, emby.ErrImageNotFound) {
+				writeJSONResponse(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "原封面读取失败，已停止覆盖"})
+				return
+			}
+			if err == nil {
 				if origCT == "" {
 					origCT = http.DetectContentType(origBytes)
 				}
-				_, _ = db.Exec(
-					`INSERT OR IGNORE INTO emby_banner_backup (library_id, content_type, data, updated_at) VALUES (?, ?, ?, ?)`,
-					libID, origCT, origBytes, time.Now().Unix(),
-				)
+				if db != nil {
+					_, err = db.ExecContext(ctx, `INSERT INTO emby_banner_backup (library_id, content_type, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(library_id) DO NOTHING`, libID, origCT, origBytes, time.Now().Unix())
+				}
+				if err != nil || !hasBackup(libID) {
+					writeJSONResponse(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "原封面备份失败，已停止覆盖"})
+					return
+				}
 			}
 		}
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -97,5 +98,64 @@ func TestEmbyBannerStudioRoutes(t *testing.T) {
 	h.ServeHTTP(wRest, reqRest)
 	if wRest.Code != http.StatusOK || len(uploadedPayloads) != 2 || uploadedPayloads[1] != base64.StdEncoding.EncodeToString(origImg) {
 		t.Fatalf("restore banner failed: %d %s uploads=%d", wRest.Code, wRest.Body.String(), len(uploadedPayloads))
+	}
+}
+
+func TestEmbyImageBackupRequired(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	raw, err := assets.ReadFile("web/apple-touch-icon.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uploads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			uploads.Add(1)
+			w.WriteHeader(204)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/unavailable/") {
+			w.WriteHeader(503)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/blank/") {
+			w.WriteHeader(404)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(raw)
+	}))
+	defer srv.Close()
+	em := newEmbyManager(db, time.Now)
+	if err := em.SaveConfig(context.Background(), embyConfigPatch{URL: srv.URL, APIKey: "mock"}); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithServices(db, time.Now, nil, nil, "", nil, em)
+	post := func(path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, strings.NewReader(body))
+		r.Header.Set("X-Juhou-Action", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	banner := `{"image_base64":"` + base64.StdEncoding.EncodeToString(raw) + `"}`
+	if w := post("/api/emby/libraries/unavailable/banner", banner); w.Code == 200 || uploads.Load() != 0 {
+		t.Fatal(w.Body.String())
+	}
+	if w := post("/api/emby/libraries/blank/banner", banner); w.Code != 200 || uploads.Load() != 1 {
+		t.Fatal(w.Body.String())
+	}
+	if _, err = db.Exec("PRAGMA query_only=ON"); err != nil {
+		t.Fatal(err)
+	}
+	if w := post("/api/emby/libraries/existing/banner", banner); w.Code == 200 || uploads.Load() != 1 {
+		t.Fatal(w.Body.String())
+	}
+	if w := post("/api/emby/ribbons/apply", `{"items":[{"id":"existing","ribbon":"4k"}],"force":true}`); !strings.Contains(w.Body.String(), `"failed":1`) || uploads.Load() != 1 {
+		t.Fatal(w.Body.String())
 	}
 }

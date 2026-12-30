@@ -65,7 +65,7 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 			return false
 		}
 		var n int
-		return db.QueryRow(`SELECT COUNT(1) FROM emby_ribbon_backup WHERE item_id = ?`, itemID).Scan(&n) == nil && n > 0
+		return db.QueryRow(`SELECT COUNT(1) FROM emby_ribbon_backup WHERE item_id = ? AND length(data)>0`, itemID).Scan(&n) == nil && n > 0
 	}
 
 	loadBackup := func(itemID string) ([]byte, string, bool) {
@@ -78,20 +78,6 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 			return nil, "", false
 		}
 		return data, ct, true
-	}
-
-	saveBackupOnce := func(itemID, contentType string, data []byte, ribbonKind string) {
-		if db == nil || itemID == "" || len(data) == 0 {
-			return
-		}
-		_, _ = db.Exec(
-			`INSERT OR IGNORE INTO emby_ribbon_backup (item_id, content_type, data, ribbon_kind, updated_at) VALUES (?, ?, ?, ?, ?)`,
-			itemID, contentType, data, ribbonKind, time.Now().Unix(),
-		)
-		_, _ = db.Exec(
-			`UPDATE emby_ribbon_backup SET ribbon_kind = ?, updated_at = ? WHERE item_id = ?`,
-			ribbonKind, time.Now().Unix(), itemID,
-		)
 	}
 
 	// stampOne stamps a single Emby movie poster with the given ribbon ("4k" or "bluray").
@@ -127,7 +113,16 @@ func registerEmbyRibbonRoutes(mux *http.ServeMux, db *sql.DB, em *embyManager) {
 		if err != nil {
 			return "failed", err
 		}
-		saveBackupOnce(itemID, sourceCT, sourceBytes, ribbonKind)
+		if db == nil {
+			return "failed", fmt.Errorf("数据库未就绪，已停止覆盖")
+		}
+		_, err = db.ExecContext(ctx, `INSERT INTO emby_ribbon_backup (item_id,content_type,data,ribbon_kind,updated_at)
+            VALUES (?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET
+            ribbon_kind=excluded.ribbon_kind, updated_at=excluded.updated_at`,
+			itemID, sourceCT, sourceBytes, ribbonKind, time.Now().Unix())
+		if err != nil || !hasBackup(itemID) {
+			return "failed", fmt.Errorf("原海报备份失败，已停止覆盖")
+		}
 		if err := client.UploadItemImage(ctx, itemID, "Primary", outCT, stamped); err != nil {
 			return "failed", err
 		}

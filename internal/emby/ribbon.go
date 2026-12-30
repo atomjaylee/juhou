@@ -396,9 +396,12 @@ func (c *Client) FetchItemImageSized(ctx context.Context, itemID string, maxWidt
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("emby image HTTP %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, (20<<20)+1))
 	if err != nil {
 		return nil, "", err
+	}
+	if len(data) > 20<<20 {
+		return nil, "", errors.New("Emby 图片超出大小限制")
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct == "" {
