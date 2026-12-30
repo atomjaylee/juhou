@@ -19,7 +19,7 @@ services:
       - GOMEMLIMIT=360MiB
     healthcheck:
       test: ["CMD", "/juhou", "-healthcheck"]
-      interval: 30s
+      interval: 10s
       timeout: 4s
       start_period: 5s
       retries: 3
