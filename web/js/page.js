@@ -582,7 +582,60 @@ function finishNavProgress() {
   }, 360);
 }
 
-export async function navigateTo(href, push = true) {
+// Keep search terms in this tab only. Never snapshot settings fields or dialog contents.
+history.scrollRestoration = 'manual';
+const positions = new Map();
+let pageId = history.state?.pageId ?? 0;
+let sequence = 0;
+history.replaceState({pageId}, '');
+
+function position() {
+  return {top: window.scrollY, query: document.querySelector('[data-grid-search]')?.value || ''};
+}
+
+// Each open layer consumes one Back. Replacing one dialog with another in the
+// same task (e.g. a search result) keeps the same history entry.
+let layers = [];
+const dialogObserver = new MutationObserver(records => {
+  layers = layers.filter(el => el.open);
+  for (const {target} of records) {
+    if (target.open && !layers.includes(target)) layers.push(target);
+  }
+  const depth = history.state?.modalDepth || 0;
+  if (depth > layers.length) history.go(layers.length - depth);
+  for (let i = depth; i < layers.length; i++) {
+    history.pushState({pageId, modalDepth: i + 1}, '');
+  }
+});
+for (const el of document.querySelectorAll('dialog')) {
+  dialogObserver.observe(el, {attributes: true, attributeFilter: ['open']});
+}
+
+const updateButton = document.querySelector('[data-apply-update]');
+const refreshButton = document.querySelector('.refresh-button');
+
+function showPendingUpdate(pending) {
+  updateButton.hidden = !pending;
+  refreshButton.hidden = pending;
+}
+
+function pageInUse() {
+  return hasOpenModal() || window.scrollY > 0 ||
+    document.querySelector('[data-grid-search]')?.value ||
+    document.querySelector('main :focus, [aria-expanded="true"], details[open]');
+}
+
+window.addEventListener('schedule-updated', () => {
+  if (document.querySelector('.settings-page')) return;
+  if (navController || pageInUse()) showPendingUpdate(true);
+  else void navigateTo(location.href, false, {schedule: true});
+});
+
+updateButton.addEventListener('click', () => {
+  void navigateTo(location.href, false, {schedule: true, explicit: true});
+});
+
+export async function navigateTo(href, push = true, {restore, schedule, explicit} = {}) {
   let targetURL;
   try {
     targetURL = new URL(href, location.href);
@@ -595,7 +648,7 @@ export async function navigateTo(href, push = true) {
     return;
   }
 
-  const prevPathAndTab = location.search;
+  const newPage = push && targetURL.href !== location.href;
   navController?.abort();
   const controller = navController = new AbortController();
   startNavProgress();
@@ -607,20 +660,14 @@ export async function navigateTo(href, push = true) {
     });
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
     const contentType = resp.headers.get('content-type') || '';
-    if (!contentType.includes('text/html')) {
-      location.href = targetURL.href;
-      return;
-    }
+    if (!contentType.includes('text/html')) throw new Error('Expected HTML');
     const html = await resp.text();
     if (controller.signal.aborted) return;
 
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const nextMain = doc.querySelector('main.page-main');
     const currMain = document.querySelector('main.page-main');
-    if (!nextMain || !currMain) {
-      location.href = targetURL.href;
-      return;
-    }
+    if (!nextMain || !currMain) throw new Error('Missing main');
 
     const nextTitle = doc.title;
     const nextTabHrefs = new Set(
@@ -631,6 +678,22 @@ export async function navigateTo(href, push = true) {
     const nextToolsMenu = doc.querySelector('[data-tools-menu]');
 
     const commitSwap = () => {
+      if (controller.signal.aborted) return;
+      // Recheck after the fetch: the user may have opened a dialog in the meantime.
+      if (schedule && (hasOpenModal() || (!explicit && pageInUse()))) {
+        showPendingUpdate(true);
+        return;
+      }
+      const current = position();
+      if (newPage || restore !== undefined) positions.set(pageId, current);
+      if (newPage) {
+        pageId = Date.now() + '-' + ++sequence;
+        history.pushState({pageId}, '', targetURL.href);
+      } else if (restore !== undefined) {
+        pageId = restore;
+      }
+      const saved = newPage || restore !== undefined ? positions.get(pageId) : current;
+      showPendingUpdate(false);
       closeAllModals();
       closeToolsMenu();
       currMain.replaceWith(nextMain);
@@ -663,26 +726,38 @@ export async function navigateTo(href, push = true) {
       }
       window.initPosters?.(nextMain);
       initPage();
+      const search = nextMain.querySelector('[data-grid-search]');
+      if (search && saved?.query) {
+        search.value = saved.query;
+        state.applyFilter();
+      }
+      window.scrollTo({top: saved?.top || 0, behavior: 'instant'});
+      if (nextScope) window.setRefreshScope?.(nextScope);
     };
 
-    if (push && targetURL.href !== location.href) {
-      history.pushState({}, '', targetURL.href);
-    }
-
     if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      document.startViewTransition(commitSwap);
+      const transition = document.startViewTransition(commitSwap);
+      // Rapid Back/Forward can supersede an animation before its first frame.
+      transition.ready.catch(err => {
+        if (err.name !== 'AbortError') console.error(err);
+      });
+      await transition.updateCallbackDone;
     } else {
       commitSwap();
     }
-    finishNavProgress();
-    if (nextScope) window.setRefreshScope?.(nextScope);
-    if (targetURL.search !== prevPathAndTab && window.scrollY > 120) {
-      window.scrollTo({top: 0, behavior: 'instant'});
-    }
   } catch (err) {
-    finishNavProgress();
-    if (err && err.name === 'AbortError') return;
-    location.href = targetURL.href;
+    if (controller.signal.aborted) return;
+    if (schedule) {
+      showPendingUpdate(true);
+      if (explicit) showToast('排期加载失败，请重试');
+    } else {
+      location.href = targetURL.href;
+    }
+  } finally {
+    if (navController === controller) {
+      navController = null;
+      finishNavProgress();
+    }
   }
 }
 
@@ -761,8 +836,13 @@ document.addEventListener('click', (e) => {
   void navigateTo(link.href, true);
 });
 
-window.addEventListener('popstate', () => {
-  void navigateTo(location.href, false);
+window.addEventListener('popstate', ({state: entry}) => {
+  if (entry?.pageId === pageId) {
+    navController?.abort();
+    while (layers.length > (entry.modalDepth || 0)) layers.pop().close();
+    return;
+  }
+  void navigateTo(location.href, false, {restore: entry?.pageId ?? 0});
 });
 
 

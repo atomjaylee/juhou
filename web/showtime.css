@@ -331,6 +331,12 @@ html {
   white-space: nowrap;
 }
 
+.update-button.btn {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--fg);
+}
+
 .refresh-pill {
   display: inline-flex;
   align-items: center;
@@ -1190,6 +1196,22 @@ html {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.inlib-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(34, 197, 94, .95);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .38);
+  box-shadow: 0 2px 8px rgba(20, 20, 19, .26);
 }
 
 .card-badges {
@@ -4919,16 +4941,15 @@ html:has(.detail-dialog--drama[open]) {
   .showtime .tabs { gap: 1px; }
   .showtime .tabs a { padding: 0 6px; font-size: 12.5px; }
   .cmd-trigger {
-    flex: 1 1 130px;
-    width: auto;
-    min-width: 120px;
-    max-width: 240px;
-    height: 32px;
-    padding: 0 10px;
-    justify-content: flex-start;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    cursor: pointer;
   }
-  .cmd-trigger span { display: inline; font-size: 12px; }
-  .cmd-trigger kbd { display: none; }
+  .cmd-trigger svg { width: 17px; height: 17px; flex: none; }
+  .cmd-trigger span, .cmd-trigger kbd { display: none; }
   .tools-trigger { padding: 0 8px; min-width: 30px; justify-content: center; }
   .tools-trigger span,
   .tools-trigger .tools-chevron { display: none; }
@@ -5305,29 +5326,6 @@ html[data-theme="dark"] .toast {
     flex: none;
     padding: 0 9px;
     font-size: 13px;
-  }
-
-  .mast-right {
-    flex: 1;
-    justify-content: flex-end;
-    min-width: 0;
-  }
-
-  .cmd-trigger kbd {
-    display: none;
-  }
-
-  .cmd-trigger {
-    flex: 1 1 120px;
-    width: auto;
-    min-width: 0;
-    height: 32px;
-    padding: 0 10px;
-    justify-content: flex-start;
-  }
-
-  .cmd-trigger span {
-    display: inline;
   }
 
   .page-head {

@@ -34,6 +34,7 @@
 - `/healthz`：服务和数据库可用性，不代表数据源已更新。
 - `/readyz`：按页面返回各来源的快照时间和状态，标出未配置、过期或部分失败；数据不齐时返回 `503`，仍可浏览已有记录。
 - `go test ./...`：不访问网络的解析、快照和页面回归测试。
+- 浏览器回归使用 Node.js 22+ 和 Playwright。首次运行 `npm ci --prefix tests/browser` 和 `tests/browser/node_modules/.bin/playwright install chromium`，然后执行 `go test -tags browser -run '^TestBrowser$' -count=1 -v .`。已有 Chrome 可跳过浏览器下载，在测试命令前加 `CHROME_CHANNEL=chrome`。测试用模拟数据渲染真实模板，拦截所有网络请求，无需启动服务或连接个人数据库。
 
 ## 运行和恢复
 

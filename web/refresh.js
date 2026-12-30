@@ -127,12 +127,8 @@ if (refreshBar) {
       if (revision === undefined) revision = status.revision;
       if (!status.running && revision !== status.revision) {
         revision = status.revision;
-        if (typeof window.juhouNavigate === 'function') {
-          void window.juhouNavigate(location.href, false);
-        } else {
-          location.reload();
-          return;
-        }
+        // A completed poll must never force a document reload.
+        window.dispatchEvent(new Event('schedule-updated'));
       }
       nextAt = performance.now() + status.next_seconds * 1000;
       canRequestAt = performance.now() + status.wait_seconds * 1000;
