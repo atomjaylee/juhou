@@ -52,7 +52,7 @@ document.addEventListener('click', async (e) => {
     try {
       const res = await postMPJSON('/api/emby/sync', {});
       if (!res.ok) throw new Error(res.data.error || 'Emby 核对失败');
-      showToast(`已核对 Emby 最新入库 · 电影 ${res.data.movie_count ?? 0} 部`);
+      showToast(res.data.pending ? 'Emby 仍在后台核对，请稍后查看' : `已核对 Emby 最新入库 · 电影 ${res.data.movie_count ?? 0} 部`);
       await actions.navigateTo(location.href, false);
     } catch (err) {
       embyRecentBtn.disabled = false;
@@ -74,7 +74,9 @@ document.addEventListener('click', async (e) => {
       const embyRes = isEmbyConfigured() ? await postMPJSON('/api/emby/sync', {}) : null;
       let msg = `同步完成 · ${mpRes.data.sub_count ?? 0} 条订阅`;
       if (embyRes) {
-        if (embyRes.ok) {
+        if (embyRes.data.pending) {
+          msg += ' · Emby 仍在后台核对';
+        } else if (embyRes.ok) {
           msg += ` · Emby ${embyRes.data.series_count ?? 0} 剧 / ${embyRes.data.movie_count ?? 0} 影`;
         } else {
           msg += `（Emby 同步出错: ${embyRes.data.error || '失败'}）`;
@@ -385,7 +387,9 @@ document.addEventListener('submit', async (e) => {
         api_key: keyVal,
       });
       if (!ok) throw new Error(data.error || '保存失败');
-      if (data.status === 'error' && data.last_error) {
+      if (data.status === 'pending') {
+        showToast('Emby 设置已保存，正在后台同步');
+      } else if (data.status === 'error' && data.last_error) {
         if (feedback) {
           feedback.hidden = false;
           feedback.className = 'mp-setup-feedback is-error';

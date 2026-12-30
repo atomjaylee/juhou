@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -332,5 +334,57 @@ func TestEmbySyncFollowingTargetedRefresh(t *testing.T) {
 	st := em.State(context.Background())
 	if len(st.EpisodesBySeries["s2"]) != 1 || st.MovieCount != 1 {
 		t.Fatalf("expected s2 episodes and newly imported movie cached, got movies=%d eps=%+v", st.MovieCount, st.EpisodesBySeries)
+	}
+}
+
+func TestEmbySyncFailurePreservesLastSuccess(t *testing.T) {
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var unavailable atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if unavailable.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		switch r.URL.Path {
+		case "/emby/Items/Counts":
+			io.WriteString(w, `{"MovieCount":1,"EpisodeCount":1}`)
+		case "/emby/System/Info":
+			io.WriteString(w, `{"Id":"id","ServerName":"test","Version":"1"}`)
+		default:
+			io.WriteString(w, `{"Items":[{"Id":"movie","Name":"film","Type":"Movie"}]}`)
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	em := newEmbyManager(db, func() time.Time { return now })
+	if err := em.SaveConfig(ctx, embyConfigPatch{URL: srv.URL, APIKey: "mock"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := em.SyncNow(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	last := now
+	now = now.Add(time.Minute)
+	unavailable.Store(true)
+	for _, sync := range []func(context.Context, []moviepilot.Subscription) error{em.SyncFollowing, em.SyncNow} {
+		if err := sync(ctx, nil); err == nil {
+			t.Fatal("unavailable server reported success")
+		}
+		st := em.State(ctx)
+		if st.Status != "error" || st.LastError == "" || !st.LastSync.Equal(last) || st.MovieCount != 1 {
+			t.Fatalf("bad failed state: %+v", st)
+		}
+	}
+	unavailable.Store(false)
+	if err := em.SyncFollowing(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st := em.State(ctx); st.Status != "ok" || st.LastError != "" || !st.LastSync.Equal(now) {
+		t.Fatal("failed to recover")
 	}
 }

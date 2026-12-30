@@ -410,6 +410,33 @@ func mergeEmbyItems(existing []emby.MediaItem, incoming []emby.MediaItem) ([]emb
 	return out, true
 }
 
+func (m *embyManager) recordSyncFailure(ctx context.Context, err error) {
+	if err == nil {
+		return
+	}
+	m.mu.Lock()
+	m.lastErr = err.Error()
+	m.status = "error"
+	m.mu.Unlock()
+	if m.db != nil {
+		_, _ = m.db.ExecContext(ctx, `UPDATE source_snapshot SET failed=1 WHERE id=?`, embySnapshotID)
+	}
+}
+
+func (m *embyManager) saveSnapshot(ctx context.Context, checked time.Time, cached embyCachedPayload) error {
+	if m.db == nil {
+		return nil
+	}
+	payload, err := json.Marshal(cached)
+	if err != nil {
+		return err
+	}
+	_, err = m.db.ExecContext(ctx, `INSERT INTO source_snapshot (id, last_success, payload, failed) VALUES (?, ?, ?, 0)
+        ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = 0`,
+		embySnapshotID, checked.UTC().Format(time.RFC3339), string(payload))
+	return err
+}
+
 func (m *embyManager) SyncNow(ctx context.Context, mpSubs []moviepilot.Subscription) error {
 	return m.syncLibrary(ctx, mpSubs, false)
 }
@@ -420,7 +447,7 @@ func (m *embyManager) SyncNow(ctx context.Context, mpSubs []moviepilot.Subscript
 //   - Looks up any unmatched subscribed work by TMDB ID (single lightweight query).
 //   - Refreshes episodes only for subscribed series whose episode counts changed,
 //     differ from MP downloaded counts, or are not yet cached.
-func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Subscription) error {
+func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Subscription) (err error) {
 	m.mu.RLock()
 	hasLibrary := len(m.items) > 0
 	m.mu.RUnlock()
@@ -430,6 +457,7 @@ func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Sub
 
 	m.syncMu.Lock()
 	defer m.syncMu.Unlock()
+	defer func() { m.recordSyncFailure(ctx, err) }()
 
 	cfg, _, err := m.LoadConfig(ctx)
 	if err != nil {
@@ -448,6 +476,7 @@ func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Sub
 
 	m.mu.RLock()
 	items := m.items
+	recovering := m.status == "error"
 	cachedEpisodes := m.episodeCount
 	serverName := m.serverName
 	serverID := m.serverID
@@ -464,7 +493,10 @@ func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Sub
 	}
 
 	counts, countsErr := client.ItemCounts(syncCtx)
-	episodesChanged := countsErr != nil || counts.EpisodeCount != cachedEpisodes || cachedEpisodes == 0
+	if countsErr != nil {
+		return countsErr
+	}
+	episodesChanged := counts.EpisodeCount != cachedEpisodes || cachedEpisodes == 0
 
 	itemsCopied := false
 	changed := false
@@ -480,7 +512,9 @@ func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Sub
 			changed = true
 		}
 	}
-	if recent, rerr := client.ListRecentItems(syncCtx, 50); rerr == nil && len(recent) > 0 {
+	if recent, rerr := client.ListRecentItems(syncCtx, 50); rerr != nil {
+		return rerr
+	} else if len(recent) > 0 {
 		if merged, added := mergeEmbyItems(items, recent); added {
 			items = merged
 			itemsCopied = true
@@ -515,7 +549,10 @@ func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Sub
 				break
 			}
 			found, ok, ferr := client.FindByTMDBID(syncCtx, sub.TMDBID, isMovie)
-			if ferr == nil && ok && found.ID != "" {
+			if ferr != nil {
+				return ferr
+			}
+			if ok && found.ID != "" {
 				if !itemsCopied {
 					cp := make([]emby.MediaItem, len(items), len(items)+4)
 					copy(cp, items)
@@ -555,20 +592,21 @@ func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Sub
 		}
 		fetched, eerr := client.ListSeriesEpisodes(syncCtx, it.ID)
 		refreshedSeries[it.ID] = true
-		if eerr == nil {
-			nextEpisodes[it.ID] = fetched
-			changed = true
+		if eerr != nil {
+			return eerr
 		}
+		nextEpisodes[it.ID] = fetched
+		changed = true
 	}
 
-	checked := m.now()
-	epCount := cachedEpisodes
-	if countsErr == nil {
-		epCount = counts.EpisodeCount
+	if err := syncCtx.Err(); err != nil {
+		return err
 	}
+	checked := m.now()
+	epCount := counts.EpisodeCount
 	sc, mc := countEmbyItems(items)
 	nextIndex := idx
-	if changed {
+	if changed || recovering {
 		nextIndex = buildEmbyIndexFromParts(items, nextEpisodes)
 		if m.db != nil {
 			cached := embyCachedPayload{
@@ -579,10 +617,8 @@ func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Sub
 				Items:            items,
 				EpisodesBySeries: nextEpisodes,
 			}
-			if payload, merr := json.Marshal(cached); merr == nil {
-				_, _ = m.db.ExecContext(ctx, `INSERT INTO source_snapshot (id, last_success, payload, failed) VALUES (?, ?, ?, 0)
-					ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = 0`,
-					embySnapshotID, checked.UTC().Format(time.RFC3339), string(payload))
+			if err := m.saveSnapshot(syncCtx, checked, cached); err != nil {
+				return err
 			}
 		}
 	}
@@ -607,9 +643,10 @@ func (m *embyManager) SyncFollowing(ctx context.Context, mpSubs []moviepilot.Sub
 	return nil
 }
 
-func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subscription, forceFull bool) error {
+func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subscription, forceFull bool) (err error) {
 	m.syncMu.Lock()
 	defer m.syncMu.Unlock()
+	defer func() { m.recordSyncFailure(ctx, err) }()
 
 	cfg, _, err := m.LoadConfig(ctx)
 	if err != nil {
@@ -635,10 +672,6 @@ func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subsc
 
 	client, err := emby.NewClient(cfg)
 	if err != nil {
-		m.mu.Lock()
-		m.lastErr = err.Error()
-		m.status = "error"
-		m.mu.Unlock()
 		return err
 	}
 
@@ -649,10 +682,12 @@ func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subsc
 	cachedItems := m.items
 	cachedSeries := m.seriesCount
 	cachedMovies := m.movieCount
+	recovering := m.status == "error"
 	cachedEpisodes := m.episodeCount
 	cachedFullSync := m.lastFullSync
 	cachedServer := m.serverName
 	cachedVersion := m.version
+	serverID := m.serverID
 	m.mu.RUnlock()
 
 	// Pre-check lightweight /emby/Items/Counts (<1KB) so unchanged large libraries
@@ -674,7 +709,7 @@ func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subsc
 
 	var items []emby.MediaItem
 	serverName := cachedServer
-	serverID := m.serverID
+	missingServerID := serverID == ""
 	version := cachedVersion
 	if serverName == "" || serverID == "" || version == "" {
 		if sysInfo, sysErr := client.SystemInfo(syncCtx); sysErr == nil {
@@ -687,28 +722,25 @@ func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subsc
 			if sysInfo.Version != "" {
 				version = sysInfo.Version
 			}
-			needFullList = needFullList || (m.serverID == "" && serverID != "")
+			needFullList = needFullList || (missingServerID && serverID != "")
 		}
 	}
 	if needFullList && (forceFull || len(cachedItems) == 0 || cachedFullSync.IsZero() || checked.Sub(cachedFullSync) >= embyFullSyncMaxAge || (countsErr == nil && (counts.SeriesCount < cachedSeries || counts.MovieCount < cachedMovies))) {
 		var listErr error
 		items, listErr = client.ListLibrary(syncCtx)
 		if listErr != nil {
-			m.mu.Lock()
-			m.lastErr = listErr.Error()
-			m.status = "error"
-			m.mu.Unlock()
-			if m.db != nil {
-				_, _ = m.db.ExecContext(ctx, `INSERT INTO source_snapshot (id, failed) VALUES (?, 1)
-					ON CONFLICT(id) DO UPDATE SET failed = 1`, embySnapshotID)
-			}
 			return listErr
 		}
 		cachedFullSync = checked
 	} else {
+		if countsErr != nil {
+			return countsErr
+		}
 		items = cachedItems
 		if needRecentOnly {
-			if recent, rerr := client.ListRecentItems(syncCtx, 50); rerr == nil && len(recent) > 0 {
+			if recent, rerr := client.ListRecentItems(syncCtx, 50); rerr != nil {
+				return rerr
+			} else if len(recent) > 0 {
 				if merged, added := mergeEmbyItems(items, recent); added {
 					items = merged
 					needFullList = true // persist updated cache
@@ -743,15 +775,16 @@ func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subsc
 			if fetchedAnyEp {
 				select {
 				case <-syncCtx.Done():
-					break
+					return syncCtx.Err()
 				case <-time.After(embyEpisodePaceDelay):
 				}
 			}
 			eps, eerr := client.ListSeriesEpisodes(syncCtx, it.ID)
 			fetchedAnyEp = true
-			if eerr == nil {
-				nextEpisodes[it.ID] = eps
+			if eerr != nil {
+				return eerr
 			}
+			nextEpisodes[it.ID] = eps
 		}
 	}
 	for id := range nextEpisodes {
@@ -766,7 +799,10 @@ func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subsc
 		epCount = counts.EpisodeCount
 	}
 
-	if m.db != nil && (needFullList || fetchedAnyEp) {
+	if err := syncCtx.Err(); err != nil {
+		return err
+	}
+	if m.db != nil && (needFullList || fetchedAnyEp || recovering) {
 		cached := embyCachedPayload{
 			ServerName:       serverName,
 			ServerID:         serverID,
@@ -775,10 +811,8 @@ func (m *embyManager) syncLibrary(ctx context.Context, mpSubs []moviepilot.Subsc
 			Items:            items,
 			EpisodesBySeries: nextEpisodes,
 		}
-		if payload, merr := json.Marshal(cached); merr == nil {
-			_, _ = m.db.ExecContext(ctx, `INSERT INTO source_snapshot (id, last_success, payload, failed) VALUES (?, ?, ?, 0)
-				ON CONFLICT(id) DO UPDATE SET last_success = excluded.last_success, payload = excluded.payload, failed = 0`,
-				embySnapshotID, checked.UTC().Format(time.RFC3339), string(payload))
+		if err := m.saveSnapshot(syncCtx, checked, cached); err != nil {
+			return err
 		}
 	}
 
@@ -1087,6 +1121,7 @@ func registerEmbyRoutes(mux *http.ServeMux, em *embyManager, mp *mpManager) {
 			writeJSONResponse(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
+		pending := false
 		if !patch.Disconnect {
 			subs := mpSubs(r.Context())
 			done := make(chan struct{})
@@ -1097,10 +1132,14 @@ func registerEmbyRoutes(mux *http.ServeMux, em *embyManager, mp *mpManager) {
 			select {
 			case <-done:
 			case <-time.After(8 * time.Second):
+				pending = true
 			case <-r.Context().Done():
 			}
 		}
 		p := em.publicPayload(r.Context())
+		if pending {
+			p.Status = "pending"
+		}
 		writeJSONResponse(w, http.StatusOK, map[string]any{
 			"ok":           true,
 			"configured":   p.Configured,
@@ -1160,7 +1199,7 @@ func registerEmbyRoutes(mux *http.ServeMux, em *embyManager, mp *mpManager) {
 			return
 		}
 		em.mu.RLock()
-		recentSync := !em.lastSync.IsZero() && em.now().Sub(em.lastSync) < embyManualSyncCooldown
+		recentSync := em.status == "ok" && !em.lastSync.IsZero() && em.now().Sub(em.lastSync) < embyManualSyncCooldown
 		em.mu.RUnlock()
 		var syncErr error
 		if !recentSync {
@@ -1172,7 +1211,10 @@ func registerEmbyRoutes(mux *http.ServeMux, em *embyManager, mp *mpManager) {
 			select {
 			case syncErr = <-done:
 			case <-time.After(10 * time.Second):
+				writeJSONResponse(w, http.StatusAccepted, map[string]any{"ok": true, "pending": true})
+				return
 			case <-r.Context().Done():
+				return
 			}
 		}
 		p := em.publicPayload(r.Context())
