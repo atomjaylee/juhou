@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -43,5 +44,40 @@ func TestClassifyAvoidsKidsAndUsesAbsoluteTime(t *testing.T) {
 		if (err != nil) != (tt.clip != row.ID) || item.Date != tt.date || item.Movie != (tt.date != "") {
 			t.Fatalf("metadata %s/%s: got %+v, err=%v", tt.kind, tt.clip, item, err)
 		}
+	}
+}
+
+func TestEpisodesRequiresEveryPage(t *testing.T) {
+	for _, tc := range []struct {
+		name, second string
+		ok           bool
+	}{
+		{"all", `{"current_page":2,"total_page":2,"list":[{"t1":"26","clip_id":"860383","video_id":"26","isIntact":"1","contentType":"0"}]}`, true},
+		{"changed", `{"current_page":2,"total_page":3,"list":[{}]}`, false},
+		{"repeated", `{"current_page":1,"total_page":2,"list":[{}]}`, false},
+		{"empty", `{"current_page":2,"total_page":2,"list":[]}`, false},
+		{"unavailable", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if calls > 2 || r.URL.Query().Get("page") != strconv.Itoa(calls) || r.URL.Query().Get("video_id") != "24797483" {
+					t.Fatal(r.URL)
+				}
+				payload := tc.second
+				if calls == 1 {
+					payload = `{"current_page":1,"total_page":2,"list":[{"t1":"25","clip_id":"860383","video_id":"25","isIntact":"1","contentType":"0"}]}`
+				}
+				if payload == "" {
+					return &http.Response{StatusCode: 503, Body: http.NoBody}, nil
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"code":200,"data":` + payload + `}`))}, nil
+			})}
+			eps, err := Episodes(context.Background(), client, "860383", "24797483")
+			if calls != 2 || (err == nil) != tc.ok || (!tc.ok && len(eps) > 0) || (tc.ok && (len(eps) != 2 || eps[1].Number != 26)) {
+				t.Fatalf("calls=%d eps=%v err=%v", calls, eps, err)
+			}
+		})
 	}
 }

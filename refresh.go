@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/atomjaylee/juhou/internal/catalog"
 )
 
 const manualCooldown = 30 * time.Second
@@ -88,7 +91,9 @@ func (t *refreshTask) run(ctx context.Context, fetch func(context.Context) error
 		}
 		t.mu.Unlock()
 		err := fetch(ctx)
-		if err == nil {
+		// Keep healthy titles on schedule when only part of a feed failed.
+		var partial *catalog.PartialError
+		if err == nil || errors.As(err, &partial) {
 			delay = baseDelay
 		} else {
 			delay = min(2*delay, max(2*time.Hour, baseDelay))

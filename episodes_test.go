@@ -205,3 +205,13 @@ func TestFormatSeasonScheduleAndPremieresView(t *testing.T) {
 		t.Fatalf("unexpected recent order: %+v", view.RecentPremieres)
 	}
 }
+
+func TestRecoveredEpisodesDoNotInferTodayFromPartialSnapshot(t *testing.T) {
+	now := time.Now()
+	prior := snapshot{LastSuccess: &now, Items: []catalog.Item{{ID: "860383", EvidenceStale: true, Episodes: []catalog.Episode{{Number: 22}}}}}
+	current := []catalog.Item{{ID: "860383", Episodes: []catalog.Episode{{Number: 23}}}}
+	recordEpisodeDays(current, prior, now)
+	if current[0].Episodes[0].Day != "" {
+		t.Fatal("stale evidence must not assign today's date")
+	}
+}

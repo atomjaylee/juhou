@@ -130,7 +130,7 @@ func recordEpisodeDays(current []catalog.Item, prior snapshot, now time.Time) {
 						ep.AccessOnDay = &previous.Access
 					}
 				}
-			} else if ep.Day == "" && recent && maxPrevious > 0 && ep.Number > maxPrevious {
+			} else if ep.Day == "" && recent && maxPrevious > 0 && !prior.Items[index].EvidenceStale && ep.Number > maxPrevious {
 				ep.Day, ep.Observed = today, true
 			}
 			ep.LastSeen = now.Unix()

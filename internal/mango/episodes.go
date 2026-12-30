@@ -14,18 +14,27 @@ func Episodes(ctx context.Context, client *http.Client, clip, video string) ([]c
 	if !numericID.MatchString(clip) || !numericID.MatchString(video) {
 		return nil, fmt.Errorf("invalid Mango series identity")
 	}
-	const base = "https://pcweb.api.mgtv.com/episode/list?_support=10000000&version=5.5.35&platform=4&src=mgtv&size=100&page=0&video_id="
-	var feed struct {
-		TotalPages int `json:"total_page"`
-		List       []episodeRow
+	const base = "https://pcweb.api.mgtv.com/episode/list?_support=10000000&version=5.5.35&platform=4&src=mgtv&size=100&video_id="
+	var rows []episodeRow
+	pages := 1
+	for page := 1; page <= pages; page++ {
+		var feed struct {
+			Page       int `json:"current_page"`
+			TotalPages int `json:"total_page"`
+			List       []episodeRow
+		}
+		if err := get(ctx, client, base+video+"&page="+strconv.Itoa(page), &feed); err != nil {
+			return nil, err
+		}
+		if page == 1 {
+			pages = feed.TotalPages
+		}
+		if pages < 1 || pages > 20 || feed.TotalPages != pages || (feed.Page != page && !(pages == 1 && feed.Page == 0)) || len(feed.List) == 0 {
+			return nil, fmt.Errorf("incomplete Mango episode list at page %d of %d", page, pages)
+		}
+		rows = append(rows, feed.List...)
 	}
-	if err := get(ctx, client, base+video, &feed); err != nil {
-		return nil, err
-	}
-	if feed.TotalPages != 1 {
-		return nil, fmt.Errorf("incomplete Mango episode list")
-	}
-	return readEpisodes(feed.List, clip)
+	return readEpisodes(rows, clip)
 }
 
 type episodeRow struct {

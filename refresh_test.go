@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/atomjaylee/juhou/internal/catalog"
 )
 
 func TestManualRefreshWakesScopedTaskWithoutOverlap(t *testing.T) {
@@ -86,8 +88,14 @@ func TestManualRefreshWakesScopedTaskWithoutOverlap(t *testing.T) {
 	if s := status(http.MethodPost); !s.Running || s.Revision != 1 {
 		t.Fatalf("running status changed: %+v", s)
 	}
+	finish <- &catalog.PartialError{FailedKeys: []string{"one"}, Err: errors.New("one title unavailable")}
+	if s := awaitRevision(2); !s.Failed || s.NextSeconds < wantSec-1 || s.NextSeconds > wantSec {
+		t.Fatalf("partial failure delayed healthy titles: %+v", s)
+	}
+	task.wakeNow()
+	awaitRun()
 	finish <- errors.New("upstream unavailable")
-	if s := awaitRevision(2); !s.Failed || s.NextSeconds < 2*wantSec-1 || s.NextSeconds > 2*wantSec {
+	if s := awaitRevision(3); !s.Failed || s.NextSeconds < 2*wantSec-1 || s.NextSeconds > 2*wantSec {
 		t.Fatalf("failure backoff not reported: %+v", s)
 	}
 	if s := status(http.MethodPost); s.Running || s.WaitSeconds == 0 || unrelated.queued {
